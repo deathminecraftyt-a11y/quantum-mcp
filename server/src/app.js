@@ -23,6 +23,7 @@ import {
 import { GUIDE_MARKDOWN, PARITY } from "./guide.js";
 import { RateLimiter, DEFAULT_RATE_LIMITS, MAX_BATCH } from "./rate-limit.js";
 import { createSearchDeviceService, SearchDeviceError } from "./search-device.js";
+import { publicPageHeaders, renderAuthorizeErrorPage, renderLandingPage } from "./public-page.js";
 
 const MAX_BODY = 256 * 1024;
 const MAX_REDIRECT_URIS = 10;
@@ -335,6 +336,83 @@ export function createApp(options = {}) {
     return payload;
   }
 
+  // Client ID Metadata Documents (CIMD, MCP 2025-11-25) : le client_id est
+  // une URL https, le document JSON à cette URL déclare redirect_uris etc.
+  // C'est ce qui rend le grand public « juste l'URL MCP » : l'app IA
+  // s'identifie toute seule, aucun client ID à copier ni DCR obligatoire.
+  // Anti-SSRF : https port 443, hôte nommé public (jamais IP littérale,
+  // localhost, .local/.internal), redirections revalidées (max 3), taille
+  // et délai bornés, document.client_id === URL exacte, cache 1 h.
+  const cimdCache = new Map();
+  const CIMD_TTL_MS = 3600_000;
+  function cimdUrlOk(raw) {
+    if (!boundedString(raw, 2048)) return null;
+    let u;
+    try { u = new URL(raw); } catch { return null; }
+    if (u.protocol !== "https:" || u.username || u.password || u.hash) return null;
+    if (u.port && u.port !== "443") return null;
+    const host = u.hostname.toLowerCase();
+    if (!host.includes(".") || host === "localhost" ||
+        host.endsWith(".local") || host.endsWith(".internal") ||
+        /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":")) return null;
+    if (!u.pathname || u.pathname === "/") return null; // chemin requis (spec CIMD)
+    return u;
+  }
+  async function fetchCimdDocument(clientId) {
+    let current = clientId;
+    for (let hop = 0; hop <= 3; hop++) {
+      if (!cimdUrlOk(current)) return null;
+      let res;
+      try {
+        res = await fetchImpl(current, {
+          redirect: "manual",
+          headers: { accept: "application/json" },
+          signal: AbortSignal.timeout(5000),
+        });
+      } catch { return null; }
+      if ([301, 302, 303, 307, 308].includes(res.status)) {
+        const loc = res.headers?.get?.("location");
+        if (!loc) return null;
+        try { current = new URL(loc, current).toString(); } catch { return null; }
+        continue;
+      }
+      if (!res.ok) return null;
+      const text = await res.text().catch(() => null);
+      if (typeof text !== "string" || text.length > 64 * 1024) return null;
+      try { return JSON.parse(text); } catch { return null; }
+    }
+    return null;
+  }
+  async function resolveClient(clientId, base) {
+    const dcr = parseClient(clientId, base);
+    if (dcr) return dcr;
+    if (!cimdUrlOk(clientId)) return null;
+    const cached = cimdCache.get(clientId);
+    if (cached && cached.exp > now()) return cached.client;
+    const doc = await fetchCimdDocument(clientId);
+    let client = null;
+    if (isPlainObject(doc) && doc.client_id === clientId &&
+        Array.isArray(doc.redirect_uris) && doc.redirect_uris.length >= 1 &&
+        doc.redirect_uris.length <= MAX_REDIRECT_URIS &&
+        doc.redirect_uris.every(isAllowedRedirectUri) &&
+        (doc.token_endpoint_auth_method === undefined || doc.token_endpoint_auth_method === "none") &&
+        (doc.grant_types === undefined ||
+          (Array.isArray(doc.grant_types) &&
+            doc.grant_types.every((g) => ["authorization_code", "refresh_token"].includes(g)))) &&
+        (doc.response_types === undefined ||
+          (Array.isArray(doc.response_types) && doc.response_types.every((r) => r === "code")))) {
+      client = {
+        redirect_uris: doc.redirect_uris,
+        client_name: typeof doc.client_name === "string" && doc.client_name.length <= 120
+          ? doc.client_name : null,
+        cimd: true,
+      };
+    }
+    if (cimdCache.size > 256) cimdCache.clear();
+    cimdCache.set(clientId, { client, exp: now() + (client ? CIMD_TTL_MS : 60_000) });
+    return client;
+  }
+
   /** Strict scope parsing: required, every scope known, no silent dropping. */
   function parseScopes(raw) {
     if (typeof raw !== "string" || !raw.trim()) return null;
@@ -362,8 +440,8 @@ export function createApp(options = {}) {
   }
 
   /** Validate /authorize parameters. Returns {fatal} | {redirect} | {client, scopes, params}. */
-  function validateAuthorize(params, base) {
-    const client = parseClient(params.client_id, base);
+  async function validateAuthorize(params, base) {
+    const client = await resolveClient(params.client_id, base);
     if (!client) return { fatal: "client_id inconnu, invalide ou expiré (réenregistre le client)" };
     if (!params.redirect_uri || !client.redirect_uris.includes(params.redirect_uri)) {
       return { fatal: "redirect_uri non enregistrée pour ce client" };
@@ -420,6 +498,7 @@ export function createApp(options = {}) {
       scopes_supported: SCOPES,
       scope_labels: SCOPE_LABELS,
       authorization_response_iss_parameter_supported: true,
+      client_id_metadata_document_supported: true,
     }, { "access-control-allow-origin": "*" });
   }
 
@@ -475,13 +554,20 @@ export function createApp(options = {}) {
   const bridgeAssertionKey = (jti) => `bridge-assertion:${hashId(secret, jti)}`;
 
   /** GET /authorize: validate, then delegate consent to Quantum Chat. */
-  async function authorizeGet(base, params) {
+  async function authorizeGet(base, params, wantsHtml = false) {
+    const fatal = (status, description) => wantsHtml
+      ? { status, headers: publicPageHeaders(base),
+          body: renderAuthorizeErrorPage({ base, chatBase, message: description }) }
+      : oauthError(base, status, "invalid_request", description);
     if (!bridgeOk) {
-      return oauthError(base, 500, "server_error",
-        "QUANTUM_MCP_BRIDGE_SECRET manquant, trop court (32 caractères minimum) ou identique à QUANTUM_MCP_SECRET");
+      // Détail technique seulement en JSON (monitoring) ; page lisible sinon.
+      return wantsHtml
+        ? fatal(500, "La connexion Quantum est temporairement indisponible, réessaie dans quelques minutes.")
+        : oauthError(base, 500, "server_error",
+            "QUANTUM_MCP_BRIDGE_SECRET manquant, trop court (32 caractères minimum) ou identique à QUANTUM_MCP_SECRET");
     }
-    const checked = validateAuthorize(params, base);
-    if (checked.fatal) return oauthError(base, 400, "invalid_request", checked.fatal);
+    const checked = await validateAuthorize(params, base);
+    if (checked.fatal) return fatal(400, checked.fatal);
     if (checked.redirect) {
       return { status: 302, headers: { location: checked.redirect, ...securityHeaders(base) }, body: "" };
     }
@@ -546,7 +632,7 @@ export function createApp(options = {}) {
     if (assertion.callback !== `${base}/bridge/callback`) return invalid("callback différent");
     if (!boundedString(assertion.sub, 256)) return invalid("sub invalide");
     if (!["allow", "deny"].includes(assertion.decision)) return invalid("decision invalide");
-    const client = parseClient(assertion.client_id, base);
+    const client = await resolveClient(assertion.client_id, base);
     if (!client || !client.redirect_uris.includes(assertion.redirect_uri)) {
       return invalid("client_id ou redirect_uri non enregistrés");
     }
@@ -658,7 +744,7 @@ export function createApp(options = {}) {
           !boundedString(body.redirect_uri, MAX_URI_LENGTH) || !boundedString(body.code_verifier, 128)) {
         return fail(400, "invalid_request", "code, client_id, redirect_uri et code_verifier requis");
       }
-      if (!parseClient(body.client_id, base)) return fail(400, "invalid_client", "client_id inconnu ou expiré");
+      if (!(await resolveClient(body.client_id, base))) return fail(400, "invalid_client", "client_id inconnu ou expiré");
       const payload = verify(body.code, secret, {
         typ: "code", nowSec: nowSec(), requireExp: true, iss: base, aud: `${base}/mcp`,
       });
@@ -713,7 +799,7 @@ export function createApp(options = {}) {
           !boundedString(body.client_id, MAX_CLIENT_ID_LENGTH)) {
         return fail(400, "invalid_request", "refresh_token et client_id requis");
       }
-      if (!parseClient(body.client_id, base)) return fail(400, "invalid_client", "client_id inconnu ou expiré");
+      if (!(await resolveClient(body.client_id, base))) return fail(400, "invalid_client", "client_id inconnu ou expiré");
       const payload = verify(body.refresh_token, secret, {
         typ: "refresh", nowSec: nowSec(), requireExp: true, iss: base, aud: `${base}/mcp`,
       });
@@ -980,6 +1066,13 @@ export function createApp(options = {}) {
     const base = baseUrl(lower);
     if (!base) return oauthError(null, 400, "invalid_request", "Host invalide");
     const ip = clientIp(lower, remoteAddress);
+    // Humain (navigateur) vs machine : la même URL sert la page grand
+    // public aux navigateurs et le JSON/OAuth aux applications IA.
+    const wantsHtml = String(lower.accept ?? "").includes("text/html");
+    const landing = () => ({
+      status: 200, headers: publicPageHeaders(base),
+      body: renderLandingPage({ base, chatBase }),
+    });
     const origin = lower.origin ?? null;
     const cors = corsHeaders(origin);
     const withCors = (r) => (cors ? { ...r, headers: { ...r.headers, ...cors } } : r);
@@ -990,6 +1083,7 @@ export function createApp(options = {}) {
       if (!originAllowed(origin, path)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
       return { status: 204, headers: { ...securityHeaders(base), ...(cors ?? {}) }, body: "" };
     }
+    if (path === "/" && method === "GET" && wantsHtml) return landing();
     if (path === "/" || path === "/healthz") {
       if (method !== "GET") return methodNotAllowed("GET");
       // Honest health: a missing secret or a refused/misconfigured store
@@ -1018,6 +1112,9 @@ export function createApp(options = {}) {
     }
 
     try {
+      if ((path === "/auth" || path === "/mcp") && method === "GET" && wantsHtml) {
+        return landing();
+      }
       if (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp") {
         if (method !== "GET") return methodNotAllowed("GET");
         return wellKnownProtectedResource(base);
@@ -1040,7 +1137,7 @@ export function createApp(options = {}) {
         if (method !== "GET") return methodNotAllowed("GET");
         const limit = await rateCheck(`authorize-get:${ipKey(ip)}`, rateLimits.authorizeGet);
         if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
-        return await authorizeGet(base, Object.fromEntries(parsed.searchParams));
+        return await authorizeGet(base, Object.fromEntries(parsed.searchParams), wantsHtml);
       }
       if (path === "/bridge/callback") {
         if (method !== "POST") return methodNotAllowed("POST");
@@ -1289,6 +1386,15 @@ export function createApp(options = {}) {
     } catch (err) {
       if (err instanceof StoreError) return storeUnavailable(base);
       throw err;
+    }
+    if (method === "GET" && wantsHtml) {
+      return {
+        status: 404, headers: publicPageHeaders(base),
+        body: renderAuthorizeErrorPage({
+          base, chatBase, title: "Quantum MCP — page introuvable",
+          message: "Cette page n'existe pas. Pour connecter ton IA, utilise uniquement l'URL MCP ci-dessous.",
+        }),
+      };
     }
     return json(base, 404, { error: "not_found" });
   }

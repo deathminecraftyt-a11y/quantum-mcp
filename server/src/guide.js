@@ -7,7 +7,7 @@
 // Anti-dérive : server/test/guide-parity.test.js échoue si un outil réel
 // manque ici (commandes/parité/exemples) ou si le guide cite un outil
 // inexistant. Tout nouvel outil DOIT donc être ajouté ici dans le même lot.
-export const GUIDE_VERSION = "1.4.1";
+export const GUIDE_VERSION = "1.4.2";
 
 export const PARITY = {
   objectif: "L'IA peut tout faire comme l'utilisateur dans tout l'écosystème Quantum, selon les autorisations accordées (Tout accepter / Choisir / Tout refuser).",
@@ -73,6 +73,7 @@ export const GUIDE = {
     "Chaque outil de tools/list porte un outputSchema détaillé (champs nommés et décrits, required = champs présents dans tous les chemins de succès, additionalProperties:true car l'amont/appareil peut ajouter des champs) : lis structuredContent selon ce schéma et n'invente aucun champ absent. Exceptions de forme : les commandes search.* dispatchées rendent une enveloppe {status, command_id?, result?} où result est le contenu appareil non figé et non fiable ; sans appareil lié, status=device_not_linked. En erreur isError, structuredContent peut valoir {error:{code,message,retryable}} au lieu du schéma de succès.",
     "Pagination honnête : aucun offset/cursor/page n'existe côté serveur. Les listes se règlent par limit (défaut déclaré dans l'inputSchema de chaque outil : ex. conversations 20, wiki.search 20, releases.list 10, history 50) et total dit combien correspondent en tout quand il est fourni ; au-delà du limit, resserre la requête au lieu de promettre une page suivante. Seule exception : search.live_events se pagine par curseur since_seq → last_seq.",
     "readOnlyHint=true ne veut pas toujours dire scope lecture : chat.message_draft exige quantum:chat:write et wiki.draft_status exige quantum:wiki:write (ils ne modifient rien, mais restent invisibles sans le scope write). tools/list filtré par scopes fait foi.",
+    "Connexion grand public (à expliquer à l'utilisateur si besoin) : il colle uniquement l'URL https://quantum-mcp-nlox.vercel.app/mcp dans son application IA ; l'enregistrement est automatique (CIMD ou DCR, aucun client ID ni clé à copier), puis UNE page Quantum s'ouvre (connexion/création de compte + « Tout accepter ») qui connecte tout l'écosystème. Ouverte dans un navigateur, la même URL affiche les étapes. Ne demande jamais à l'utilisateur un client ID, une clé ou un mot de passe pour connecter le MCP.",
     "Ressources : quantum://guide-ia (ce guide en markdown), quantum://parite-utilisateur (parité en JSON). Prompt : guide-ia-obligatoire.",
   ],
   scopes: {

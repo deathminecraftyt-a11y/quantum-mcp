@@ -41,3 +41,13 @@ l'app), puis navigation avec approbation par action sur l'appareil, journal
 `search.live_events`, Pause/Reprendre/Arrêter `search.session_control`. Sans
 appareil lié : `device_not_linked`, jamais de contenu inventé. Blocages durs :
 privé, mots de passe/OTP, paiement, cookies/captcha, domaines sensibles.
+
+Connexion grand public : l'utilisateur colle uniquement l'URL
+`https://quantum-mcp-nlox.vercel.app/mcp` dans son application IA.
+Enregistrement automatique (CIMD `client_id_metadata_document_supported`
+ou DCR, aucun client ID ni clé à copier), puis UNE page Quantum
+(connexion/création de compte + « Tout accepter ») connecte tout
+l'écosystème. La même URL ouverte dans un navigateur affiche les étapes ;
+`/authorize` en erreur affiche une page lisible, jamais du JSON brut.
+Ne jamais demander à l'utilisateur un client ID, une clé ou un mot de
+passe pour connecter le MCP.
