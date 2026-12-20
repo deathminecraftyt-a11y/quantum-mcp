@@ -1078,7 +1078,11 @@ export function createApp(options = {}) {
           ...extra,
         });
         const page = (status, body, extra) => ({ status, headers: pageHeaders(extra), body });
-        const clearCookie = "qmcp_wiki_link=; Path=/wiki; Max-Age=0; HttpOnly; SameSite=Strict" +
+        // SameSite=Lax, jamais Strict : le lien est ouvert depuis une app
+        // de chat (navigation cross-site) ; un cookie Strict posé pendant
+        // cette navigation n'est pas renvoyé par le navigateur mobile
+        // après la redirection -> "Accès opérateur requis" (bug 2026-12-20).
+        const clearCookie = "qmcp_wiki_link=; Path=/wiki; Max-Age=0; HttpOnly; SameSite=Lax" +
           (base.startsWith("https://") ? "; Secure" : "");
         if (!wikiLink) {
           return page(503, renderWikiLinkPage({
@@ -1125,24 +1129,48 @@ export function createApp(options = {}) {
               iat, exp: Math.min(iat + 15 * 60, claims.exp + 5 * 60), jti: newId() },
             secret,
           );
+          // Rendre le formulaire directement, sans redirection dépendante
+          // du cookie : sur mobile, le cookie posé pendant la navigation
+          // depuis l'app de chat peut ne pas être renvoyé ensuite
+          // (SameSite, webview intégrée) -> page bloquée (bug 2026-12-20).
+          // Le cookie Lax est posé quand même, et la session signée voyage
+          // en champ caché du formulaire en repli pour le POST.
+          const result = await wikiLink.handleHttp({
+            method: "GET", path: "/wiki/link", subject: claims.sub, origin,
+            baseUrl: base, operatorSession: session,
+          });
           return {
-            status: 303,
-            headers: pageHeaders({
-              location: "/wiki/link",
-              "set-cookie": `qmcp_wiki_link=${session}; Path=/wiki; Max-Age=900; HttpOnly; SameSite=Strict` +
+            ...result,
+            headers: {
+              ...result.headers, ...pageHeaders(),
+              "set-cookie": `qmcp_wiki_link=${session}; Path=/wiki; Max-Age=900; HttpOnly; SameSite=Lax` +
                 (base.startsWith("https://") ? "; Secure" : ""),
-            }),
-            body: "",
+            },
           };
         }
+        const verifySession = (token) => {
+          const claims = verify(token, secret, {
+            typ: "wiki_link_session", nowSec: nowSec(), requireExp: true,
+            iss: base, aud: `${base}/wiki`,
+          });
+          return claims && wikiOperatorAllowed(claims.sub) ? claims : null;
+        };
         const cookieHeader = String(lower.cookie ?? "");
         const cookieToken = cookieHeader.split(";").map((v) => v.trim())
           .find((v) => v.startsWith("qmcp_wiki_link="))?.slice("qmcp_wiki_link=".length) ?? "";
-        const sessionClaims = verify(cookieToken, secret, {
-          typ: "wiki_link_session", nowSec: nowSec(), requireExp: true,
-          iss: base, aud: `${base}/wiki`,
-        });
-        if (!sessionClaims || !wikiOperatorAllowed(sessionClaims.sub)) {
+        let sessionClaims = verifySession(cookieToken);
+        let operatorSession = sessionClaims ? cookieToken : null;
+        let formData = null;
+        if (!sessionClaims && method === "POST" && (path === "/wiki/link" || path === "/wiki/unlink")) {
+          // Repli mobile cookie perdu : session signée du champ caché.
+          const parsedForm = parseBody(lower, body, ["application/x-www-form-urlencoded"]);
+          if (!parsedForm.error && isPlainObject(parsedForm.data)) {
+            formData = parsedForm.data;
+            sessionClaims = verifySession(String(formData.operator_session ?? ""));
+            if (sessionClaims) operatorSession = String(formData.operator_session);
+          }
+        }
+        if (!sessionClaims) {
           return page(401, renderWikiLinkPage({
             error: "Accès opérateur requis : relance wiki.link_start après approbation pour obtenir un lien à usage unique.",
           }), { "set-cookie": clearCookie });
@@ -1153,6 +1181,7 @@ export function createApp(options = {}) {
           if (!limit.allowed) return tooManyPage(limit.retryAfterSec);
           const result = await wikiLink.handleHttp({
             method, path, subject: sessionClaims.sub, origin, baseUrl: base,
+            operatorSession,
           });
           return { ...result, headers: { ...result.headers, ...pageHeaders() } };
         }
@@ -1162,12 +1191,15 @@ export function createApp(options = {}) {
           const limit = await rateCheck(
             `wiki-link-post-sub:${subjectKey(sessionClaims.sub)}`, rateLimits.wikiLinkPost);
           if (!limit.allowed) return tooManyPage(limit.retryAfterSec);
-          const { data, error } = parseBody(lower, body, ["application/x-www-form-urlencoded"]);
+          const { data, error } = formData
+            ? { data: formData, error: null }
+            : parseBody(lower, body, ["application/x-www-form-urlencoded"]);
           if (error) {
             return page(400, renderWikiLinkPage({ error: "Formulaire invalide : rouvre la page de liaison." }));
           }
           const result = await wikiLink.handleHttp({
             method, path, subject: sessionClaims.sub, form: data, origin, baseUrl: base,
+            operatorSession,
           });
           if (result.status === 200 && sessionClaims.start_hash) {
             await store.delete(`wiki-link-start:${sessionClaims.start_hash}`).catch(() => {});

@@ -318,11 +318,18 @@ export function wikiLinkPageHeaders() {
  * même origine. Le mot de passe n'est jamais réaffiché. `challenge` =
  * {csrfToken, signedState} émis par createChallenge (usage unique, 10 min).
  */
-export function renderWikiLinkPage({ status = null, challenge = null, notice = null, error = null } = {}) {
+export function renderWikiLinkPage({ status = null, challenge = null, notice = null, error = null, operatorSession = null } = {}) {
   const linked = status?.linked === true;
+  // Repli mobile : certains navigateurs intégrés perdent le cookie de
+  // session opérateur entre l'ouverture du lien et le POST. La session
+  // signée courte durée voyage alors aussi en champ caché (page no-store,
+  // no-referrer, CSP stricte), vérifiée côté serveur comme le cookie.
   const hidden = challenge
     ? `<input type="hidden" name="csrf_token" value="${escapeHtml(challenge.csrfToken)}">` +
-      `<input type="hidden" name="signed_state" value="${escapeHtml(challenge.signedState)}">`
+      `<input type="hidden" name="signed_state" value="${escapeHtml(challenge.signedState)}">` +
+      (operatorSession
+        ? `<input type="hidden" name="operator_session" value="${escapeHtml(operatorSession)}">`
+        : "")
     : "";
   const form = !challenge ? "" : linked
     ? `<form method="post" action="/wiki/unlink">${hidden}` +
@@ -853,7 +860,7 @@ export function createWikiLinkService(options = {}) {
   // ---- HTTP /wiki/link + /wiki/unlink (à brancher dans app.js) ----
   // L'authentification opérateur (subject) et le rate-limit restent à
   // l'appelant : ce module ne crée aucune session navigateur.
-  async function handleHttp({ method, path, subject, form = {}, origin = null, baseUrl = null } = {}) {
+  async function handleHttp({ method, path, subject, form = {}, origin = null, baseUrl = null, operatorSession = null } = {}) {
     const headers = wikiLinkPageHeaders();
     const page = (statusCode, body) => ({ status: statusCode, headers, body });
     try {
@@ -862,13 +869,15 @@ export function createWikiLinkService(options = {}) {
         const current = await status();
         const challenge = current.disabled && !current.linked ? null
           : await createChallenge({ subject, purpose: current.linked ? "unlink" : "link" });
-        return page(200, renderWikiLinkPage({ status: current, challenge }));
+        return page(200, renderWikiLinkPage({ status: current, challenge, operatorSession }));
       }
       if (method === "POST" && (path === "/wiki/link" || path === "/wiki/unlink")) {
-        // POST navigateur : Origin exact exigé (fail-closed si absent/étranger).
+        // POST navigateur : origine concrète étrangère refusée. Absente ou
+        // "null" acceptée (navigateurs mobiles intégrés) : la session
+        // opérateur signée + le défi CSRF usage unique protègent le POST.
         let expectedOrigin = null;
         try { expectedOrigin = new URL(baseUrl).origin; } catch { expectedOrigin = null; }
-        if (!expectedOrigin || origin !== expectedOrigin) {
+        if (!expectedOrigin || (origin && origin !== "null" && origin !== expectedOrigin)) {
           throw new WikiLinkError("wiki_link_origin_refused",
             "origine du formulaire refusée : rouvrir la page /wiki/link depuis Quantum");
         }

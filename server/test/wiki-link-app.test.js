@@ -161,17 +161,20 @@ test("wiki.link_start -> page opérateur -> liaison chiffrée -> déliaison", as
   assert.equal(startUrl.pathname, "/wiki/link");
 
   const opened = await get(app, `${startUrl.pathname}${startUrl.search}`);
-  assert.equal(opened.status, 303, opened.body);
-  assert.equal(opened.headers.location, "/wiki/link");
+  // Formulaire rendu directement (pas de redirection dépendante du cookie,
+  // bug mobile 2026-12-20) + cookie Lax renvoyé en navigation top-level.
+  assert.equal(opened.status, 200, opened.body);
+  assert.ok(opened.body.includes('type="password"'));
+  assert.ok(hidden(opened.body, "operator_session"));
   assert.match(opened.headers["set-cookie"], /HttpOnly/);
-  assert.match(opened.headers["set-cookie"], /SameSite=Strict/);
+  assert.match(opened.headers["set-cookie"], /SameSite=Lax/);
   assert.match(opened.headers["set-cookie"], /Secure/);
   const cookie = opened.headers["set-cookie"].split(";")[0];
 
   // Ouverture idempotente avant liaison : prefetch/double ouverture mobile
   // ne doivent pas brûler le lien (bug 2026-12-20).
   const replay = await get(app, `${startUrl.pathname}${startUrl.search}`);
-  assert.equal(replay.status, 303, replay.body);
+  assert.equal(replay.status, 200, replay.body);
 
   const page = await get(app, "/wiki/link", { cookie });
   assert.equal(page.status, 200, page.body);
@@ -308,11 +311,39 @@ test("rate-limit liaison: seau IP épuisé ne bloque pas le lien signé valide (
   const started = await callTool(app, token, "wiki.link_start", { approved: true });
   const startUrl = new URL(started.structuredContent.link_url);
   const opened = await get(app, `${startUrl.pathname}${startUrl.search}`);
-  assert.equal(opened.status, 303, opened.body);
+  assert.equal(opened.status, 200, opened.body);
   const replay = await get(app, `${startUrl.pathname}${startUrl.search}`);
-  assert.equal(replay.status, 303, replay.body);
+  assert.equal(replay.status, 200, replay.body);
   const cookie = opened.headers["set-cookie"].split(";")[0];
   const page = await get(app, "/wiki/link", { cookie });
   assert.equal(page.status, 200, page.body);
   assert.ok(page.body.includes('type="password"'));
+});
+
+test("mobile: cookie de session perdu, liaison via session signée du formulaire (bug 2026-12-20)", async () => {
+  const { app, store } = makeApp();
+  const token = await tokenFor(app);
+  const started = await callTool(app, token, "wiki.link_start", { approved: true });
+  const startUrl = new URL(started.structuredContent.link_url);
+  // Ouverture depuis l'app de chat : le navigateur mobile ne renvoie pas
+  // le cookie ensuite. Le formulaire direct + operator_session suffisent.
+  const opened = await get(app, `${startUrl.pathname}${startUrl.search}`);
+  assert.equal(opened.status, 200, opened.body);
+  assert.match(opened.headers["set-cookie"], /SameSite=Lax/);
+  const form = {
+    csrf_token: hidden(opened.body, "csrf_token"),
+    signed_state: hidden(opened.body, "signed_state"),
+    operator_session: hidden(opened.body, "operator_session"),
+    email: EMAIL, password: PASSWORD,
+  };
+  assert.ok(form.csrf_token && form.signed_state && form.operator_session);
+  // Sans cookie, Origin "null" (webview mobile) : liaison acceptée.
+  const linked = await postForm(app, "/wiki/link", form, { origin: "null" });
+  assert.equal(linked.status, 200, linked.body);
+  assert.match(linked.body, /Compte Wiki-AI lié/);
+  assert.equal((await store.get("wiki-link:v1:record")).status, "linked");
+  // Session inventée sans cookie : toujours refusée.
+  const forged = await postForm(app, "/wiki/link",
+    { ...form, operator_session: "invalide" }, { origin: BASE });
+  assert.equal(forged.status, 401);
 });
