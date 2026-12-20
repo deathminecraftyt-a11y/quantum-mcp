@@ -1,12 +1,18 @@
 // Wiki-AI écriture serveur via MCP — pont Supabase (PostgREST + RLS).
 //
-// Modèle de sécurité (lot 2026-12-20) :
+// Modèle de sécurité (décision Nlox 2026-12-20, publication directe) :
 // - Le MCP n'utilise JAMAIS de clé service-role/secret : uniquement la clé
 //   publishable (publique) + le jeton utilisateur du compte Wiki-AI lié,
 //   donc les policies RLS de Wiki-AI s'appliquent exactement comme dans
 //   l'éditeur web (author_id = auth.uid()).
-// - wiki.draft_post insère une ligne `revisions` status="pending" :
-//   révision en attente de modération, JAMAIS publication directe.
+// - wiki.article_publish (alias historique wiki.draft_post) crée une
+//   révision de staging puis appelle immédiatement la RPC contrôlée
+//   publish_revision : l'article devient PUBLIC tout de suite, sans
+//   modération préalable. Les admins peuvent ensuite le supprimer
+//   (RPC admin_delete_article côté Wiki-AI). Approbation explicite du
+//   contenu exact requise avant l'appel (approved=true), sources https,
+//   scan de secrets, idempotence par hash : un retry ne republie pas un
+//   article supprimé/archivé par un admin.
 // - La liaison compte vit dans l'environnement de l'hébergeur uniquement
 //   (jamais dans Git, jamais affichée) :
 //     QUANTUM_WIKI_SUPABASE_URL, QUANTUM_WIKI_SUPABASE_PUBLISHABLE_KEY,
@@ -15,10 +21,10 @@
 //   Sans liaison, les outils échouent avec l'erreur typée wiki_not_linked
 //   (aucun faux succès) et wiki.draft_propose reste le repli hors-ligne.
 // - Zones interdites en écriture : admin, settings, signature, approvals,
-//   chat, browser. Seuls wiki et edukids ont une file de révisions serveur ;
+//   chat, browser. Seuls wiki et edukids ont des articles serveur ;
 //   les autres spaces sont locaux (localStorage) et refusés en posting.
-// - Commentaires : publication immédiate côté Wiki-AI, donc approbation
-//   explicite de l'utilisateur requise (approved=true) avant l'appel.
+// - Articles et commentaires : publication immédiate côté Wiki-AI, donc
+//   approbation explicite de l'utilisateur requise (approved=true).
 import { createHash } from "node:crypto";
 import { WIKI_BASE, WIKI_SPACES, WIKI_WRITE_FORBIDDEN } from "./ecosystem.js";
 
@@ -45,7 +51,7 @@ function assertNoSecret(label, value) {
 
 function cleanSources(sources) {
   if (!Array.isArray(sources) || sources.length < 1) {
-    throw new WikiWriteError("sources_required", "au moins une source {title, url} https est requise pour poster un brouillon sourcé");
+    throw new WikiWriteError("sources_required", "au moins une source {title, url} https est requise pour publier un article sourcé");
   }
   if (sources.length > 20) throw new WikiWriteError("validation", "20 sources maximum");
   return sources.map((s, i) => {
@@ -71,7 +77,7 @@ export function validateDraftPost(args = {}) {
     throw new WikiWriteError("forbidden_space", `écriture interdite dans le space ${space} (admin/settings/signature/approvals/chat/browser)`);
   }
   if (!POSTABLE_SPACES.includes(space)) {
-    throw new WikiWriteError("space_not_postable", `le space ${space} n'a pas de file de révisions serveur (données locales); utilise wiki.draft_propose ou poste dans wiki/edukids`);
+    throw new WikiWriteError("space_not_postable", `le space ${space} n'a pas d'articles serveur (données locales); utilise wiki.draft_propose ou publie dans wiki/edukids`);
   }
   const title = String(args.title ?? "").trim();
   const summary = String(args.summary ?? "").trim();
@@ -125,8 +131,9 @@ function assertLinked(config) {
     throw new WikiWriteError("wiki_config_invalid", "QUANTUM_WIKI_SUPABASE_URL doit être une URL https sans identifiants");
   }
   if (key.startsWith("sb_secret_") || /service_role/.test(key)) {
-    // Refus dur : une clé secret contournerait la RLS (publication directe
-    // possible). Le pont n'accepte que la clé publishable + jeton utilisateur.
+    // Refus dur : une clé secret contournerait la RLS et l'attribution
+    // auteur. Le pont n'accepte que la clé publishable + jeton utilisateur,
+    // la publication directe passe par la RPC contrôlée publish_revision.
     throw new WikiWriteError("wiki_config_invalid", "clé secret/service-role refusée: utiliser la clé publishable Wiki-AI, la RLS doit s'appliquer");
   }
   return { url, key };
@@ -204,20 +211,102 @@ async function rest(fetchImpl, auth, path, init = {}) {
 
 // ---- Outils ---------------------------------------------------------------
 
-export async function wikiDraftPost(fetchImpl, config, args) {
+function assertApproved(args) {
+  if (args?.approved !== true) {
+    throw new WikiWriteError(
+      "approval_required",
+      "un article Wiki-AI est publié immédiatement et publiquement: montrer le titre, le résumé, le corps exact et les sources à l'utilisateur et n'appeler qu'après son approbation explicite (approved=true)",
+    );
+  }
+}
+
+async function fetchArticle(fetchImpl, auth, articleId) {
+  if (!articleId || !UUID_RE.test(String(articleId))) return null;
+  const { res, data } = await rest(fetchImpl, auth,
+    `articles?id=eq.${articleId}&select=id,title,slug,lang,status,author_id`);
+  if (!res.ok) return null;
+  return Array.isArray(data) ? data[0] ?? null : null;
+}
+
+function publishedResult({ article, revisionId, draft, hash, deduplicated, deprecated }) {
+  const slug = article.slug;
+  const lang = article.lang ?? draft?.lang ?? "fr";
+  return {
+    status: "published", posted: true, published: true, deduplicated,
+    ...(deprecated ? { deprecated_alias: "wiki.draft_post", use_instead: "wiki.article_publish" } : {}),
+    article_id: article.id, revision_id: revisionId,
+    space: draft?.space ?? null, title: article.title ?? draft?.title ?? null,
+    lang, slug, url: `${WIKI_BASE}/wiki/${lang}/${slug}`, hash,
+    admin_can_delete: true,
+    note: "Article publié immédiatement et publiquement sur Wiki-AI (aucune modération préalable). Un admin peut le supprimer ensuite.",
+  };
+}
+
+async function publishRevision(fetchImpl, auth, revisionId, draft, hash, deduplicated, deprecated) {
+  const { res, data } = await rest(fetchImpl, auth, "rpc/publish_revision", {
+    method: "POST",
+    body: JSON.stringify({ _id: revisionId }),
+  });
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new WikiWriteError(
+        "wiki_publish_unavailable",
+        `publication directe Wiki-AI non déployée côté serveur (RPC publish_revision absente): révision ${revisionId} conservée non publique, réessaie le même appel après déploiement Wiki-AI, ne prétends pas que c'est publié`,
+        true,
+      );
+    }
+    throw mapHttpError(res.status, "publication directe de l'article");
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  const articleId = row?.article_id ?? row?.id ?? null;
+  if (row?.published !== true || !articleId) {
+    throw new WikiWriteError(
+      "wiki_publish_unverified",
+      `réponse Wiki-AI sans preuve de publication pour la révision ${revisionId}: vérifier avec wiki.draft_status avant de réessayer, ne prétends pas que c'est publié`,
+      true,
+    );
+  }
+  const article = await fetchArticle(fetchImpl, auth, articleId);
+  if (!article || article.status !== "published" || !article.slug) {
+    throw new WikiWriteError(
+      "wiki_publish_unverified",
+      `article ${articleId} non confirmé public après publication: vérifier avec wiki.draft_status avant de réessayer`,
+      true,
+    );
+  }
+  return publishedResult({ article, revisionId, draft, hash, deduplicated, deprecated });
+}
+
+export async function wikiArticlePublish(fetchImpl, config, args, { deprecated = false } = {}) {
+  assertApproved(args);
   const draft = validateDraftPost(args);
   const hash = draftHash(draft);
   const auth = await resolveAuth(fetchImpl, config);
-  // Idempotence : même auteur + même hash déjà en attente => pas de doublon.
+  // Idempotence : même auteur + même hash déjà staging/publié => pas de doublon.
+  // Un article supprimé/archivé par un admin n'est JAMAIS republié par un retry.
   const existing = await rest(fetchImpl, auth,
-    `revisions?author_id=eq.${auth.authorId}&status=eq.pending&select=id,title,status,comment,created_at&order=created_at.desc&limit=50`);
+    `revisions?author_id=eq.${auth.authorId}&status=in.(pending,approved)&select=id,title,status,comment,article_id,slug,lang&order=created_at.desc&limit=50`);
   if (existing.res.ok && Array.isArray(existing.data)) {
     const dup = existing.data.find((r) => String(r.comment ?? "").includes(`mcp-hash:${hash}`));
-    if (dup) {
-      return { status: "pending", posted: true, deduplicated: true, published: false, revision_id: dup.id, space: draft.space, title: dup.title, hash, review_url: `${WIKI_BASE}/profile`, note: "Brouillon identique déjà en révision en attente: aucun doublon créé, rien n'est publié." };
+    if (dup?.status === "approved") {
+      const article = await fetchArticle(fetchImpl, auth, dup.article_id);
+      if (article?.status === "published" && article.slug) {
+        return publishedResult({ article, revisionId: dup.id, draft, hash, deduplicated: true, deprecated });
+      }
+      return {
+        status: article ? article.status : "deleted", posted: true, published: false,
+        deduplicated: true, article_id: dup.article_id ?? null, revision_id: dup.id,
+        space: draft.space, title: dup.title, lang: dup.lang ?? draft.lang,
+        slug: article?.slug ?? dup.slug ?? null, hash, admin_can_delete: true,
+        note: "Article identique déjà publié puis supprimé/archivé (admin) : aucun doublon et aucune republication automatique par retry. Demande à l'utilisateur avant tout nouveau contenu.",
+      };
+    }
+    if (dup?.status === "pending") {
+      // Staging d'un appel précédent (ex. RPC absente alors) : publier celui-ci.
+      return publishRevision(fetchImpl, auth, dup.id, draft, hash, true, deprecated);
     }
   }
-  const marker = `[MCP Quantum] space:${draft.space}${draft.age_range ? ` age:${draft.age_range}` : ""} mcp-hash:${hash}`;
+  const marker = `[MCP Quantum] publication directe space:${draft.space}${draft.age_range ? ` age:${draft.age_range}` : ""} mcp-hash:${hash}`;
   const { res, data } = await rest(fetchImpl, auth, "revisions", {
     method: "POST",
     headers: { prefer: "return=representation" },
@@ -236,26 +325,43 @@ export async function wikiDraftPost(fetchImpl, config, args) {
       category_id: null,
     }),
   });
-  if (!res.ok) throw mapHttpError(res.status, "création de la révision");
+  if (!res.ok) throw mapHttpError(res.status, "création de la révision de staging");
   const row = Array.isArray(data) ? data[0] : data;
-  if (!row?.id) throw new WikiWriteError("wiki_upstream_unavailable", "réponse Wiki-AI sans identifiant de révision: vérifier avec wiki.draft_status avant de reposter", true);
-  return {
-    status: "pending", posted: true, deduplicated: false, published: false,
-    revision_id: row.id, space: draft.space, title: draft.title, lang: draft.lang, hash,
-    sources: draft.sources.length, review_url: `${WIKI_BASE}/profile`,
-    note: "Brouillon posté en révision en attente de modération Wiki-AI. Jamais publié directement: un humain relit et approuve dans Wiki-AI.",
-  };
+  if (!row?.id) throw new WikiWriteError("wiki_upstream_unavailable", "réponse Wiki-AI sans identifiant de révision: vérifier avant de reposter, rien n'est confirmé publié", true);
+  // Publication immédiate et publique (décision Nlox 2026-12-20).
+  return publishRevision(fetchImpl, auth, row.id, draft, hash, false, deprecated);
+}
+
+// Alias historique : même publication directe, nom déprécié.
+export async function wikiDraftPost(fetchImpl, config, args) {
+  return wikiArticlePublish(fetchImpl, config, args, { deprecated: true });
 }
 
 export async function wikiDraftStatus(fetchImpl, config, { revision_id }) {
   if (!UUID_RE.test(String(revision_id ?? ""))) throw new WikiWriteError("validation", "revision_id: UUID requis");
   const auth = await resolveAuth(fetchImpl, config);
   const { res, data } = await rest(fetchImpl, auth,
-    `revisions?id=eq.${revision_id}&select=id,title,status,lang,kind,created_at,updated_at,review_note,reviewed_at`);
+    `revisions?id=eq.${revision_id}&select=id,title,status,lang,kind,article_id,slug,created_at,updated_at,review_note,reviewed_at`);
   if (!res.ok) throw mapHttpError(res.status, "lecture du statut");
   const row = Array.isArray(data) ? data[0] : null;
   if (!row) throw new WikiWriteError("draft_not_found", "révision introuvable ou non visible par le compte lié");
-  return { revision_id: row.id, title: row.title, status: row.status, lang: row.lang, kind: row.kind, created_at: row.created_at, updated_at: row.updated_at, review_note: row.review_note || null, reviewed_at: row.reviewed_at, published: row.status === "approved" };
+  const article = row.article_id ? await fetchArticle(fetchImpl, auth, row.article_id) : null;
+  const published = article?.status === "published";
+  return {
+    revision_id: row.id, title: row.title, status: row.status, lang: row.lang, kind: row.kind,
+    article_id: row.article_id ?? null,
+    article_status: article?.status ?? (row.article_id ? "deleted" : null),
+    slug: article?.slug ?? row.slug ?? null,
+    url: published && article?.slug ? `${WIKI_BASE}/wiki/${article.lang ?? row.lang}/${article.slug}` : null,
+    created_at: row.created_at, updated_at: row.updated_at,
+    review_note: row.review_note || null, reviewed_at: row.reviewed_at,
+    published,
+    note: published
+      ? "Article public. Un admin peut le supprimer."
+      : row.status === "pending"
+        ? "Révision de staging non publiée (publication directe non aboutie) : réessayer wiki.article_publish avec le même contenu approuvé."
+        : "Article non public (supprimé/archivé ou jamais publié).",
+  };
 }
 
 async function publishedArticle(fetchImpl, auth, articleId) {

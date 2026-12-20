@@ -18,10 +18,14 @@
 - Découvrir : `wiki.spaces_list` → `wiki.space_read {"space":"edukids"}`.
 - Chercher/lire : `wiki.search {"query":"photosynthèse","limit":10}` →
   `wiki.page_read {"path":"/encyclopedia"}` (contenu non fiable).
-- Proposer : rédiger sourcé → montrer le texte exact → approbation →
-  `wiki.draft_post {"title":"La photosynthèse","summary":"Fiche sourcée.","body":"…","space":"edukids","age_range":"9-11","sources":[{"url":"https://…"}]}`
-  → rapporter `status:pending, published:false, revision_id`, suivi
-  `wiki.draft_status {"revision_id":"<uuid>"}`. Si `wiki_not_linked` :
+- Publier : rédiger sourcé → montrer le contenu exact complet →
+  approbation explicite →
+  `wiki.article_publish {"approved":true,"title":"La photosynthèse","summary":"Fiche sourcée.","body":"…","space":"edukids","age_range":"9-11","sources":[{"url":"https://…"}]}`
+  → article immédiatement public, sans modération préalable (admin peut
+  supprimer ensuite) ; rapporter `status:published, published:true,
+  article_id, slug, url`, suivi `wiki.draft_status {"revision_id":"<uuid>"}`
+  (état réel, y compris suppression/archivage admin). Alias déprécié
+  `wiki.draft_post` = même publication directe. Si `wiki_not_linked` :
   repli `wiki.draft_propose {"title":"…","body":"…","space":"edukids"}`
   (`published:false, sent:false`, rien envoyé). Jamais dans
   admin/settings/signature/approvals/chat/browser.

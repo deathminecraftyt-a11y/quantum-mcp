@@ -30,17 +30,21 @@ store, tools, ai, browser, creative, studio, office, lab, signature,
 approvals, chat, edukids, wiki, settings, admin.
 Disponible : `wiki.status`, `wiki.search`, `wiki.page_read`,
 `wiki.spaces_list`, `wiki.space_read`, `wiki.draft_propose`,
-`wiki.draft_post`, `wiki.draft_status`, `wiki.comment_post`,
+`wiki.article_publish`, `wiki.draft_post`, `wiki.draft_status`, `wiki.comment_post`,
 `wiki.favorite_add`, `wiki.favorite_remove`.
-Cible : lire articles/spaces, chercher titres et contenu, brouillons
-structurés sourcés, poster en révision en attente (jamais publication
-directe), commentaires/favoris/médias approuvés, quiz/flashcards EduKids.
+Cible : lire articles/spaces, chercher titres et contenu, articles
+structurés sourcés publiés immédiatement et publiquement (décision Nlox
+2026-12-20, sans modération préalable, admin peut supprimer ensuite),
+commentaires/favoris/médias approuvés, quiz/flashcards EduKids.
 Écriture interdite : admin, settings, signature, approvals, chat, browser.
 Données locales (localStorage) non synchronisées : ne jamais prétendre les lire.
-`wiki.draft_post` poste côté serveur une révision `pending` (spaces wiki/
-edukids seulement, source https requise, `age_range` requis pour edukids,
-idempotent, compte Wiki lié requis sinon `wiki_not_linked`) : jamais de
-publication directe, suivi par `wiki.draft_status`. `wiki.comment_post`
+`wiki.article_publish` publie côté serveur immédiatement et publiquement
+(spaces wiki/edukids seulement, source https requise, `age_range` requis
+pour edukids, `approved=true` après approbation du contenu exact,
+idempotent par hash sans jamais republier un article supprimé/archivé par
+un admin, compte Wiki lié requis sinon `wiki_not_linked`), suivi par
+`wiki.draft_status` qui reflète l'état réel. `wiki.draft_post` est un
+alias déprécié au comportement identique. `wiki.comment_post`
 est visible immédiatement : `approved=true` seulement après approbation du
 texte exact. Favoris : articles publiés seulement, idempotents.
 `wiki.draft_propose` rend `published:false, sent:false` + lien : repli

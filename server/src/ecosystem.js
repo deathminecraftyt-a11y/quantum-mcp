@@ -1,7 +1,8 @@
 // Écosystème Quantum : catalogue des services + spaces Wiki-AI.
 // Audit 2026-12-20 (Quantum AI / Wiki-AI / Quantum Search). Lecture publique
-// uniquement ici ; l'écriture Wiki passe par des brouillons proposés
-// (wiki.draft_propose) jamais publiés directement.
+// uniquement ici ; l'écriture Wiki publie les articles directement et
+// publiquement (wiki.article_publish, décision Nlox 2026-12-20, admin peut
+// supprimer), wiki.draft_propose reste le repli hors-ligne qui n'envoie rien.
 import { createHash } from "node:crypto";
 
 export const WIKI_BASE = "https://wiki-ai.lovable.app";
@@ -28,7 +29,7 @@ export const WIKI_SPACES = [
 
 export const ECOSYSTEM_SERVICES = [
   { id: "quantum-ai", name: "Quantum AI / Quantum Chat", url: CHAT_BASE, kind: "chat", access: "compte Quantum (login + 2FA), inscriptions fermées", mcp: ["chat.status", "chat.models", "chat.models_list", "chat.features", "chat.conversations_list", "chat.conversations_search", "chat.conversation_read", "chat.conversation_create", "chat.conversation_rename", "chat.conversation_archive", "chat.message_draft", "chat.message_send", "chat.image_generate", "chat.video_generate"] },
-  { id: "wiki-ai", name: "Wiki-AI + spaces", url: WIKI_BASE, kind: "wiki+spaces", access: "public en lecture, compte Supabase pour écrire (brouillons relus)", mcp: ["wiki.status", "wiki.search", "wiki.page_read", "wiki.spaces_list", "wiki.space_read", "wiki.draft_propose", "wiki.draft_post", "wiki.draft_status", "wiki.comment_post", "wiki.favorite_add", "wiki.favorite_remove"] },
+  { id: "wiki-ai", name: "Wiki-AI + spaces", url: WIKI_BASE, kind: "wiki+spaces", access: "public en lecture, compte Supabase lié pour publier directement et publiquement (admin peut supprimer)", mcp: ["wiki.status", "wiki.search", "wiki.page_read", "wiki.spaces_list", "wiki.space_read", "wiki.draft_propose", "wiki.article_publish", "wiki.draft_post", "wiki.draft_status", "wiki.comment_post", "wiki.favorite_add", "wiki.favorite_remove"] },
   { id: "quantum-search", name: "Quantum Search (Android)", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "navigateur Android", access: "APK public, données locales, appareil à lier pour piloter", mcp: ["search.status", "search.capabilities", "search.device_status", "search.pairing_start", "search.tabs_list", "search.tab_read", "search.tab_open", "search.tab_navigate", "search.web_search", "search.page_click", "search.page_type", "search.live_events", "search.session_control"] },
   { id: "hub", name: "Hub skills Quantum", url: null, kind: "skills", access: "repo privé, index via MCP", mcp: ["hub.skills_search"] },
   { id: "releases", name: "Quantum Releases", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "releases", access: "public GitHub", mcp: ["releases.latest", "releases.list", "releases.download_link"] },
@@ -127,6 +128,6 @@ export function wikiDraftPropose({ title, body, space }) {
     body_chars: body.length,
     hash,
     submit_url: `https://github.com/deathminecraftyt-a11y/wiki-ai/issues/new?title=${issueTitle}`,
-    note: "Lien de proposition, rien n'est envoyé ni publié : colle le corps du brouillon dans le formulaire ouvert par submit_url pour le soumettre à relecture, ou crée-le dans Wiki-AI connecté (révision en attente, jamais publication directe).",
+    note: "Lien de proposition hors-ligne, rien n'est envoyé ni publié par cet outil. Pour publier réellement et immédiatement en public, utilise wiki.article_publish après approbation du contenu exact (compte Wiki lié requis) ; un admin peut supprimer l'article ensuite.",
   };
 }

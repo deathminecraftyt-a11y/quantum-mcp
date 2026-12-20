@@ -17,9 +17,15 @@ Erreurs exactes du serveur :
   pour les ids exacts, ne pas deviner.
 - `CHAT_BRIDGE_NOT_DEPLOYED` : pont Quantum Chat non déployé, rien
   lu/envoyé, ne jamais inventer conversations/réponses.
-- `wiki_not_linked` : compte Wiki non lié, posting impossible ; repli
-  honnête `wiki.draft_propose`, ne jamais prétendre avoir posté.
-- `approval_required` : montrer le texte exact, attendre l'approbation.
+- `wiki_not_linked` : compte Wiki non lié, publication impossible ; repli
+  honnête `wiki.draft_propose`, ne jamais prétendre avoir publié.
+- `wiki_publish_unavailable` : RPC `publish_revision` absente côté Wiki-AI,
+  révision de staging conservée non publique ; réessayer le même contenu
+  approuvé après déploiement Wiki-AI, ne jamais prétendre que c'est publié.
+- `wiki_publish_unverified` : vérifier `wiki.draft_status` avant tout
+  nouvel appel, ne pas créer de doublon.
+- `approval_required` : montrer le contenu exact, attendre l'approbation
+  explicite ; la publication Wiki est immédiate et publique.
 - `hub.skills_search` avec `index_size=0` : index non déployé, pas une
   preuve d'absence. Le dire.
 
