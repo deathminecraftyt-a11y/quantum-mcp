@@ -299,10 +299,12 @@ test("callback: assertion forgée/expirée/mauvais callback/redirect non enregis
   assert.equal((await get(app, "/bridge/callback?assertion=x")).status, 405);
 });
 
-test("anti-rejeu: assertion et code à usage unique", async () => {
+test("retry idempotent: même assertion = même redirection, code à usage unique", async () => {
   const { app } = makeApp();
   const { code, verifier, clientId, assertion } = await fullFlow(app);
-  assert.equal((await postForm(app, "/bridge/callback", { assertion })).status, 400);
+  const retry = await postForm(app, "/bridge/callback", { assertion });
+  assert.equal(retry.status, 302);
+  assert.match(retry.headers.location, new RegExp(`code=${code}`));
   const replayCode = await postForm(app, "/token", {
     grant_type: "authorization_code",
     code,
@@ -351,7 +353,7 @@ test("PKCE: mauvais code_verifier rejeté sans brûler le code; code expiré rej
     assertion: chatAssertion(started.reqPayload, { nowSec: Math.floor(clock / 1000) }),
   });
   const timedCode = new URL(timedCallback.headers.location).searchParams.get("code");
-  clock += 61_000;
+  clock += 301_000;
   const expired = await postForm(timed, "/token", {
     grant_type: "authorization_code",
     code: timedCode,

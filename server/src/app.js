@@ -73,7 +73,7 @@ export function createApp(options = {}) {
   const bridgeSecret = options.bridgeSecret ?? process.env.QUANTUM_MCP_BRIDGE_SECRET ?? "";
   const bridgeOk = typeof bridgeSecret === "string" && bridgeSecret.length >= 32 && bridgeSecret !== secret;
 
-  const codeTtlSec = options.codeTtlSec ?? 60;
+  const codeTtlSec = options.codeTtlSec ?? 300;
   // 15 min: mobile OAuth clients may sit on the client-id/consent screens
   // (or reopen a cached authorize URL) longer than the old 5 minutes.
   const bridgeRequestTtlSec = options.bridgeRequestTtlSec ?? 15 * 60;
@@ -444,6 +444,17 @@ export function createApp(options = {}) {
       return invalid("client_id ou redirect_uri non enregistrés");
     }
     if (assertion.resource !== `${base}/mcp`) return invalid("resource différente");
+    // Idempotent retry: the same signed assertion POSTed again (mobile
+    // double-submit / lost 302) returns the SAME redirect (same code,
+    // still single-use at /token) instead of an error page.
+    try {
+      const prior = await store.get(bridgeAssertionKey(assertion.jti));
+      if (prior && typeof prior.location === "string") {
+        return { status: 302, headers: { location: prior.location, ...securityHeaders(base) }, body: "" };
+      }
+    } catch {
+      return storeUnavailable(base);
+    }
     let pending;
     try {
       pending = await store.get(bridgeReqKey(assertion.req_jti));
@@ -475,7 +486,7 @@ export function createApp(options = {}) {
     try {
       const consumed = await store.consume(bridgeReqKey(assertion.req_jti));
       if (!consumed) return invalid("requête de consentement déjà utilisée");
-      const fresh = await store.setIfAbsent(bridgeAssertionKey(assertion.jti), { used: true }, 300);
+      const fresh = await store.setIfAbsent(bridgeAssertionKey(assertion.jti), { used: true }, 600);
       if (!fresh) return invalid("assertion déjà utilisée");
     } catch {
       return storeUnavailable(base);
@@ -488,7 +499,9 @@ export function createApp(options = {}) {
       return { status: 302, headers: { location: u.toString(), ...securityHeaders(base) }, body: "" };
     };
     if (assertion.decision === "deny") {
-      return redirectWith({ error: "access_denied", error_description: "Refusé par l'utilisateur" });
+      const denied = redirectWith({ error: "access_denied", error_description: "Refusé par l'utilisateur" });
+      await store.set(bridgeAssertionKey(assertion.jti), { location: denied.headers.location }, 600).catch(() => {});
+      return denied;
     }
     const iat = nowSec();
     const fid = newId();
@@ -508,7 +521,9 @@ export function createApp(options = {}) {
     } catch {
       return storeUnavailable(base);
     }
-    return redirectWith({ code });
+    const grantedRedirect = redirectWith({ code });
+    await store.set(bridgeAssertionKey(assertion.jti), { location: grantedRedirect.headers.location }, codeTtlSec).catch(() => {});
+    return grantedRedirect;
   }
 
   async function revokeFamily(fid, absoluteExp) {
