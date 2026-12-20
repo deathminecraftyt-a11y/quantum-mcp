@@ -216,7 +216,7 @@ test("authorize GET: redirection déléguée vers Quantum Chat, aucun mot de pas
   assert.match(reqPayload.scope_labels["quantum:chat:write"], /Écrire dans Quantum Chat/);
   assert.match(reqPayload.scope_labels["quantum:full"], /Accès complet/);
   assert.equal(reqPayload.state, "etat-123");
-  assert.ok(reqPayload.exp - reqPayload.iat <= 300);
+  assert.equal(reqPayload.exp - reqPayload.iat, 900);
   assert.ok(!("password" in reqPayload) && !("email" in reqPayload));
   assert.ok(!location.toString().includes("password"));
 

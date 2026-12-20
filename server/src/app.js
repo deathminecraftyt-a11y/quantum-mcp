@@ -9,7 +9,7 @@
 //
 // Login/consent is delegated to Quantum Chat over a signed bridge
 // (QUANTUM_MCP_BRIDGE_SECRET): no password is ever asked on this domain.
-// GET /authorize redirects to the Chat consent page with a 5-minute signed
+// GET /authorize redirects to the Chat consent page with a 15-minute signed
 // request; Chat POSTs back a 2-minute signed assertion to /bridge/callback.
 // Both the bridge request and the assertion are single-use via the store.
 import { sign, verify, pkceMatches, isValidCodeChallenge, newId, hashId } from "./tokens.js";
@@ -74,6 +74,9 @@ export function createApp(options = {}) {
   const bridgeOk = typeof bridgeSecret === "string" && bridgeSecret.length >= 32 && bridgeSecret !== secret;
 
   const codeTtlSec = options.codeTtlSec ?? 60;
+  // 15 min: mobile OAuth clients may sit on the client-id/consent screens
+  // (or reopen a cached authorize URL) longer than the old 5 minutes.
+  const bridgeRequestTtlSec = options.bridgeRequestTtlSec ?? 15 * 60;
   const accessTtlSec = options.accessTtlSec ?? 15 * 60;
   const refreshTtlSec = options.refreshTtlSec ?? 30 * 24 * 3600;
   // Absolute session cap: no refresh chain lives past this, however active.
@@ -387,7 +390,7 @@ export function createApp(options = {}) {
       consent_scopes: [...SCOPES],
       scope_labels: SCOPE_LABELS,
       state: params.state ?? null,
-      resource: `${base}/mcp`, iat, exp: iat + 300, jti: reqJti,
+      resource: `${base}/mcp`, iat, exp: iat + bridgeRequestTtlSec, jti: reqJti,
     };
     try {
       const stored = await store.setIfAbsent(bridgeReqKey(reqJti), {
@@ -400,8 +403,8 @@ export function createApp(options = {}) {
         requested_scope: scopes.join(" "),
         state: params.state ?? null,
         resource: `${base}/mcp`,
-        exp: iat + 300,
-      }, 300);
+        exp: iat + bridgeRequestTtlSec,
+      }, bridgeRequestTtlSec);
       if (!stored) return storeUnavailable(base);
     } catch {
       return storeUnavailable(base);
