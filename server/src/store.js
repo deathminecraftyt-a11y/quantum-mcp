@@ -19,12 +19,20 @@
 // escape hatch QUANTUM_MCP_ALLOW_EPHEMERAL_STORE=1 lifts those guards for
 // throwaway deployments that accept per-instance revocation.
 //
-// Every backend exposes the same async KV interface with atomic consume and
-// atomic refresh-family rotation. Values are small JSON objects; keys are
-// hashes computed by the app, never raw tokens. A backend failure throws:
-// callers must fail closed, never fall back to stateless acceptance.
-import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+// Every backend exposes the same async KV interface with atomic consume,
+// atomic refresh-family rotation, and atomic compare-and-swap (`cas`, plus
+// the bounded-retry `updateStoreValue` helper built on it) so read-modify-
+// write callers never resurrect a revoked record by rewriting a stale copy.
+// Every backend also exposes `health()`: a real round-trip (Upstash PING,
+// file load under lock) returning only {ok, kind, durability, latencyMs} —
+// never a URL, token, or filesystem path. Values are small JSON objects;
+// keys are hashes computed by the app, never raw tokens. Values are cloned
+// through JSON on every backend, so mutating a returned object never mutates
+// the store. A backend failure throws: callers must fail closed, never fall
+// back to stateless acceptance.
+import { realpathSync } from "node:fs";
+import { mkdir, open, readFile, rename, stat, unlink, utimes } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 
@@ -38,12 +46,74 @@ export class StoreError extends Error {
 const ttl = (sec) => Math.max(1, Math.ceil(Number(sec) || 1));
 const nowSec = () => Math.floor(Date.now() / 1000);
 
+/** JSON-encode a value or fail closed: undefined/circular/BigInt/non-finite
+ *  numbers would otherwise be silently dropped or turned into null by some
+ *  backends and stored verbatim by others. */
+function encodeValue(value) {
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    throw new StoreError("store: valeur non finie refusée");
+  }
+  let raw;
+  try {
+    raw = JSON.stringify(value);
+  } catch {
+    throw new StoreError("store: valeur non sérialisable en JSON");
+  }
+  if (raw === undefined) throw new StoreError("store: valeur non sérialisable en JSON");
+  return raw;
+}
+const cloneValue = (value) => (value === null ? null : JSON.parse(encodeValue(value)));
+
+/** Canonical JSON (sorted keys) for deep-equality of stored values. */
+function canonical(value) {
+  if (value === null || typeof value !== "object") return encodeValue(value);
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  const keys = Object.keys(value).filter((k) => value[k] !== undefined).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(",")}}`;
+}
+const deepEqual = (a, b) => canonical(a) === canonical(b);
+
+/** Shared `cas` argument validation. expected=null means "must be absent",
+ *  value=null means "delete"; creating a key requires an explicit TTL so no
+ *  immortal revocation/device record can be written by accident. */
+function checkCasArgs(expected, value, ttlSec) {
+  if (expected === null && value === null) throw new StoreError("store cas: expected et value tous deux null");
+  if (expected === null && !(Number(ttlSec) > 0)) throw new StoreError("store cas: ttlSec requis pour créer une clé");
+  if (value !== null) encodeValue(value);
+  if (expected !== null) encodeValue(expected);
+}
+
+/** True for paths that live on an ephemeral tmp filesystem, including
+ *  /var/tmp, relative tmp/, $TMPDIR, and symlinks resolving into tmp.
+ *  Resolution is best-effort: a non-existent path resolves via its parent. */
+function isTmpPath(file, env = {}) {
+  const candidates = new Set(["/tmp", "/var/tmp"]);
+  const tmpdir = typeof env.TMPDIR === "string" && env.TMPDIR.trim() ? env.TMPDIR.trim() : null;
+  if (tmpdir) candidates.add(resolve(tmpdir));
+  const normalized = String(file).replace(/\\/g, "/");
+  if (normalized === "tmp" || normalized.startsWith("tmp/") || normalized.startsWith("./tmp/")) return true;
+  let absolute = resolve(normalized);
+  try {
+    absolute = realpathSync(absolute);
+  } catch {
+    try {
+      absolute = join(realpathSync(dirname(absolute)), basename(absolute));
+    } catch { /* keep the lexical path */ }
+  }
+  for (const base of candidates) {
+    if (absolute === base || absolute.startsWith(`${base}/`)) return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // In-memory backend (explicit opt-in only).
 // ---------------------------------------------------------------------------
 export class MemoryStore {
   kind = "memory";
-  #map = new Map(); // key -> {value, exp}
+  durability = "ephemeral";
+  #map = new Map(); // key -> {value, exp} (exp Infinity = persistent)
+  #locks = new Map(); // key -> {lockId, expMs}
   #now;
   constructor(now = () => Date.now()) {
     this.#now = now;
@@ -57,11 +127,19 @@ export class MemoryStore {
     }
     return entry;
   }
+  #sweepExpired() {
+    if (this.#map.size < 4096) return;
+    const at = Math.floor(this.#now() / 1000);
+    for (const [key, entry] of this.#map) if (entry.exp <= at) this.#map.delete(key);
+  }
   async get(key) {
-    return this.#live(key)?.value ?? null;
+    const entry = this.#live(key);
+    return entry ? cloneValue(entry.value) : null;
   }
   async set(key, value, ttlSec) {
-    this.#map.set(key, { value, exp: Math.floor(this.#now() / 1000) + ttl(ttlSec) });
+    this.#sweepExpired();
+    const exp = ttlSec === null ? Infinity : Math.floor(this.#now() / 1000) + ttl(ttlSec);
+    this.#map.set(key, { value: cloneValue(value), exp });
   }
   async setIfAbsent(key, value, ttlSec) {
     if (this.#live(key)) return false;
@@ -75,22 +153,62 @@ export class MemoryStore {
     const entry = this.#live(key);
     if (!entry) return null;
     this.#map.delete(key);
-    return entry.value;
+    return cloneValue(entry.value);
+  }
+  /** Atomic compare-and-swap. Synchronous body: no await between the
+   *  comparison and the write, so concurrent callers cannot interleave.
+   *  ttlSec omitted on replace keeps the existing expiry. */
+  async cas(key, expected, value, ttlSec) {
+    checkCasArgs(expected, value, ttlSec);
+    const entry = this.#live(key);
+    if (expected === null ? entry !== null : !entry || !deepEqual(entry.value, expected)) return false;
+    if (value === null) {
+      this.#map.delete(key);
+      return true;
+    }
+    const exp = Number(ttlSec) > 0
+      ? Math.floor(this.#now() / 1000) + ttl(ttlSec)
+      : entry.exp;
+    this.#map.set(key, { value: cloneValue(value), exp });
+    return true;
+  }
+  async casGeneration(key, expectedGeneration, value, ttlSec) {
+    const entry = this.#live(key);
+    if (!entry) return { status: "missing" };
+    if (entry.value?.generation !== expectedGeneration) {
+      return { status: "conflict", generation: entry.value?.generation };
+    }
+    const exp = ttlSec === null ? Infinity
+      : Number(ttlSec) > 0 ? Math.floor(this.#now() / 1000) + ttl(ttlSec) : entry.exp;
+    this.#map.set(key, { value: cloneValue(value), exp });
+    return { status: "ok", generation: value.generation };
+  }
+  async acquireLock(key, ttlMs) {
+    const current = this.#locks.get(key);
+    if (current && current.expMs > this.#now()) return null;
+    const lockId = randomUUID();
+    this.#locks.set(key, { lockId, expMs: this.#now() + Math.max(1000, Math.floor(ttlMs) || 1000) });
+    return lockId;
+  }
+  async releaseLock(key, lockId) {
+    if (this.#locks.get(key)?.lockId !== lockId) return false;
+    this.#locks.delete(key);
+    return true;
   }
   async rotateFamily(key, presentedHash, newHash, atSec, newScope) {
     const entry = this.#live(key);
     if (!entry) return { status: "missing" };
     const family = entry.value;
-    if (family.revoked) return { status: "revoked", family };
-    if (family.absoluteExp <= atSec) return { status: "expired", family };
+    if (family.revoked) return { status: "revoked", family: cloneValue(family) };
+    if (family.absoluteExp <= atSec) return { status: "expired", family: cloneValue(family) };
     if (family.current !== presentedHash) {
       family.revoked = true;
-      return { status: "reuse", family };
+      return { status: "reuse", family: cloneValue(family) };
     }
     family.current = newHash;
     family.generation = (family.generation ?? 0) + 1;
     if (newScope) family.scope = newScope;
-    return { status: "ok", family };
+    return { status: "ok", family: cloneValue(family) };
   }
   async incr(key, ttlSec, amount = 1) {
     const entry = this.#live(key);
@@ -100,6 +218,9 @@ export class MemoryStore {
     }
     entry.value = Number(entry.value) + amount;
     return entry.value;
+  }
+  async health() {
+    return { ok: true, kind: this.kind, durability: this.durability, latencyMs: 0 };
   }
 }
 
@@ -129,6 +250,11 @@ export class FileStore {
   get path() {
     return this.#path;
   }
+  /** "ephemeral" under tmp; otherwise "file" — a plain file whose mount
+   *  persistence (e.g. a Render disk) the code cannot prove. Never "shared". */
+  get durability() {
+    return isTmpPath(this.#path, process.env) ? "ephemeral" : "file";
+  }
   async #acquireLock() {
     const lockPath = `${this.#path}.lock`;
     await mkdir(dirname(this.#path), { recursive: true, mode: 0o700 });
@@ -136,9 +262,21 @@ export class FileStore {
     for (;;) {
       try {
         const handle = await open(lockPath, "wx", 0o600);
-        await handle.writeFile(String(process.pid));
+        // Owner token: release only ever unlinks our own lock, and a
+        // heartbeat keeps a slow-but-legit operation from looking stale.
+        const owner = `${process.pid}:${randomUUID()}`;
+        await handle.writeFile(owner);
         await handle.close();
-        return async () => unlink(lockPath).catch(() => {});
+        const heartbeat = setInterval(() => {
+          const at = new Date();
+          utimes(lockPath, at, at).catch(() => {});
+        }, 3_000);
+        heartbeat.unref?.();
+        return async () => {
+          clearInterval(heartbeat);
+          const current = await readFile(lockPath, "utf8").catch(() => null);
+          if (current === owner) await unlink(lockPath).catch(() => {});
+        };
       } catch (err) {
         if (err?.code !== "EEXIST") throw new StoreError(`store file lock failed: ${err?.code ?? "io"}`);
         // Break a stale lock left by a crashed process.
@@ -166,19 +304,44 @@ export class FileStore {
     } catch {
       throw new StoreError("store file corrupt (refusing to reset revocations)");
     }
-    if (!parsed || typeof parsed !== "object" || typeof parsed.entries !== "object" || parsed.entries === null) {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
+      || typeof parsed.entries !== "object" || parsed.entries === null || Array.isArray(parsed.entries)) {
       throw new StoreError("store file corrupt (refusing to reset revocations)");
     }
     const at = Math.floor(this.#now() / 1000);
     for (const [key, entry] of Object.entries(parsed.entries)) {
-      if (!entry || typeof entry.exp !== "number" || entry.exp <= at) delete parsed.entries[key];
+      // A malformed entry is corruption, not expiry: silently dropping it
+      // could un-revoke a family. Only a well-formed past exp expires.
+      if (!entry || typeof entry !== "object" || !("value" in entry)
+        || !(entry.exp === null || (typeof entry.exp === "number" && Number.isFinite(entry.exp)))) {
+        throw new StoreError("store file corrupt (refusing to reset revocations)");
+      }
+      if (typeof entry.exp === "number" && entry.exp <= at) delete parsed.entries[key];
     }
     return parsed.entries;
   }
   async #save(entries) {
     const tmp = `${this.#path}.${process.pid}.${randomUUID()}.tmp`;
-    await writeFile(tmp, JSON.stringify({ version: 1, entries }), { mode: 0o600 });
-    await rename(tmp, this.#path);
+    try {
+      const handle = await open(tmp, "wx", 0o600);
+      try {
+        await handle.writeFile(JSON.stringify({ version: 1, entries }));
+        await handle.sync(); // durable before the rename publishes it
+      } finally {
+        await handle.close();
+      }
+      await rename(tmp, this.#path);
+    } catch (err) {
+      await unlink(tmp).catch(() => {});
+      if (err instanceof StoreError) throw err;
+      throw new StoreError(`store file write failed: ${err?.code ?? "io"}`);
+    }
+    // Best-effort directory fsync so the rename itself survives a crash;
+    // some filesystems refuse it, the file content is already synced.
+    try {
+      const dir = await open(dirname(this.#path), "r");
+      try { await dir.sync(); } finally { await dir.close(); }
+    } catch { /* documented best effort */ }
   }
   /** Run fn(entries) under lock; persist when fn returns {dirty:true}. */
   async #transact(fn) {
@@ -198,17 +361,73 @@ export class FileStore {
     return this.#transact((entries) => ({ result: entries[key]?.value ?? null, dirty: false }));
   }
   async set(key, value, ttlSec) {
-    const exp = Math.floor(this.#now() / 1000) + ttl(ttlSec);
+    const exp = ttlSec === null ? null : Math.floor(this.#now() / 1000) + ttl(ttlSec);
+    const stored = cloneValue(value);
     return this.#transact((entries) => {
-      entries[key] = { value, exp };
+      entries[key] = { value: stored, exp };
       return { result: undefined, dirty: true };
     });
   }
   async setIfAbsent(key, value, ttlSec) {
-    const exp = Math.floor(this.#now() / 1000) + ttl(ttlSec);
+    const exp = ttlSec === null ? null : Math.floor(this.#now() / 1000) + ttl(ttlSec);
+    const stored = cloneValue(value);
     return this.#transact((entries) => {
       if (entries[key]) return { result: false, dirty: false };
-      entries[key] = { value, exp };
+      entries[key] = { value: stored, exp };
+      return { result: true, dirty: true };
+    });
+  }
+  /** Atomic compare-and-swap under the same lock as every other operation.
+   *  ttlSec omitted on replace keeps the existing expiry. */
+  async cas(key, expected, value, ttlSec) {
+    checkCasArgs(expected, value, ttlSec);
+    const stored = value === null ? null : cloneValue(value);
+    return this.#transact((entries) => {
+      const entry = entries[key];
+      if (expected === null ? Boolean(entry) : !entry || !deepEqual(entry.value, expected)) {
+        return { result: false, dirty: false };
+      }
+      if (value === null) {
+        delete entries[key];
+        return { result: true, dirty: true };
+      }
+      const exp = Number(ttlSec) > 0
+        ? Math.floor(this.#now() / 1000) + ttl(ttlSec)
+        : entry.exp;
+      entries[key] = { value: stored, exp };
+      return { result: true, dirty: true };
+    });
+  }
+  async casGeneration(key, expectedGeneration, value, ttlSec) {
+    const stored = cloneValue(value);
+    return this.#transact((entries) => {
+      const entry = entries[key];
+      if (!entry) return { result: { status: "missing" }, dirty: false };
+      if (entry.value?.generation !== expectedGeneration) {
+        return { result: { status: "conflict", generation: entry.value?.generation }, dirty: false };
+      }
+      const exp = ttlSec === null ? null
+        : Number(ttlSec) > 0 ? Math.floor(this.#now() / 1000) + ttl(ttlSec) : entry.exp;
+      entries[key] = { value: stored, exp };
+      return { result: { status: "ok", generation: stored.generation }, dirty: true };
+    });
+  }
+  async acquireLock(key, ttlMs) {
+    const lockId = randomUUID();
+    const expMs = this.#now() + Math.max(1000, Math.floor(ttlMs) || 1000);
+    return this.#transact((entries) => {
+      const lockKey = `lock:${key}`;
+      const current = entries[lockKey]?.value;
+      if (current && current.expMs > this.#now()) return { result: null, dirty: false };
+      entries[lockKey] = { value: { lockId, expMs }, exp: Math.ceil(expMs / 1000) };
+      return { result: lockId, dirty: true };
+    });
+  }
+  async releaseLock(key, lockId) {
+    return this.#transact((entries) => {
+      const lockKey = `lock:${key}`;
+      if (entries[lockKey]?.value?.lockId !== lockId) return { result: false, dirty: false };
+      delete entries[lockKey];
       return { result: true, dirty: true };
     });
   }
@@ -256,6 +475,13 @@ export class FileStore {
       return { result: entry.value, dirty: true };
     });
   }
+  /** Deep health: load + validate the file under lock (a corrupt file is
+   *  not healthy). No path or entry count is exposed. */
+  async health() {
+    const started = Date.now();
+    await this.#transact(() => ({ result: undefined, dirty: false }));
+    return { ok: true, kind: this.kind, durability: this.durability, latencyMs: Date.now() - started };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -286,8 +512,65 @@ local n = redis.call('INCRBY', KEYS[1], tonumber(ARGV[2]))
 if n == tonumber(ARGV[2]) then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) end
 return n`;
 
+// Atomic compare-and-swap. ARGV: expected JSON ('' = must be absent),
+// new JSON ('' = delete), TTL seconds (0 = keep existing TTL on replace).
+// Comparison is deep equality on the decoded JSON, so key order in values
+// written before this primitive existed does not matter. Returns 1 on
+// success, 0 on mismatch, -1 when the stored value is unreadable (the
+// client then fails closed instead of overwriting a possible revocation).
+// Note: cjson cannot distinguish [] from {}, so those compare equal here.
+const CAS_LUA = `
+local function deepEqual(a, b)
+  if type(a) ~= type(b) then return false end
+  if type(a) ~= 'table' then return a == b end
+  for k, v in pairs(a) do if not deepEqual(v, b[k]) then return false end end
+  for k, v in pairs(b) do if not deepEqual(v, a[k]) then return false end end
+  return true
+end
+local raw = redis.call('GET', KEYS[1])
+if ARGV[1] == '' then
+  if raw then return 0 end
+else
+  if not raw then return 0 end
+  local ok, current = pcall(cjson.decode, raw)
+  if not ok then return -1 end
+  if not deepEqual(current, cjson.decode(ARGV[1])) then return 0 end
+end
+if ARGV[2] == '' then
+  redis.call('DEL', KEYS[1])
+  return 1
+end
+if tonumber(ARGV[3]) > 0 then
+  redis.call('SET', KEYS[1], ARGV[2], 'EX', tonumber(ARGV[3]))
+elseif raw then
+  redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
+else
+  return -1
+end
+return 1`;
+
+const CAS_GENERATION_LUA = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 'missing' end
+local ok, cur = pcall(cjson.decode, raw)
+if not ok then return 'corrupt' end
+if tonumber(cur.generation) ~= tonumber(ARGV[1]) then
+  return 'conflict:' .. tostring(cur.generation)
+end
+if ARGV[3] == '' then redis.call('SET', KEYS[1], ARGV[2])
+elseif tonumber(ARGV[3]) > 0 then redis.call('SET', KEYS[1], ARGV[2], 'EX', tonumber(ARGV[3]))
+else redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL') end
+return 'ok'`;
+
+const UNLOCK_LUA = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0`;
+
 export class UpstashStore {
   kind = "upstash";
+  durability = "shared";
   #url;
   #token;
   #fetch;
@@ -303,20 +586,26 @@ export class UpstashStore {
     if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) {
       throw new StoreError("Upstash REST URL doit être https (http loopback accepté)");
     }
-    if (!token || typeof token !== "string") throw new StoreError("Upstash REST token manquant");
-    this.#url = url.replace(/\/$/, "");
-    this.#token = token;
+    if (parsed.username || parsed.password) {
+      throw new StoreError("Upstash REST URL ne doit pas contenir d'identifiants");
+    }
+    if (!token || typeof token !== "string" || !token.trim()) throw new StoreError("Upstash REST token manquant");
+    this.#url = String(url).trim().replace(/\/+$/, "");
+    this.#token = token.trim();
     this.#fetch = fetchImpl ?? globalThis.fetch;
     this.#prefix = prefix;
   }
   async #command(...args) {
+    return this.#commandWithTimeout(5_000, ...args);
+  }
+  async #commandWithTimeout(timeoutMs, ...args) {
     let res;
     try {
       res = await this.#fetch(this.#url, {
         method: "POST",
         headers: { authorization: `Bearer ${this.#token}`, "content-type": "application/json" },
         body: JSON.stringify(args),
-        signal: AbortSignal.timeout(5_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
       throw new StoreError("Upstash REST injoignable");
@@ -340,14 +629,65 @@ export class UpstashStore {
     }
   }
   async set(key, value, ttlSec) {
-    await this.#command("SET", this.#key(key), JSON.stringify(value), "EX", ttl(ttlSec));
+    const args = ttlSec === null
+      ? ["SET", this.#key(key), encodeValue(value)]
+      : ["SET", this.#key(key), encodeValue(value), "EX", ttl(ttlSec)];
+    const result = await this.#command(...args);
+    if (result !== "OK") throw new StoreError("Upstash: écriture illisible");
   }
   async setIfAbsent(key, value, ttlSec) {
-    const result = await this.#command("SET", this.#key(key), JSON.stringify(value), "EX", ttl(ttlSec), "NX");
-    return result === "OK";
+    const args = ttlSec === null
+      ? ["SET", this.#key(key), encodeValue(value), "NX"]
+      : ["SET", this.#key(key), encodeValue(value), "EX", ttl(ttlSec), "NX"];
+    const result = await this.#command(...args);
+    if (result === "OK") return true;
+    if (result === null) return false;
+    throw new StoreError("Upstash: écriture illisible");
+  }
+  /** Atomic compare-and-swap (Lua, see CAS_LUA). ttlSec omitted on replace
+   *  keeps the existing TTL; creating a key requires ttlSec. */
+  async cas(key, expected, value, ttlSec) {
+    checkCasArgs(expected, value, ttlSec);
+    const result = await this.#command(
+      "EVAL", CAS_LUA, 1, this.#key(key),
+      expected === null ? "" : encodeValue(expected),
+      value === null ? "" : encodeValue(value),
+      Number(ttlSec) > 0 ? ttl(ttlSec) : 0,
+    );
+    if (result === 1) return true;
+    if (result === 0) return false;
+    throw new StoreError("Upstash: cas illisible ou valeur stockée corrompue");
+  }
+  async casGeneration(key, expectedGeneration, value, ttlSec) {
+    const status = await this.#command(
+      "EVAL", CAS_GENERATION_LUA, 1, this.#key(key),
+      expectedGeneration, encodeValue(value),
+      ttlSec === null ? "" : Number(ttlSec) > 0 ? ttl(ttlSec) : 0,
+    );
+    if (status === "ok") return { status, generation: value.generation };
+    if (status === "missing") return { status };
+    const m = /^conflict:(\d+)$/.exec(String(status));
+    if (m) return { status: "conflict", generation: Number(m[1]) };
+    throw new StoreError("Upstash: CAS génération illisible ou valeur corrompue");
+  }
+  async acquireLock(key, ttlMs) {
+    const lockId = randomUUID();
+    const result = await this.#command(
+      "SET", this.#key(key), lockId, "NX", "PX",
+      Math.max(1000, Math.floor(ttlMs) || 1000),
+    );
+    if (result === "OK") return lockId;
+    if (result === null) return null;
+    throw new StoreError("Upstash: verrou illisible");
+  }
+  async releaseLock(key, lockId) {
+    const result = Number(await this.#command("EVAL", UNLOCK_LUA, 1, this.#key(key), lockId));
+    if (![0, 1].includes(result)) throw new StoreError("Upstash: libération verrou illisible");
+    return result === 1;
   }
   async delete(key) {
-    await this.#command("DEL", this.#key(key));
+    const result = await this.#command("DEL", this.#key(key));
+    if (typeof result !== "number") throw new StoreError("Upstash: suppression illisible");
   }
   async consume(key) {
     const raw = await this.#command("GETDEL", this.#key(key));
@@ -366,9 +706,93 @@ export class UpstashStore {
     return { status };
   }
   async incr(key, ttlSec, amount = 1) {
-    const n = await this.#command("EVAL", INCR_LUA, 1, this.#key(key), ttl(ttlSec), amount);
-    return Number(n);
+    const n = Number(await this.#command("EVAL", INCR_LUA, 1, this.#key(key), ttl(ttlSec), amount));
+    if (!Number.isFinite(n)) throw new StoreError("Upstash: compteur illisible");
+    return n;
   }
+  /** Deep health: a real PING round-trip with a short timeout. The result
+   *  carries no URL, token, or prefix. Throws StoreError when unreachable;
+   *  use storeHealth() for a non-throwing, cached variant. */
+  async health({ timeoutMs = 2_000 } = {}) {
+    const started = Date.now();
+    const bounded = Math.min(5_000, Math.max(100, Number(timeoutMs) || 2_000));
+    const result = await this.#commandWithTimeout(bounded, "PING");
+    if (result !== "PONG") throw new StoreError("Upstash: ping illisible");
+    return { ok: true, kind: this.kind, durability: this.durability, latencyMs: Date.now() - started };
+  }
+}
+
+/**
+ * Atomic read-modify-write on any backend exposing `cas`, with bounded
+ * retries. This is the primitive callers must use instead of get+set when a
+ * concurrent writer (revocation, heartbeat, queue dispatch) could otherwise
+ * be overwritten by a stale copy.
+ *
+ * `fn(current)` receives a clone of the current value (null when absent)
+ * and returns `{ value, ttlSec? }` to write (value=null deletes), or
+ * `undefined` to abort without writing. fn may run several times under
+ * contention: it must be pure, with no side effects. ttlSec falls back to
+ * options.ttlSec; when neither is given on a replace, the existing expiry
+ * is kept. Creating a key requires a TTL (see cas).
+ *
+ * Fails closed: a store without `cas` throws instead of degrading to a
+ * non-atomic get+set, and exhausting retries throws StoreError.
+ * Returns { updated, value, attempts }.
+ */
+export async function updateStoreValue(store, key, fn, { ttlSec, retries = 5 } = {}) {
+  if (!store || typeof store.get !== "function" || typeof store.cas !== "function") {
+    throw new StoreError("store sans cas: update atomique impossible (refus de dégrader en get+set)");
+  }
+  const maxAttempts = Math.min(20, Math.max(1, Math.floor(Number(retries) || 5)));
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const current = await store.get(key);
+    const decision = await fn(cloneValue(current));
+    if (decision === undefined) return { updated: false, value: current, attempts: attempt };
+    if (!decision || typeof decision !== "object" || !("value" in decision)) {
+      throw new StoreError("updateStoreValue: fn doit retourner {value, ttlSec?} ou undefined");
+    }
+    const written = await store.cas(key, current, decision.value, decision.ttlSec ?? ttlSec);
+    if (written) return { updated: true, value: cloneValue(decision.value), attempts: attempt };
+  }
+  throw new StoreError("store update: conflit persistant, abandon (fail-closed)");
+}
+
+const healthCache = new WeakMap(); // store -> {at, result}
+/**
+ * Non-throwing deep health for /healthz-style endpoints. Performs the
+ * backend's real round-trip (Upstash PING, file load) and returns only
+ * { ok, kind, durability, latencyMs, cached } plus a generic
+ * error:"store_unavailable" on failure — never a URL, token, path, or
+ * server error text. Results are cached per store for cacheMs (default
+ * 5s, 0 disables) so a public endpoint cannot be used to hammer Upstash;
+ * the trade-off is up to cacheMs of staleness. A store without health()
+ * reports ok:false rather than claiming a health it cannot prove.
+ */
+export async function storeHealth(store, { cacheMs = 5_000, timeoutMs } = {}) {
+  if (!store || typeof store.health !== "function") {
+    return { ok: false, kind: store?.kind ?? null, durability: store?.durability ?? null, latencyMs: null, cached: false, error: "store_unavailable" };
+  }
+  const ttlMs = Math.max(0, Number(cacheMs) || 0);
+  const hit = healthCache.get(store);
+  if (ttlMs > 0 && hit && Date.now() - hit.at < ttlMs) {
+    // Singleflight: concurrent callers share one in-flight round-trip.
+    const shared = hit.promise ? await hit.promise : hit.result;
+    return { ...shared, cached: true };
+  }
+  const probe = (async () => {
+    try {
+      const deep = await store.health({ timeoutMs });
+      const result = { ok: deep.ok === true, kind: store.kind ?? deep.kind ?? null, durability: store.durability ?? deep.durability ?? null, latencyMs: deep.latencyMs ?? null, cached: false };
+      if (!result.ok) result.error = "store_unavailable";
+      return result;
+    } catch {
+      return { ok: false, kind: store.kind ?? null, durability: store.durability ?? null, latencyMs: null, cached: false, error: "store_unavailable" };
+    }
+  })();
+  if (ttlMs > 0) healthCache.set(store, { at: Date.now(), promise: probe });
+  const result = await probe;
+  if (ttlMs > 0) healthCache.set(store, { at: Date.now(), result });
+  return result;
 }
 
 const DEFAULT_FILE = join(dirname(fileURLToPath(import.meta.url)), "..", "data", "oauth-store.json");
@@ -378,8 +802,33 @@ const DEFAULT_FILE = join(dirname(fileURLToPath(import.meta.url)), "..", "data",
  * but invalid configuration (fail closed); the app surfaces it as 500.
  */
 export function createStore(options = {}, envArg = process.env) {
-  if (options.store) return options.store;
   const env = options.env ?? envArg;
+  const allowEphemeral = options.allowEphemeralStore ?? env.QUANTUM_MCP_ALLOW_EPHEMERAL_STORE === "1";
+  // Vercel sets NODE_ENV=production on preview deployments too; an explicit
+  // VERCEL_ENV=preview/development is the reliable non-production signal, so
+  // the documented preview behaviour (ephemeral /tmp, isolated issuer) is
+  // not refused by NODE_ENV alone. Half-configured Upstash still refuses
+  // everywhere, preview included.
+  const vercelNonProd = env.VERCEL_ENV === "preview" || env.VERCEL_ENV === "development";
+  const prodLike = !vercelNonProd && (env.VERCEL_ENV === "production" || env.NODE_ENV === "production");
+  const ephemeralRefused = (why) => {
+    if (!allowEphemeral) {
+      throw new StoreError(
+        `Store éphémère refusé en production (${why}): configure Upstash ` +
+        "(UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN) pour que révocation et " +
+        "usage unique survivent aux redéploiements, ou pose " +
+        "QUANTUM_MCP_ALLOW_EPHEMERAL_STORE=1 en connaissance de cause",
+      );
+    }
+  };
+  if (options.store) {
+    // An injected in-memory store is a test/embedding choice; on Vercel
+    // production it would silently make revocation per-instance.
+    if (options.store.kind === "memory" && env.VERCEL_ENV === "production") {
+      ephemeralRefused("store mémoire injecté sur Vercel production");
+    }
+    return options.store;
+  }
   const now = options.now ?? (() => Date.now());
   const mode = options.storeMode ?? env.QUANTUM_MCP_STORE ?? null;
   if (mode && !["file", "upstash", "memory"].includes(mode)) {
@@ -407,35 +856,33 @@ export function createStore(options = {}, envArg = process.env) {
       url: upstashUrl,
       token: upstashToken,
       fetchImpl: options.storeFetchImpl ?? options.upstash?.fetchImpl,
-      prefix: options.storePrefix ?? env.QUANTUM_MCP_STORE_PREFIX ?? "qmcp:",
+      // Preview gets its own key namespace by default: if preview ever
+      // shares the production Upstash database, its families/devices/
+      // revocations must not mix with production. Production keeps the
+      // historical "qmcp:" prefix — changing it would orphan live
+      // revocations. An explicit prefix always wins.
+      prefix: options.storePrefix ?? clean(env.QUANTUM_MCP_STORE_PREFIX)
+        ?? (env.VERCEL_ENV === "preview" ? "qmcp-preview:" : "qmcp:"),
     });
   }
-  const allowEphemeral = options.allowEphemeralStore ?? env.QUANTUM_MCP_ALLOW_EPHEMERAL_STORE === "1";
-  const ephemeralRefused = (why) => {
-    if (!allowEphemeral) {
-      throw new StoreError(
-        `Store éphémère refusé en production (${why}): configure Upstash ` +
-        "(UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN) pour que révocation et " +
-        "usage unique survivent aux redéploiements, ou pose " +
-        "QUANTUM_MCP_ALLOW_EPHEMERAL_STORE=1 en connaissance de cause",
-      );
-    }
-  };
   // Serverless production has no persistent disk: /tmp is per instance, so
   // a revoke landing on one instance would not hold on another.
   if (env.VERCEL_ENV === "production") ephemeralRefused("Vercel production sans Upstash");
   if (mode === "memory") {
-    if (env.NODE_ENV === "production") ephemeralRefused("QUANTUM_MCP_STORE=memory");
+    if (prodLike) ephemeralRefused("QUANTUM_MCP_STORE=memory");
     return new MemoryStore(now);
   }
-  if (!options.storeFile && options.storeMemory) return new MemoryStore(now);
+  if (!options.storeFile && options.storeMemory) {
+    if (prodLike) ephemeralRefused("storeMemory");
+    return new MemoryStore(now);
+  }
   const explicitFile = options.storeFile ?? clean(env.QUANTUM_MCP_STORE_FILE);
   // Render's default disk is wiped on redeploy; an explicit store file is
   // trusted as a mounted persistent disk, the default path is not.
   if (env.RENDER && !explicitFile) ephemeralRefused("Render sans Upstash ni QUANTUM_MCP_STORE_FILE persistant");
   const file = explicitFile ?? (env.VERCEL ? "/tmp/quantum-mcp-store.json" : DEFAULT_FILE);
-  if (env.NODE_ENV === "production" && (file === "/tmp" || file.startsWith("/tmp/"))) {
-    ephemeralRefused(`fichier store dans /tmp: ${file}`);
+  if (prodLike && isTmpPath(file, env)) {
+    ephemeralRefused("fichier store éphémère (tmp)");
   }
   return new FileStore(file, now);
 }

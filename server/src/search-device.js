@@ -14,10 +14,30 @@
 //      et les événements du journal (POST /search/device/result).
 //   4. Pause/Reprendre/Arrêter (search.session_control ou boutons dans
 //      l'app) : en pause/arrêt, aucune commande n'est délivrée ni acceptée.
-// Blocages durs (privé, mot de passe, paiement, cookies/captcha, domaines
-// sensibles) : appliqués côté app par l'adapter ET re-vérifiés ici sur les
-// arguments (URL) avant mise en file. Le serveur ne voit jamais de mot de
-// passe, de cookie ni de contenu d'onglet privé.
+//
+// SÉCURITÉ (fail-closed, défense en profondeur côté serveur — l'adapter app
+// reste la dernière ligne et DOIT appliquer les mêmes blocages) :
+//   - Blocages durs AVANT mise en file ET re-vérifiés à la délivrance (poll) :
+//     domaines sensibles banque/mail/santé/admin/État (liste BE/FR curatée +
+//     labels + chemins), paiement, mot de passe/OTP/captcha/cookies,
+//     onglets privés, anti-SSRF (toute IP littérale, localhost, noms
+//     internes, https uniquement), anti-exfiltration (paramètres secrets ou
+//     haute entropie, JWT/Bearer/clés/IBAN/carte dans URL, texte et requête).
+//     Aucun « tout accepter », aucun drapeau d'approbation dans les args ne
+//     peut lever ces blocages : ils sont refusés, pas négociés.
+//   - Approbation liée à l'action exacte : chaque commande porte un
+//     approval_hash (SHA-256 de l'action + args canoniques) et un résumé
+//     expurgé ; l'app doit lier le consentement à ce hash, jamais à la
+//     seule origine/session.
+//   - Session fail-closed : clé absente/expirée/invalide => "stopped",
+//     jamais "running". Reprise uniquement par action explicite.
+//   - Révocation atomique autant que le store le permet (sans CAS) :
+//     tombstone `search-revoked:<id>` posé par setIfAbsent AVANT toute
+//     mutation ; auth/heartbeat/poll/result/liste le vérifient, donc une
+//     écriture concurrente qui ressuscite l'enregistrement appareil ne
+//     ressuscite pas l'accès. Jeton à expiration absolue (90 j, non
+//     glissante). Le serveur ne voit jamais de mot de passe, de cookie ni
+//     de contenu d'onglet privé.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const SEARCH_RELAY_PROTOCOL = "quantum-search-relay/1";
@@ -26,15 +46,20 @@ const DEVICE_TTL_SEC = 90 * 24 * 3600;
 const COMMAND_TTL_SEC = 3600;
 const JOURNAL_TTL_SEC = 7 * 24 * 3600;
 const MAX_JOURNAL = 300;
+const MAX_DEVICES_PER_ACCOUNT = 10;
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 const hash = (v) => createHash("sha256").update(String(v)).digest("hex");
 const normalizeCode = (c) => String(c ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const bounded = (v, max) => (typeof v === "string" ? v.slice(0, max) : v);
+// Minuscules + accents retirés, pour comparer labels/chemins FR/EN.
+const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 export class SearchDeviceError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
+const blocked = (message) => { throw new SearchDeviceError("POLICY_BLOCKED", message); };
+const invalid = (message) => { throw new SearchDeviceError("VALIDATION_ERROR", message); };
 
 // Actions délivrables à l'appareil et leur exigence d'approbation sur l'appareil.
 export const DEVICE_ACTIONS = {
@@ -55,36 +80,307 @@ export const DEVICE_ACTIONS = {
   "bookmarks.remove": { approval: true },
 };
 
-const SENSITIVE_HOST = /(^|[.-])(banque|bank|mail|webmail|sante|health|ameli|impots|gouv|login|auth|account|compte|admin)([.-]|$)/i;
-const PAYMENT_URL = /\/(checkout|paiement|payments?|pay|billing)(\/|$|\?)/i;
+// Clés d'args autorisées par action (fail-closed : toute clé inconnue, tout
+// drapeau de contournement d'approbation ou de mode privé est refusé).
+const ALLOWED_ARGS = {
+  "tabs.list": [], "bookmarks.list": [],
+  "tab.read": ["tabId"], "tab.screenshot": ["tabId"], "tab.close": ["tabId"],
+  "page.search": ["tabId", "query"],
+  "history.list": ["query", "limit"],
+  "tab.open": ["url"],
+  "tab.navigate": ["tabId", "url"],
+  "page.click": ["tabId", "selector", "label"],
+  "page.type": ["tabId", "selector", "label", "fieldType", "text"],
+  "page.scroll": ["tabId", "direction", "amount"],
+  "search.web": ["query", "engine", "tabId"],
+  "bookmarks.add": ["url", "title"],
+  "bookmarks.remove": ["id"],
+};
+const PRIVATE_KEYS = /^(private|isprivate|incognito|isincognito|incognitomode|isprivatemode|privatebrowsing|anonymous|isanonymous|privatetab|istabprivate)$/;
+const BYPASS_KEYS = /^(approval|approvalmode|requireapproval|autoapprove|autoapproval|skipapproval|sessionapproval|acceptall|toutaccepter|trusted|bypass|force)$/;
 
-/** Re-vérification serveur des arguments avant file (défense en profondeur). */
+// --- Domaines sensibles -----------------------------------------------------
+// Hôtes connus (suffixe exact : l'hôte ou un sous-domaine). Banque/mutuelle/
+// santé/mail/compte/État BE+FR+internationaux courants. Liste à entretenir :
+// elle complète, sans la remplacer, la règle par labels ci-dessous.
+const SENSITIVE_HOSTS = [
+  // Banques / finance BE
+  "belfius.be", "kbc.be", "kbclive.be", "cbc.be", "ing.be", "bnpparibasfortis.be",
+  "argenta.be", "beobank.be", "crelan.be", "axabank.be", "vdk.be", "europabank.be",
+  "nagelmackers.be", "delen.be", "keytradebank.be", "hellobank.be", "fintro.be",
+  "bpostbank.be", "triodos.be", "deutschebank.be", "rabobank.be", "vanbreda.be",
+  "bancontact.be", "payconiq.be", "itsme.be", "itsme-id.be",
+  // Banques / finance FR + internationaux
+  "credit-agricole.fr", "societegenerale.fr", "bnpparibas.fr", "lcl.fr",
+  "caisse-epargne.fr", "banquepopulaire.fr", "boursobank.com", "boursorama.com",
+  "fortuneo.fr", "labanquepostale.fr", "cic.fr", "hsbc.fr", "santander.com",
+  "bbva.com", "barclays.com", "revolut.com", "wise.com", "n26.com", "bunq.com",
+  "monese.com", "paypal.com", "paypal.be", "paypal.fr", "stripe.com",
+  "adyen.com", "checkout.com", "klarna.com", "coinbase.com", "binance.com",
+  "kraken.com", "bitstamp.net", "etoro.com", "degiro.eu", "degiro.be", "degiro.fr",
+  // Mutuelles / santé BE+FR
+  "cm.be", "solidaris.be", "mutualites-chretiennes.be", "helan.be", "partenamut.be",
+  "mutplus.be", "ameli.fr", "doctolib.fr", "doctolib.be", "mgen.fr", "harmonie-mutuelle.fr",
+  // État / identité BE+FR
+  "belgium.be", "mygov.be", "csam.be", "myminfin.be", "socialsecurity.be",
+  "onem.be", "actiris.be", "vdab.be", "forem.be", "pensionstat.be", "gouv.fr",
+  "service-public.fr", "franceconnect.gouv.fr", "impots.gouv.fr", "caf.fr",
+  "pole-emploi.fr", "francetravail.fr", "urssaf.fr", "ants.gouv.fr",
+  // Mail / cloud / compte
+  "gmail.com", "mail.google.com", "accounts.google.com", "drive.google.com",
+  "myaccount.google.com", "outlook.com", "outlook.live.com", "hotmail.com",
+  "live.com", "icloud.com", "mail.yahoo.com", "proton.me", "protonmail.com",
+  "tutanota.com", "tuta.com", "gmx.com", "gmx.fr", "laposte.net",
+  "login.microsoftonline.com", "account.microsoft.com", "appleid.apple.com",
+  "id.apple.com", "accountscenter.meta.com", "login.live.com",
+];
+// Labels d'hôte (token exact entre . ou -) sensibles. Token exact, pas de
+// sous-chaîne : "accountant" et "author" passent ; "compte-rendu" est
+// l'exception bénigne explicite ci-dessous.
+const SENSITIVE_LABELS = new Set([
+  "banque", "bank", "banking", "webbanking", "homebanking", "mail", "webmail",
+  "sante", "health", "mutuelle", "hopital", "hospital", "clinique", "medecin",
+  "impots", "tax", "taxes", "fiscal", "gouv", "gov", "egov", "mygov", "csam",
+  "itsme", "login", "auth", "sso", "account", "accounts", "compte", "admin",
+  "secure", "security", "identity", "identite", "paiement", "payment", "pay",
+  "checkout", "billing", "wallet", "portefeuille", "assurance", "insurance",
+  "pension", "retraite", "ameli", "doctolib",
+  // Marques sensibles en label (anti-lookalike type belfius.be.evil.fr)
+  "belfius", "kbc", "argenta", "beobank", "crelan", "revolut", "paypal",
+  "stripe", "bancontact", "payconiq", "gmail", "hotmail", "outlook", "icloud",
+]);
+const BENIGN_LABELS = new Set(["compte-rendu", "compterendu", "accountant", "accountants"]);
+// Segments de chemin sensibles (après décodage %XX répété et fold).
+const SENSITIVE_PATH = new Set([
+  "login", "signin", "sign-in", "connexion", "auth", "oauth", "oauth2", "sso",
+  "account", "accounts", "mon-compte", "my-account", "compte", "settings",
+  "parametres", "webmail", "inbox", "mail", "checkout", "paiement", "payment",
+  "payments", "pay", "billing", "password", "mot-de-passe", "reset-password",
+  "forgot-password", "2fa", "mfa", "otp", "verification", "identity", "kyc",
+  "admin", "banque", "bank", "wallet", "portefeuille", "commande", "order-confirmation",
+]);
+const PAYMENT_HOSTS = /(^|\.)(stripe|paypal|adyen|checkout|klarna|bancontact|payconiq)\./i;
+
+// --- Motifs secrets (anti-exfiltration) ------------------------------------
+const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/;
+const SECRET_TEXT_RE = new RegExp([
+  String.raw`\bBearer\s+[A-Za-z0-9._~+/=-]{8,}`,
+  String.raw`\b(?:sk|rk|pk)-(?:live|test|proj|ant)?-?[A-Za-z0-9_-]{16,}`,
+  String.raw`\bgh[pousr]_[A-Za-z0-9]{20,}`,
+  String.raw`\bgithub_pat_[A-Za-z0-9_]{20,}`,
+  String.raw`\bAKIA[0-9A-Z]{16}\b`,
+  String.raw`\bxox[baprs]-[A-Za-z0-9-]{10,}`,
+  String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----`,
+  String.raw`\b(?:cookie|session|password|passwd|api[-_]?key|access[-_]?token|refresh[-_]?token|secret)\s*[:=]\s*\S+`,
+].join("|"), "i");
+const IBAN_RE = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,3})?\b/;
+const EMAIL_RE = /\b[^\s@]+@[^\s@]+\.[^\s@]{2,}\b/;
+
+function luhnOk(digits) {
+  let sum = 0, alt = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let d = digits.charCodeAt(i) - 48;
+    if (alt) { d *= 2; if (d > 9) d -= 9; }
+    sum += d; alt = !alt;
+  }
+  return sum % 10 === 0;
+}
+function containsCardNumber(text) {
+  for (const m of String(text).matchAll(/\d(?:[ -]?\d){12,18}/g)) {
+    const digits = m[0].replace(/[ -]/g, "");
+    if (digits.length >= 13 && digits.length <= 19 && luhnOk(digits)) return true;
+  }
+  return false;
+}
+/** Secret détectable dans un texte libre (texte tapé, requête, titre…). */
+function assertNoSecretText(text, what) {
+  const s = String(text);
+  if (JWT_RE.test(s) || SECRET_TEXT_RE.test(s) || IBAN_RE.test(s.toUpperCase()) || containsCardNumber(s)) {
+    blocked(`${what} : motif secret détecté (jeton/clé/IBAN/carte) — jamais transmis par l'IA.`);
+  }
+}
+
+// Paramètres d'URL : noms secrets interdits ; valeurs longues/haute entropie
+// interdites (exfiltration) ; seuls des paramètres bénins courts passent.
+const SECRET_PARAM = /^(token|access_token|refresh_token|id_token|auth|authorization|secret|password|passwd|pass|pwd|otp|code|session|sessionid|api[-_]?key|apikey|key|cookie|credential|credentials|private|signature|sig|data|payload|email|mail|phone|tel|iban|card|cvv|pin)$/i;
+const BENIGN_PARAM = /^(q|query|search|s|page|p|lang|locale|hl|gl|sort|order|category|cat|tag|type|view|format|ref|utm_[a-z]+|gclid|fbclid)$/i;
+function assertQuerySafe(parsed) {
+  for (const [k, v] of parsed.searchParams) {
+    if (SECRET_PARAM.test(k)) blocked(`Paramètre d'URL sensible interdit (${k}=…) : exfiltration/secret refusé.`);
+    if (!BENIGN_PARAM.test(k) && (v.length > 48 || /^[A-Za-z0-9+/=_-]{32,}$/.test(v))) {
+      blocked("Valeur de paramètre d'URL trop longue/haute entropie : exfiltration refusée.");
+    }
+    if (v.length > 200) blocked("Valeur de paramètre d'URL trop longue : refusée.");
+    assertNoSecretText(v, "URL");
+    if (EMAIL_RE.test(v)) blocked("Adresse e-mail dans l'URL : exfiltration refusée.");
+  }
+  const frag = parsed.hash.replace(/^#/, "");
+  if (frag && (frag.includes("=") || frag.length > 64 || JWT_RE.test(frag))) {
+    blocked("Fragment d'URL porteur de données/secret : refusé.");
+  }
+}
+
+// --- URL : SSRF + sensible + paiement ---------------------------------------
+function normalizeHost(hostname) {
+  return fold(hostname).replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+}
+function isIpLiteral(host) {
+  // Toute IP littérale est refusée (publique comprise) : c'est la forme
+  // SSRF/métadonnées, et un site public légitime a un nom. new URL a déjà
+  // normalisé décimal/hex/octal en IPv4 pointée et l'IPv6 mappée en hex
+  // ([::ffff:7f00:1]) — d'où le refus de toute forme contenant ":" ou IPv4.
+  return host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || /^\d+$/.test(host);
+}
+function hostIsSensitive(host) {
+  if (SENSITIVE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return true;
+  if (PAYMENT_HOSTS.test(host)) return true;
+  for (const label of host.split(".")) {
+    if (BENIGN_LABELS.has(label)) continue;
+    for (const token of label.split("-")) if (SENSITIVE_LABELS.has(token)) return true;
+  }
+  return false;
+}
+function decodePath(pathname) {
+  let p = pathname;
+  for (let i = 0; i < 3; i++) {
+    try { const d = decodeURIComponent(p); if (d === p) break; p = d; } catch { break; }
+  }
+  return fold(p);
+}
+/** Valide une URL de navigation/favori. Lève POLICY_BLOCKED sinon. */
+export function assertUrlSafe(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl || rawUrl.length > 2048 || /[\s\\]/.test(rawUrl)) {
+    invalid("URL invalide (chaîne https ≤ 2048 caractères, sans espace).");
+  }
+  let parsed;
+  try { parsed = new URL(rawUrl); } catch { invalid("URL invalide."); }
+  if (parsed.protocol !== "https:") {
+    blocked("Schéma d'URL interdit : https uniquement (http/file/javascript/data refusés).");
+  }
+  if (parsed.username || parsed.password) blocked("URL avec identifiants embarqués interdite.");
+  if (parsed.port && parsed.port !== "443") blocked("Port non standard interdit (anti-SSRF).");
+  const host = normalizeHost(parsed.hostname);
+  if (!host || isIpLiteral(host)) blocked("Hôte IP littéral interdit (anti-SSRF/métadonnées).");
+  if (!host.includes(".") || /(^|\.)(localhost|local|internal|intranet|home|lan|corp|onion|invalid|test|example)$/.test(host)
+      || host === "localhost" || host.endsWith(".localhost")) {
+    blocked("Hôte local/interne interdit (anti-SSRF).");
+  }
+  if (host.split(".").some((l) => l.length > 40 || /^[a-f0-9]{32,}$/.test(l) || /^[A-Za-z0-9_-]{40,}$/.test(l))) {
+    blocked("Sous-domaine porteur de données (trop long/haute entropie) : exfiltration refusée.");
+  }
+  if (hostIsSensitive(host)) {
+    blocked("Domaine sensible (banque/mail/santé/compte/État/paiement) : l'utilisateur prend la main, même en « tout accepter ».");
+  }
+  const segments = decodePath(parsed.pathname).split(/[/_-]+/).filter(Boolean);
+  const pathJoined = decodePath(parsed.pathname);
+  for (const seg of pathJoined.split("/").filter(Boolean)) {
+    if (SENSITIVE_PATH.has(seg)) {
+      blocked(`Chemin sensible (/${seg}) : login/compte/paiement/admin = toujours l'utilisateur.`);
+    }
+  }
+  if (segments.some((s) => ["password", "passwd", "captcha"].includes(s))) {
+    blocked("Chemin sensible (mot de passe/captcha) : toujours l'utilisateur.");
+  }
+  assertQuerySafe(parsed);
+  assertNoSecretText(rawUrl, "URL");
+  return parsed;
+}
+
+// --- Cibles click/type --------------------------------------------------------
+// Labels/sélecteurs normalisés (accents retirés). Toute interaction
+// cookies/captcha/mdp/paiement/login = utilisateur, quelle que soit la
+// formulation FR/EN. Le descripteur DOM réel reste à vérifier côté app.
+const SENSITIVE_TARGET = new RegExp([
+  String.raw`password|passwd|mot de passe|one[- ]?time|otp|2fa|mfa|captcha|recaptcha|hcaptcha|turnstile`,
+  String.raw`je ne suis pas un robot|i'?m not a robot|not a robot|verify (you are|you'?re) human|prouver que vous etes humain`,
+  String.raw`cookie|consent|consentement|tout accepter|accepter tout|accept all|j'?accepte|autoriser les cookies|refuser les cookies|tout refuser|reject all|gdpr|rgpd`,
+  String.raw`\bcvv\b|\bcvc\b|iban|card[-_ ]?number|numero de carte|carte bancaire|credit[-_ ]?card`,
+  String.raw`\bpayer\b|pay now|checkout|commander|place order|buy now|acheter maintenant|confirmer (le|la|votre)? ?(paiement|commande)|valider (le|la|votre)? ?(paiement|commande)|finaliser (le|la)? ?(paiement|commande)`,
+  String.raw`se connecter|sign[- ]?in|log[- ]?in|connexion|identifiant|itsme|franceconnect`,
+].join("|"), "i");
+const ALLOWED_FIELD_TYPES = new Set(["text", "search", "email", "url", "tel", "number", "textarea", "date", "time", "month", "week"]);
+
+/**
+ * Re-vérification serveur des arguments avant file (défense en profondeur).
+ * Fail-closed : action/args inconnus, types inattendus, drapeaux de
+ * contournement ou de mode privé = refus. Ne dépend d'aucune approbation :
+ * les blocages durs valent même si l'utilisateur a « tout accepté ».
+ */
 export function assertCommandArgsSafe(action, args = {}) {
-  const url = args.url;
-  if (typeof url === "string" && url) {
-    let parsed;
-    try { parsed = new URL(url); } catch { throw new SearchDeviceError("VALIDATION_ERROR", "URL invalide."); }
-    if (!["http:", "https:"].includes(parsed.protocol)) {
-      throw new SearchDeviceError("POLICY_BLOCKED", "Schéma d'URL interdit (http/https uniquement).");
-    }
-    if (parsed.username || parsed.password) {
-      throw new SearchDeviceError("POLICY_BLOCKED", "URL avec identifiants embarqués interdite.");
-    }
-    if (PAYMENT_URL.test(parsed.pathname) || /(stripe|paypal|adyen)\.com$/i.test(parsed.hostname)) {
-      throw new SearchDeviceError("POLICY_BLOCKED", "Page de paiement : l'utilisateur paie lui-même, jamais l'IA.");
-    }
-    if (SENSITIVE_HOST.test(parsed.hostname) || parsed.hostname.endsWith(".gouv.fr") || parsed.hostname === "gmail.com") {
-      throw new SearchDeviceError("POLICY_BLOCKED", "Domaine sensible (banque/mail/santé/compte/État) : l'utilisateur prend la main.");
-    }
+  if (!(action in DEVICE_ACTIONS)) invalid(`action inconnue: ${action}`);
+  if (!args || typeof args !== "object" || Array.isArray(args)) invalid("args: objet requis.");
+  const allowed = new Set(ALLOWED_ARGS[action]);
+  for (const [k, v] of Object.entries(args)) {
+    const key = fold(k).replace(/[^a-z]/g, "");
+    if (PRIVATE_KEYS.test(key) && v) blocked("Onglet privé : jamais visible ni piloté par l'IA.");
+    if (BYPASS_KEYS.test(key)) blocked("Drapeau de contournement d'approbation refusé : les blocages durs ne se négocient pas.");
+    if (!allowed.has(k)) invalid(`argument inconnu pour ${action}: ${k}`);
   }
-  const label = `${args.selector ?? ""} ${args.label ?? ""}`.toLowerCase();
-  if (/password|mot.de.passe|passwd|captcha|cookie|otp|one-time|card|cvv|iban|payer|checkout|commander/.test(label)) {
-    throw new SearchDeviceError("POLICY_BLOCKED", "Cible sensible (mot de passe/paiement/cookies/captcha) : toujours l'utilisateur.");
+  const str = (name, max, required = false) => {
+    const v = args[name];
+    if (v === undefined || v === null) { if (required) invalid(`${name} requis.`); return null; }
+    if (typeof v !== "string" || v.length > max) invalid(`${name}: chaîne ≤ ${max} requise.`);
+    return v;
+  };
+  const tabId = str("tabId", 100, ["tab.read", "tab.screenshot", "tab.navigate", "tab.close", "page.search", "page.click", "page.type", "page.scroll"].includes(action));
+  if (tabId && /private|incognito|anonymous/i.test(tabId)) blocked("Onglet privé : jamais visible ni piloté par l'IA.");
+  str("id", 100, action === "bookmarks.remove");
+  str("engine", 60);
+  str("title", 200);
+  if (args.title) assertNoSecretText(args.title, "Titre");
+  if (args.limit !== undefined && args.limit !== null
+      && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 200)) invalid("limit: entier 1..200.");
+  if (args.amount !== undefined && args.amount !== null
+      && (!Number.isInteger(args.amount) || args.amount < 0 || args.amount > 10000)) invalid("amount: entier 0..10000.");
+  if (args.direction !== undefined && args.direction !== null
+      && !["down", "up", "top", "bottom"].includes(args.direction)) invalid("direction: down|up|top|bottom.");
+
+  const url = str("url", 2048, ["tab.navigate", "bookmarks.add"].includes(action));
+  if (url) assertUrlSafe(url);
+
+  const selector = str("selector", 500, ["page.click", "page.type"].includes(action));
+  const label = str("label", 200);
+  const target = fold(`${selector ?? ""} ${label ?? ""}`).replace(/[-_]+/g, " ");
+  if ((selector || label) && SENSITIVE_TARGET.test(target)) {
+    blocked("Cible sensible (mot de passe/paiement/cookies/captcha/login) : toujours l'utilisateur.");
   }
-  if (typeof args.text === "string" && /\d[ -]?\d[ -]?\d[ -]?\d[ -]?\d[ -]?\d[ -]?\d[ -]?\d[ -]?\d[ -]?\d[ -]?\d[ -]?\d/.test(args.text)) {
-    throw new SearchDeviceError("POLICY_BLOCKED", "Texte ressemblant à un numéro de carte refusé.");
+
+  if (action === "page.type") {
+    const fieldType = fold(args.fieldType ?? "");
+    if (!ALLOWED_FIELD_TYPES.has(fieldType)) {
+      blocked("Saisie refusée : type de champ vérifié requis (text/search/email/url/tel/number/textarea/date…) — mot de passe/OTP/paiement/inconnu = utilisateur.");
+    }
+    const text = str("text", 10000, true);
+    assertNoSecretText(text, "Texte tapé");
+    if (/^\d{4,8}$/.test(text.trim())) blocked("Texte ressemblant à un code OTP/PIN refusé.");
+    if (EMAIL_RE.test(text) && fieldType !== "email") blocked("Adresse e-mail hors champ e-mail : exfiltration refusée.");
+  }
+  const query = str("query", 500, ["page.search", "search.web"].includes(action));
+  if (query) {
+    assertNoSecretText(query, "Requête");
+    if (EMAIL_RE.test(query)) blocked("Adresse e-mail dans la requête : exfiltration refusée.");
+    if (/https?:\/\//i.test(query)) {
+      for (const m of query.matchAll(/https?:\/\/[^\s]+/gi)) assertUrlSafe(m[0]);
+    }
   }
   return true;
+}
+
+/** Hash d'approbation lié à l'action EXACTE (action + args canoniques). */
+export function approvalHash(action, args = {}) {
+  const canonical = JSON.stringify([action, Object.keys(args).sort().map((k) => [k, args[k] ?? null])]);
+  return hash(canonical);
+}
+/** Résumé expurgé pour la carte d'approbation : jamais le texte tapé brut. */
+export function approvalSummary(action, args = {}) {
+  const out = { action, approval_scope: "exact-action" };
+  if (typeof args.url === "string") out.destination = redactUrlLight(args.url);
+  if (typeof args.selector === "string") out.selector = args.selector.slice(0, 200);
+  if (typeof args.label === "string") out.label = args.label.slice(0, 200);
+  if (typeof args.text === "string") { out.text_length = args.text.length; out.text_hash = hash(args.text).slice(0, 16); }
+  if (typeof args.query === "string") { out.query_length = args.query.length; out.query_hash = hash(args.query).slice(0, 16); }
+  if (typeof args.tabId === "string") out.tab_id = args.tabId;
+  return out;
 }
 
 export function createSearchDeviceService({ store, now = () => Date.now(), baseUrl = null } = {}) {
@@ -92,18 +388,28 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
   const nowIso = () => new Date(now()).toISOString();
   const pairKey = (code) => `search-pair:${hash(normalizeCode(code))}`;
   const deviceKey = (id) => `search-device:${id}`;
+  const revokedKey = (id) => `search-revoked:${id}`;
   const indexKey = (subject) => `search-devices:${hash(subject)}`;
   const queueKey = (id) => `search-queue:${id}`;
   const commandKey = (id) => `search-command:${id}`;
   const journalKey = (id) => `search-journal:${id}`;
   const sessionKey = (id) => `search-session:${id}`;
 
+  const isRevoked = async (id) => Boolean(await store.get(revokedKey(id)));
+  async function freshDevice(id) {
+    if (!id || await isRevoked(id)) return null;
+    const d = await store.get(deviceKey(id));
+    if (!d || d.revoked) return null;
+    const expiresAt = d.expiresAt ?? (Date.parse(d.pairedAt) + DEVICE_TTL_SEC * 1000);
+    if (!Number.isFinite(expiresAt) || expiresAt <= now()) return null; // expiration absolue, fail-closed
+    return d;
+  }
   async function listDevices(subject) {
     const ids = (await store.get(indexKey(subject))) ?? [];
     const devices = [];
     for (const id of ids) {
-      const d = await store.get(deviceKey(id));
-      if (d && !d.revoked) devices.push(publicDevice(d));
+      const d = await freshDevice(id);
+      if (d && d.subject === subject) devices.push(publicDevice(d));
     }
     return devices;
   }
@@ -118,6 +424,15 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     const devices = await listDevices(subject);
     if (!devices.length) return null;
     return deviceId ? devices.find((d) => d.device_id === deviceId) ?? null : devices[0];
+  }
+  // Tombstone atomique d'abord : même si l'écriture appareil concurrente
+  // ressuscite l'enregistrement, l'accès reste mort (vérifié partout).
+  async function tombstone(id) {
+    if (typeof store.setIfAbsent === "function") {
+      await store.setIfAbsent(revokedKey(id), { revokedAt: nowIso() }, DEVICE_TTL_SEC);
+    } else {
+      await store.set(revokedKey(id), { revokedAt: nowIso() }, DEVICE_TTL_SEC);
+    }
   }
 
   return {
@@ -150,36 +465,50 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
         appVersion: appVersion ? bounded(String(appVersion), 40) : null,
         capabilities: Array.isArray(capabilities) ? capabilities.filter((c) => typeof c === "string").slice(0, 64) : [],
         pairedAt: nowIso(), lastSeenAt: nowIso(), revoked: false,
+        expiresAt: now() + DEVICE_TTL_SEC * 1000,
       };
       await store.set(deviceKey(deviceId), device, DEVICE_TTL_SEC);
       const ids = (await store.get(indexKey(pending.subject))) ?? [];
-      await store.set(indexKey(pending.subject), [...new Set([...ids, deviceId])].slice(-10), DEVICE_TTL_SEC);
+      const next = [...new Set([...ids, deviceId])];
+      // Au-delà du plafond, les plus anciens sont RÉVOQUÉS (tombstone), pas
+      // simplement éjectés de l'index en restant authentifiables (S1 #16).
+      for (const evicted of next.slice(0, Math.max(0, next.length - MAX_DEVICES_PER_ACCOUNT))) {
+        await tombstone(evicted);
+        const old = await store.get(deviceKey(evicted));
+        if (old) { old.revoked = true; await store.set(deviceKey(evicted), old, DEVICE_TTL_SEC); }
+        await store.delete(queueKey(evicted));
+      }
+      await store.set(indexKey(pending.subject), next.slice(-MAX_DEVICES_PER_ACCOUNT), DEVICE_TTL_SEC);
+      // Session "running" uniquement après confirmation sur l'appareil
+      // (le claim) ; si cette écriture échoue, sessionState = stopped.
       await store.set(sessionKey(deviceId), { state: "running", updatedAt: nowIso() }, DEVICE_TTL_SEC);
       return { device_id: deviceId, device_token: deviceToken, protocol: SEARCH_RELAY_PROTOCOL,
-        note: "Jeton d'appareil à stocker dans le coffre de l'app (jamais affiché, jamais journalisé). Révocable à tout moment." };
+        note: "Jeton d'appareil à stocker dans le coffre de l'app (jamais affiché, jamais journalisé). Révocable à tout moment, expire au plus tard dans 90 jours." };
     },
 
     async authenticateDevice(deviceId, token) {
       if (!deviceId || !token) return null;
-      const d = await store.get(deviceKey(deviceId));
-      if (!d || d.revoked) return null;
+      const d = await freshDevice(deviceId);
+      if (!d) return null;
       const a = Buffer.from(d.tokenHash, "hex"); const b = Buffer.from(hash(token), "hex");
       if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
       d.lastSeenAt = nowIso();
       await store.set(deviceKey(deviceId), d, DEVICE_TTL_SEC);
+      // Re-vérification après écriture : une révocation concurrente a posé
+      // le tombstone ; cette auth ne doit ni réussir ni ressusciter l'accès.
+      if (await isRevoked(deviceId)) return null;
       return d;
     },
 
     async deviceStatus(subject) {
       const devices = await listDevices(subject);
       const first = devices[0] ?? null;
-      const session = first ? await store.get(sessionKey(first.device_id)) : null;
       return {
         device_linked: devices.length > 0, devices,
-        session: session ? { state: session.state, updated_at: session.updatedAt } : null,
+        session: first ? { state: await this.sessionState(first.device_id) } : null,
         protocol: SEARCH_RELAY_PROTOCOL,
         note: devices.length
-          ? "Appareil lié : les outils search.* pilotent Quantum Search avec approbation par action sur l'appareil et vue live."
+          ? "Appareil lié : les outils search.* pilotent Quantum Search avec approbation par action exacte sur l'appareil et vue live."
           : "Aucun appareil lié : appelle search.pairing_start puis fais scanner/taper le code dans Quantum Search (Réglages > IA / MCP > Lier cet appareil).",
       };
     },
@@ -187,8 +516,10 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     async revokeDevice(subject, deviceId) {
       const d = await store.get(deviceKey(deviceId));
       if (!d || d.subject !== subject) return { revoked: false };
+      await tombstone(deviceId); // atomique, avant toute mutation
       d.revoked = true;
       await store.set(deviceKey(deviceId), d, DEVICE_TTL_SEC);
+      await store.set(sessionKey(deviceId), { state: "stopped", updatedAt: nowIso() }, DEVICE_TTL_SEC);
       await store.delete(queueKey(deviceId));
       return { revoked: true, device_id: deviceId };
     },
@@ -206,8 +537,10 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       return { device_id: device.device_id, session_state: state };
     },
 
+    /** Fail-closed : absente/expirée/invalide => "stopped", jamais "running". */
     async sessionState(deviceId) {
-      return (await store.get(sessionKey(deviceId)))?.state ?? "running";
+      const s = await store.get(sessionKey(deviceId));
+      return ["running", "paused", "stopped"].includes(s?.state) ? s.state : "stopped";
     },
 
     /** Crée une commande et attend le résultat (borné) ou rend pending. */
@@ -220,12 +553,14 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       if (state !== "running") {
         return { status: state, device_id: device.device_id, action,
           note: state === "paused" ? "Navigation IA en pause : l'utilisateur peut reprendre (search.session_control resume ou bouton dans l'app)."
-            : "Navigation IA arrêtée par l'utilisateur : relancer avec search.session_control start." };
+            : "Navigation IA arrêtée (ou session expirée, fail-closed) : relancer explicitement avec search.session_control start." };
       }
       const commandId = `cmd_${randomBytes(9).toString("base64url")}`;
       const command = {
         commandId, deviceId: device.device_id, subject, action, args,
         requiresApproval: DEVICE_ACTIONS[action].approval,
+        approvalHash: approvalHash(action, args),
+        approvalSummary: approvalSummary(action, args),
         status: "pending", createdAt: nowIso(), result: null,
       };
       await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
@@ -238,8 +573,8 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
         await new Promise((r) => setTimeout(r, 250));
       }
       return { status: "pending", command_id: commandId, device_id: device.device_id, action,
-        requires_approval: command.requiresApproval,
-        note: device.online ? "Commande envoyée à l'appareil (approbation sur l'appareil si requise) : suis avec search.command_status et search.live_events."
+        requires_approval: command.requiresApproval, approval_hash: command.approvalHash,
+        note: device.online ? "Commande envoyée à l'appareil (approbation de l'action exacte sur l'appareil si requise) : suis avec search.command_status et search.live_events."
           : "Appareil hors ligne : commande en file, elle partira à la reconnexion. Suis avec search.command_status." };
     },
 
@@ -251,19 +586,37 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
 
     /** L'app récupère la prochaine commande (polling sortant). */
     async poll(device) {
-      const state = await this.sessionState(device.device_id ?? device.deviceId);
-      if (state !== "running") return { session_state: state, command: null };
       const id = device.device_id ?? device.deviceId;
+      if (!(await freshDevice(id))) return { session_state: "stopped", command: null, revoked: true };
+      const state = await this.sessionState(id);
+      if (state !== "running") return { session_state: state, command: null };
       const queue = (await store.get(queueKey(id))) ?? [];
       while (queue.length) {
         const commandId = queue.shift();
         const command = await store.get(commandKey(commandId));
-        if (command && command.status === "pending") {
-          await store.set(queueKey(id), queue, COMMAND_TTL_SEC);
-          return { session_state: state, command: {
-            command_id: command.commandId, action: command.action, args: command.args,
-            requires_approval: command.requiresApproval, created_at: command.createdAt } };
+        if (!command || command.status !== "pending" || command.deviceId !== id) continue;
+        // Re-validation à la délivrance : une commande mise en file avant
+        // un durcissement (ou altérée) ne part jamais telle quelle.
+        try {
+          assertCommandArgsSafe(command.action, command.args ?? {});
+          if (command.approvalHash && command.approvalHash !== approvalHash(command.action, command.args ?? {})) {
+            throw new SearchDeviceError("POLICY_BLOCKED", "Hash d'approbation incohérent.");
+          }
+          if (now() - Date.parse(command.createdAt) > COMMAND_TTL_SEC * 1000) continue;
+        } catch {
+          command.status = "failed";
+          command.result = { error: "Commande bloquée par la politique de sécurité à la délivrance." };
+          command.finishedAt = nowIso();
+          await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
+          continue;
         }
+        await store.set(queueKey(id), queue, COMMAND_TTL_SEC);
+        return { session_state: state, command: {
+          command_id: command.commandId, action: command.action, args: command.args,
+          requires_approval: command.requiresApproval,
+          approval_hash: command.approvalHash ?? approvalHash(command.action, command.args ?? {}),
+          approval_summary: command.approvalSummary ?? approvalSummary(command.action, command.args ?? {}),
+          created_at: command.createdAt } };
       }
       await store.set(queueKey(id), [], COMMAND_TTL_SEC);
       return { session_state: state, command: null };
@@ -272,11 +625,13 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     /** L'app rend le résultat + événements live du journal. */
     async reportResult(device, commandId, { ok, data, error, events } = {}) {
       const id = device.device_id ?? device.deviceId;
+      if (!(await freshDevice(id))) throw new SearchDeviceError("device-revoked", "Appareil révoqué ou expiré.");
       const command = await store.get(commandKey(commandId));
       if (!command || command.deviceId !== id) throw new SearchDeviceError("unknown-command", "Commande inconnue pour cet appareil.");
       if (command.status !== "pending") return { accepted: false, status: command.status };
+      if ((await this.sessionState(id)) === "stopped") return { accepted: false, status: "stopped" };
       command.status = ok ? "done" : "failed";
-      command.result = ok ? sanitizeResult(data) : { error: bounded(String(error ?? "échec appareil"), 300) };
+      command.result = ok ? sanitizeResult(data) : { error: bounded(scrubSecrets(String(error ?? "échec appareil")), 300) };
       command.finishedAt = nowIso();
       await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
       if (Array.isArray(events) && events.length) await this.appendJournal(id, events);
@@ -292,7 +647,7 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
           seq: ++seq, at: typeof e.at === "string" ? e.at : nowIso(),
           type: bounded(String(e.type ?? "action"), 40),
           action: e.action ? bounded(String(e.action), 60) : null,
-          narration: e.narration ? bounded(String(e.narration), 500) : null,
+          narration: e.narration ? bounded(scrubSecrets(String(e.narration)), 500) : null,
           state: e.state ? bounded(String(e.state), 20) : null,
           // Jamais de texte tapé ni d'URL brute dans le journal serveur.
           url: typeof e.url === "string" ? redactUrlLight(e.url) : null,
@@ -315,13 +670,20 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
 
     async heartbeat(device, { capabilities, appVersion } = {}) {
       const id = device.device_id ?? device.deviceId;
-      const d = await store.get(deviceKey(id));
-      if (!d || d.revoked) return null;
+      const d = await freshDevice(id);
+      if (!d) return null;
       d.lastSeenAt = nowIso();
       if (Array.isArray(capabilities)) d.capabilities = capabilities.filter((c) => typeof c === "string").slice(0, 64);
       if (appVersion) d.appVersion = bounded(String(appVersion), 40);
       await store.set(deviceKey(id), d, DEVICE_TTL_SEC);
-      return { ok: true, session_state: await this.sessionState(id), protocol: SEARCH_RELAY_PROTOCOL };
+      if (await isRevoked(id)) return null;
+      // Renouvelle pause/arrêt (jamais "running" : une course ne doit pas
+      // ressusciter une pause ; running expiré retombe en stopped).
+      const state = await this.sessionState(id);
+      if (state !== "running") {
+        await store.set(sessionKey(id), { state, updatedAt: nowIso() }, DEVICE_TTL_SEC);
+      }
+      return { ok: true, session_state: state, protocol: SEARCH_RELAY_PROTOCOL };
     },
   };
 
@@ -331,34 +693,60 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
   }
   function commandView(c) {
     return { status: c.status, command_id: c.commandId, device_id: c.deviceId, action: c.action,
-      requires_approval: c.requiresApproval, created_at: c.createdAt,
+      requires_approval: c.requiresApproval, approval_hash: c.approvalHash ?? null,
+      created_at: c.createdAt,
       ...(c.finishedAt ? { finished_at: c.finishedAt } : {}),
       ...(c.status !== "pending" ? { result: c.result, untrusted_content: true } : {}) };
   }
 }
 
 function clamp01(v) { return Math.min(1, Math.max(0, Number(v) || 0)); }
+/** Masque les motifs secrets dans un texte libre (journal, erreurs, résultats). */
+function scrubSecrets(s) {
+  return String(s)
+    .replace(new RegExp(JWT_RE.source, "g"), "[masqué]")
+    .replace(new RegExp(SECRET_TEXT_RE.source, "gi"), "[masqué]")
+    .replace(/https?:\/\/[^\s]+/gi, (m) => redactUrlLight(m));
+}
+/**
+ * Expurgation d'URL par défaut : identifiants et fragment retirés, TOUTES
+ * les valeurs de query masquées sauf paramètres bénins courts.
+ */
 function redactUrlLight(raw) {
   try {
     const u = new URL(raw);
     u.username = ""; u.password = ""; u.hash = "";
     for (const k of [...u.searchParams.keys()]) {
-      if (/token|secret|password|api[-_]?key|auth|session/i.test(k)) u.searchParams.set(k, "[redacted]");
+      const v = u.searchParams.get(k) ?? "";
+      if (!BENIGN_PARAM.test(k) || v.length > 64) u.searchParams.set(k, "[redacted]");
     }
     return u.toString().slice(0, 500);
   } catch { return "[url masquée]"; }
 }
-/** Résultat appareil : borné, URL expurgées, jamais de secret renvoyé tel quel. */
+const PRIVATE_FLAG_KEYS = ["private", "isPrivate", "incognito", "isIncognito", "incognitoMode", "isPrivateMode", "privateBrowsing", "anonymous", "isAnonymous"];
+/** Entrée de résultat (onglet/favori/historique) à ne jamais exposer. */
+function resultEntryForbidden(entry) {
+  if (!entry || typeof entry !== "object") return false;
+  if (PRIVATE_FLAG_KEYS.some((k) => entry[k])) return true;
+  if (typeof entry.url === "string" && entry.url) {
+    try { assertUrlSafe(entry.url); } catch { return true; }
+  }
+  return false;
+}
+/** Résultat appareil : borné, URL expurgées, entrées sensibles/privées retirées. */
 function sanitizeResult(data, depth = 0) {
   if (typeof data === "string") {
-    const s = data.slice(0, 50_000);
+    const s = scrubSecrets(data.slice(0, 50_000));
     return /^https?:\/\//i.test(s.trim()) ? redactUrlLight(s.trim()) : s;
   }
   if (!data || typeof data !== "object" || depth > 6) return data ?? null;
-  if (Array.isArray(data)) return data.slice(0, 200).map((v) => sanitizeResult(v, depth + 1));
+  if (Array.isArray(data)) {
+    return data.filter((v) => !resultEntryForbidden(v)).slice(0, 200)
+      .map((v) => sanitizeResult(v, depth + 1));
+  }
   const out = {};
   for (const [k, v] of Object.entries(data).slice(0, 100)) {
-    if (/password|token|secret|cookie/i.test(k)) { out[k] = "[masqué]"; continue; }
+    if (/password|token|secret|cookie|privatetabshidden|privatecount/i.test(k)) { out[k] = "[masqué]"; continue; }
     out[k] = sanitizeResult(v, depth + 1);
   }
   return out;

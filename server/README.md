@@ -36,6 +36,17 @@ cycle de vie (usage unique, rotation, révocation) est appliqué par un
      + `UPSTASH_REDIS_REST_TOKEN`, ou alias `KV_REST_API_URL`/`KV_REST_API_TOKEN`,
      posés ensemble dans l'environnement Production) — sans lui le serveur
      refuse de servir (fail-closed) au lieu de retomber sur `/tmp` éphémère.
+   - Liaison Wiki-AI (optionnelle, fail-closed) : `QUANTUM_WIKI_SUPABASE_URL`,
+     `QUANTUM_WIKI_SUPABASE_PUBLISHABLE_KEY` (publishable seulement, jamais
+     secret/service-role), `QUANTUM_WIKI_LINK_ENCRYPTION_KEY` (32 octets,
+     dédiée et distincte des secrets MCP/bridge), `QUANTUM_WIKI_LINK_KEY_ID`,
+     `QUANTUM_WIKI_DEDICATED_EMAIL` (ou `QUANTUM_WIKI_DEDICATED_ACCOUNT_ID`).
+     Optionnel : `QUANTUM_WIKI_LINK_OPERATOR_SUBJECTS` (sujets Quantum
+     opérateurs, virgules), `QUANTUM_WIKI_LINK_DISABLED=1` (kill-switch).
+     Sans configuration complète + Upstash, `wiki.link_start` répond
+     `wiki_link_not_configured` et aucune écriture Wiki n'a lieu. Le mot de
+     passe du compte dédié n'est jamais une variable : l'opérateur le saisit
+     une fois sur `/wiki/link` via le lien à usage unique de `wiki.link_start`.
    - Optionnel : `QUANTUM_MCP_CORS_ORIGINS` (origines navigateur autorisées,
      séparées par des virgules ; loopback toujours autorisé pour
      l'Inspector), `QUANTUM_MCP_TRUST_PROXY=1` (ne l'activer que derrière un
@@ -78,8 +89,8 @@ le client : c'est le choix de l'utilisateur), jamais un scope inconnu.
 **Implications** : `quantum:<service>:write` implique la lecture du même
 service, `quantum:full` implique tous les scopes `quantum:*` — un jeton
 write/full voit donc les outils lecture correspondants dans `tools/list`
-et peut les appeler. Les outils actuels restent en lecture seule ; les
-scopes write/full sont prêts pour les futurs outils d'écriture. Au
+et peut les appeler. Les outils d'écriture exigent en plus l'approbation explicite de
+l'utilisateur sur l'action et le contenu exacts, même scope accordé. Au
 refresh, le scope ne peut que se réduire (y compris vers un scope
 impliqué, ex. `quantum:full` → `quantum:hub:read`), jamais s'élargir. `resource` (RFC 8707), quand présent, doit valoir exactement
 `<base>/mcp` ; les tokens portent `iss` + `aud=<base>/mcp`, revérifiés à
@@ -104,9 +115,11 @@ est obligatoire ; sur **Render** sans `QUANTUM_MCP_STORE_FILE` explicite
 (disque persistant monté), Upstash est obligatoire ; `memory` et un fichier
 dans `/tmp` sont refusés quand `NODE_ENV=production`. Échappatoire
 explicite pour déploiement jetable : `QUANTUM_MCP_ALLOW_EPHEMERAL_STORE=1`
-(révocation alors par instance seulement, assumé). `GET /healthz` expose
-le backend (`"store":"upstash"|"file"|"memory"`) et répond **503** si le
-secret manque ou si le store est refusé — vérifiable sans aucun secret.
+(révocation alors par instance seulement, assumé). `GET /healthz` fait un
+round-trip profond du store (cache 5 s), expose seulement backend,
+durabilité, latence et `wiki_link_configured` (booléen), et répond **503**
+si le secret manque, si le store est refusé ou si le round-trip échoue —
+vérifiable sans aucun secret.
 
 Le store ne contient que des **hashes** d'identifiants (codes, familles de
 refresh, assertions, denylist d'access) : ni jeton brut, ni mot de passe, ni
@@ -119,7 +132,8 @@ est configuré, sinon par instance) : `/register` 20/h/IP, `/authorize`
 120/10 min/IP, `/bridge/callback` 60/10 min/IP, `/token` 120/10 min/IP
 (+ verrou après 30 échecs/10 min), `/revoke` 60/10 min/IP, `/mcp`
 300/min par IP+compte+client **comptés par message de batch** (batch borné
-à 20, exécution séquentielle), `tools/call` 120/min, notifications 60/min.
+à 20, exécution séquentielle), `tools/call` 120/min, notifications 60/min, page liaison Wiki
+30 GET/10 min/IP et 10 POST/10 min/IP.
 Réponse 429 + `Retry-After`. Les notifications JSON-RPC n'exécutent jamais
 de méthode (un `tools/call` sans `id` est ignoré, 202).
 
@@ -154,6 +168,7 @@ Méthodes : `initialize`, `ping`, `tools/list` (filtré par scopes accordés),
 | `releases.latest` `{limit?}` | `quantum:releases:read` | API GitHub publique `deathminecraftyt-a11y/Quantum-Releases` |
 | `chat.status` | `quantum:chat:read` | `GET <quantum-chat>/health` (ok, statut HTTP, latence) |
 | `chat.models` | `quantum:chat:read` | Catalogue connu statique : Nano, Zénith 4.2 (défaut), K3 Pro, Ultra, Astra ; efforts Normal/Ultra/Max |
+| `wiki.link_start` `{approved:true}` | `quantum:wiki:write` | Lien opérateur à usage unique (10 min) vers `/wiki/link` pour lier/délier le compte Wiki dédié ; mot de passe saisi par l'opérateur sur la page, jamais en argument/chat. Catalogue complet : `tools/list` + `ecosystem.guide` (58 outils, guide v1.4.0) |
 
 Résultats : `content` texte JSON + `structuredContent` ; échec amont →
 `isError: true` avec message générique (aucun détail interne fuité). Scope

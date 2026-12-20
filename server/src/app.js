@@ -15,7 +15,11 @@
 import { sign, verify, pkceMatches, isValidCodeChallenge, newId, hashId } from "./tokens.js";
 import { SCOPES, SCOPE_LABELS, TOOLS, toolByName, runTool, loadSkillsIndex, validateToolArguments, hasScope } from "./tools.js";
 import { wikiWriteConfigFromEnv } from "./wiki-write.js";
-import { createStore, StoreError } from "./store.js";
+import { createStore, StoreError, storeHealth } from "./store.js";
+import {
+  WikiLinkError, createWikiLinkService, inspectWikiLinkConfig,
+  renderWikiLinkPage, wikiLinkConfigFromEnv, wikiLinkPageHeaders,
+} from "./wiki-link.js";
 import { GUIDE_MARKDOWN, PARITY } from "./guide.js";
 import { RateLimiter, DEFAULT_RATE_LIMITS, MAX_BATCH } from "./rate-limit.js";
 import { createSearchDeviceService, SearchDeviceError } from "./search-device.js";
@@ -87,7 +91,11 @@ export function createApp(options = {}) {
   const sessionTtlSec = options.sessionTtlSec ?? 90 * 24 * 3600;
   const clientTtlSec = options.clientTtlSec ?? 90 * 24 * 3600;
   const maxBatch = options.maxBatch ?? MAX_BATCH;
-  const rateLimits = { ...DEFAULT_RATE_LIMITS, ...(options.rateLimits ?? {}) };
+  const rateLimits = {
+    wikiLinkGet: { limit: 30, windowSec: 600 },
+    wikiLinkPost: { limit: 10, windowSec: 600 },
+    ...DEFAULT_RATE_LIMITS, ...(options.rateLimits ?? {}),
+  };
   const trustProxy = options.trustProxy ?? process.env.QUANTUM_MCP_TRUST_PROXY === "1";
   const corsOrigins = new Set([
     // Muse's OAuth/MCP client origin (exact, never wildcard).
@@ -107,6 +115,84 @@ export function createApp(options = {}) {
   // Relais Quantum Search (appairage + navigation directe). baseUrl résolu
   // par requête pour le QR : le service est créé paresseusement avec le base.
   const searchDeviceFor = (base) => store ? createSearchDeviceService({ store, now, baseUrl: base }) : null;
+
+  // Liaison Wiki-AI : fail-closed. Le service n'existe que si l'inspection
+  // complète passe (Upstash + clé dédiée distincte + compte dédié). Le mot
+  // de passe n'est saisi que par l'opérateur sur /wiki/link, jamais via MCP.
+  const wikiEnv = options.env ?? process.env;
+  const wikiLinkConfig = options.wikiLinkConfig ?? wikiLinkConfigFromEnv(wikiEnv);
+  const wikiInspection = inspectWikiLinkConfig({
+    store, config: wikiLinkConfig, forbiddenSecrets: [secret, bridgeSecret],
+  });
+  async function verifyDedicatedAccount({ accessToken, accountId, supabaseUrl, publishableKey }) {
+    // Rôle exact "user" uniquement, lu sous la session du compte dédié
+    // (RLS: ses propres rôles). Toute autre réponse refuse la liaison.
+    const url = `${supabaseUrl}/rest/v1/user_roles?select=role&user_id=eq.${encodeURIComponent(accountId)}`;
+    const res = await fetchImpl(url, {
+      headers: { apikey: publishableKey, authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return false;
+    const rows = await res.json().catch(() => null);
+    return Array.isArray(rows) && rows.length === 1 && rows[0]?.role === "user";
+  }
+  let wikiLink = options.wikiLinkService ?? null;
+  if (!wikiLink && wikiInspection.configured) {
+    wikiLink = createWikiLinkService({
+      store, config: wikiLinkConfig, fetchImpl, now,
+      forbiddenSecrets: [secret, bridgeSecret], verifyDedicatedAccount,
+    });
+  }
+  const wikiLinkConfigured = Boolean(wikiLink);
+  const effectiveWikiWrite = { ...wikiWrite, wikiLink: wikiWrite.wikiLink ?? wikiLink };
+  const wikiOperatorSubjects = new Set(
+    (options.wikiOperatorSubjects ??
+      String(wikiEnv.QUANTUM_WIKI_LINK_OPERATOR_SUBJECTS ?? "").split(","))
+      .map((v) => String(v).trim()).filter(Boolean),
+  );
+  const wikiOperatorAllowed = (subject) =>
+    typeof subject === "string" && subject.length > 0 &&
+    (wikiOperatorSubjects.size === 0 || wikiOperatorSubjects.has(subject));
+
+  async function wikiLinkStart(args, subject, base) {
+    if (args?.approved !== true) {
+      const err = new Error("approbation explicite requise avant de générer le lien de liaison Wiki-AI");
+      err.code = "approval_required"; err.safe = true; err.retryable = false;
+      throw err;
+    }
+    if (!wikiLink) {
+      throw new WikiLinkError(
+        "wiki_link_not_configured",
+        "liaison Wiki-AI non configurée côté serveur (fail-closed) : configurer Upstash, la clé dédiée et le compte Wiki dédié côté hébergeur, jamais dans le chat ni Git",
+      );
+    }
+    if (!wikiOperatorAllowed(subject)) {
+      throw new WikiLinkError(
+        "wiki_link_operator_required",
+        "ce compte Quantum n'est pas l'opérateur autorisé pour lier/délier le compte Wiki dédié",
+      );
+    }
+    const current = await wikiLink.status();
+    const jti = newId();
+    const iat = nowSec();
+    const exp = iat + 10 * 60;
+    await store.set(`wiki-link-start:${hashId(secret, jti)}`,
+      { subHash: hashId(secret, subject), exp }, 10 * 60);
+    const token = sign(
+      { typ: "wiki_link_start", iss: base, aud: `${base}/wiki/link`, sub: subject, iat, exp, jti },
+      secret,
+    );
+    return {
+      status: current.linked ? "already_linked" : "link_required",
+      linked: current.linked,
+      generation: current.generation,
+      link_url: `${base}/wiki/link?start=${encodeURIComponent(token)}`,
+      expires_in_sec: 600,
+      instructions: current.linked
+        ? "Ouvre ce lien à usage unique (10 min) pour vérifier ou délier le compte Wiki dédié. Ne le partage pas."
+        : "Ouvre ce lien à usage unique (10 min) et saisis toi-même l'e-mail et le mot de passe du compte Wiki dédié. Ne mets jamais ce mot de passe dans le chat.",
+    };
+  }
 
   const configuredBase = options.baseUrl ?? process.env.QUANTUM_MCP_BASE_URL ?? null;
   function baseUrl(headers) {
@@ -816,7 +902,9 @@ export function createApp(options = {}) {
           if (argsError) return rpcError(msg.id, -32602, `Invalid arguments: ${argsError}`);
           try {
             const data = await runTool(tool.name, msg.params.arguments ?? {}, {
-              fetchImpl, skillsIndex, chatBase, now, wikiWrite, searchDevice: searchDeviceFor(base),
+              fetchImpl, skillsIndex, chatBase, now, wikiWrite: effectiveWikiWrite,
+              wikiLinkStart: (args, subject) => wikiLinkStart(args, subject, base),
+              searchDevice: searchDeviceFor(base),
               subject: claims.sub, scopes: grantedScopes,
             });
             return result({
@@ -879,10 +967,17 @@ export function createApp(options = {}) {
       // (e.g. ephemeral store in production) is 503, never a fake ok.
       // `store` exposes only the backend kind (upstash|file|memory) so
       // persistence can be verified without any secret.
-      const healthy = secretOk && !storeConfigError;
+      const deep = store && !storeConfigError
+        ? await storeHealth(store, { cacheMs: 5_000, timeoutMs: 2_000 })
+        : { ok: false, kind: store?.kind ?? null, durability: store?.durability ?? null, latencyMs: null, cached: false };
+      const healthy = secretOk && !storeConfigError && deep.ok === true;
       return json(base, healthy ? 200 : 503, {
         ok: healthy, service: "quantum-mcp", version: "1.0.0", mcp: `${base}/mcp`,
-        store: store?.kind ?? null,
+        store: deep.kind ?? store?.kind ?? null,
+        store_durability: deep.durability ?? null,
+        store_latency_ms: deep.latencyMs ?? null,
+        store_health_cached: deep.cached === true,
+        wiki_link_configured: wikiLinkConfigured,
       });
     }
     if (!secretOk || storeConfigError) {
@@ -956,6 +1051,94 @@ export function createApp(options = {}) {
         if (error === "content_type") return oauthError(base, 415, "invalid_request", "Content-Type form ou JSON requis");
         if (error) return oauthError(base, 400, "invalid_request", "corps invalide");
         return withCors(await revoke(base, data));
+      }
+
+      // ---- Liaison compte Wiki dédié (opérateur uniquement) ----------------
+      // Entrée: wiki.link_start (MCP, approuvé) -> lien signé usage unique
+      // -> cookie HttpOnly -> page /wiki/link sans JavaScript. Aucun accès
+      // public direct à la page de mot de passe.
+      if (path === "/wiki/link" || path === "/wiki/unlink") {
+        const pageHeaders = (extra = {}) => ({
+          ...wikiLinkPageHeaders(),
+          ...(base.startsWith("https://")
+            ? { "strict-transport-security": "max-age=31536000; includeSubDomains" } : {}),
+          ...extra,
+        });
+        const page = (status, body, extra) => ({ status, headers: pageHeaders(extra), body });
+        const clearCookie = "qmcp_wiki_link=; Path=/wiki; Max-Age=0; HttpOnly; SameSite=Strict" +
+          (base.startsWith("https://") ? "; Secure" : "");
+        if (!wikiLink) {
+          return page(503, renderWikiLinkPage({
+            error: "Liaison Wiki-AI non configurée côté serveur (fail-closed).",
+          }), { "set-cookie": clearCookie });
+        }
+        if (method === "GET" && path === "/wiki/link" && parsed.searchParams.has("start")) {
+          const limit = await rateCheck(`wiki-link-get:${ipKey(ip)}`, rateLimits.wikiLinkGet);
+          if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+          const token = parsed.searchParams.get("start") ?? "";
+          const claims = verify(token, secret, {
+            typ: "wiki_link_start", nowSec: nowSec(), requireExp: true,
+            iss: base, aud: `${base}/wiki/link`,
+          });
+          let consumed = null;
+          if (claims?.jti && wikiOperatorAllowed(claims.sub)) {
+            consumed = await store.consume(`wiki-link-start:${hashId(secret, claims.jti)}`);
+          }
+          if (!claims || !consumed || consumed.subHash !== hashId(secret, claims.sub) ||
+              consumed.exp <= nowSec()) {
+            return page(401, renderWikiLinkPage({
+              error: "Lien de liaison expiré ou déjà utilisé : relance wiki.link_start après approbation.",
+            }), { "set-cookie": clearCookie });
+          }
+          const iat = nowSec();
+          const session = sign(
+            { typ: "wiki_link_session", iss: base, aud: `${base}/wiki`, sub: claims.sub,
+              iat, exp: Math.min(iat + 15 * 60, claims.exp + 5 * 60), jti: newId() },
+            secret,
+          );
+          return {
+            status: 303,
+            headers: pageHeaders({
+              location: "/wiki/link",
+              "set-cookie": `qmcp_wiki_link=${session}; Path=/wiki; Max-Age=900; HttpOnly; SameSite=Strict` +
+                (base.startsWith("https://") ? "; Secure" : ""),
+            }),
+            body: "",
+          };
+        }
+        const cookieHeader = String(lower.cookie ?? "");
+        const cookieToken = cookieHeader.split(";").map((v) => v.trim())
+          .find((v) => v.startsWith("qmcp_wiki_link="))?.slice("qmcp_wiki_link=".length) ?? "";
+        const sessionClaims = verify(cookieToken, secret, {
+          typ: "wiki_link_session", nowSec: nowSec(), requireExp: true,
+          iss: base, aud: `${base}/wiki`,
+        });
+        if (!sessionClaims || !wikiOperatorAllowed(sessionClaims.sub)) {
+          return page(401, renderWikiLinkPage({
+            error: "Accès opérateur requis : relance wiki.link_start après approbation pour obtenir un lien à usage unique.",
+          }), { "set-cookie": clearCookie });
+        }
+        if (method === "GET" && path === "/wiki/link") {
+          const limit = await rateCheck(`wiki-link-get:${ipKey(ip)}`, rateLimits.wikiLinkGet);
+          if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+          const result = await wikiLink.handleHttp({
+            method, path, subject: sessionClaims.sub, origin, baseUrl: base,
+          });
+          return { ...result, headers: { ...result.headers, ...pageHeaders() } };
+        }
+        if (method === "POST" && (path === "/wiki/link" || path === "/wiki/unlink")) {
+          const limit = await rateCheck(`wiki-link-post:${ipKey(ip)}`, rateLimits.wikiLinkPost);
+          if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+          const { data, error } = parseBody(lower, body, ["application/x-www-form-urlencoded"]);
+          if (error) {
+            return page(400, renderWikiLinkPage({ error: "Formulaire invalide : rouvre la page de liaison." }));
+          }
+          const result = await wikiLink.handleHttp({
+            method, path, subject: sessionClaims.sub, form: data, origin, baseUrl: base,
+          });
+          return { ...result, headers: { ...result.headers, ...pageHeaders() } };
+        }
+        return methodNotAllowed(path === "/wiki/link" ? "GET, POST" : "POST");
       }
 
       // ---- Relais Quantum Search (appairage + appareil) -------------------

@@ -1,0 +1,242 @@
+// Intégration app.js de la liaison Wiki dédiée : wiki.link_start approuvé
+// -> lien signé usage unique -> cookie HttpOnly -> page /wiki/link.
+// Aucun réseau réel, aucun secret réel.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createApp } from "../src/app.js";
+import { MemoryStore } from "../src/store.js";
+
+const SECRET = "test-secret-0123456789-0123456789-abcd";
+const BRIDGE_SECRET = "bridge-secret-0123456789-0123456789";
+const BASE = "https://quantum-mcp.example";
+const HEADERS = { host: "quantum-mcp.example", "x-forwarded-proto": "https" };
+const REDIRECT = "https://client.example/callback";
+const ACCOUNT = "11111111-2222-4333-8444-555555555555";
+const EMAIL = "quantum-mcp-ia@example.test";
+const PASSWORD = "mot-de-passe-dedie-de-test-tres-long";
+
+class FakeUpstashStore extends MemoryStore {
+  kind = "upstash";
+  durability = "shared";
+}
+
+const b64url = (b) => Buffer.from(b).toString("base64url");
+const decodePayload = (token) => JSON.parse(Buffer.from(token.split(".")[0], "base64url").toString());
+function signLikeChat(payload) {
+  const body = b64url(JSON.stringify(payload));
+  return `${body}.${b64url(createHmac("sha256", BRIDGE_SECRET).update(body).digest())}`;
+}
+
+function makeApp({ role = "user" } = {}) {
+  const store = new FakeUpstashStore();
+  const calls = [];
+  let seq = 0;
+  const fetchImpl = async (url, init = {}) => {
+    const u = String(url);
+    calls.push({ url: u, init });
+    const reply = (status, data) => ({
+      ok: status >= 200 && status < 300, status,
+      headers: { get: () => null },
+      json: async () => data,
+      text: async () => JSON.stringify(data),
+    });
+    if (u.includes("/auth/v1/token?grant_type=password")) {
+      const body = JSON.parse(init.body);
+      if (body.email !== EMAIL || body.password !== PASSWORD) return reply(400, { error: "invalid_grant" });
+      seq += 1;
+      return reply(200, {
+        access_token: `access-test-${seq}`, refresh_token: `refresh-test-${seq}`,
+        expires_in: 3600, user: { id: ACCOUNT, email: EMAIL, app_metadata: {} },
+      });
+    }
+    if (u.includes("/rest/v1/user_roles")) return reply(200, [{ role }]);
+    if (u.includes("/auth/v1/logout")) return reply(204, null);
+    if (u.includes("/auth/v1/token?grant_type=refresh_token")) {
+      seq += 1;
+      return reply(200, {
+        access_token: `access-test-${seq}`, refresh_token: `refresh-test-${seq}`,
+        expires_in: 3600, user: { id: ACCOUNT, email: EMAIL, app_metadata: {} },
+      });
+    }
+    throw new Error(`unexpected fetch: ${u}`);
+  };
+  const app = createApp({
+    secret: SECRET,
+    bridgeSecret: BRIDGE_SECRET,
+    store,
+    fetchImpl,
+    skillsIndex: [],
+    wikiOperatorSubjects: ["user-2"],
+    wikiLinkConfig: {
+      supabaseUrl: "https://wiki-test.supabase.co",
+      publishableKey: "sb_publishable_test",
+      encryptionKey: randomBytes(32).toString("base64url"),
+      keyId: "v1", previousKeys: {},
+      dedicatedAccountId: "", dedicatedEmail: EMAIL, disabled: "",
+    },
+  });
+  return { app, store, calls };
+}
+
+const get = (app, path, headers = {}) =>
+  app.handle({ method: "GET", url: path, headers: { ...HEADERS, ...headers } });
+const postJson = (app, path, data, headers = {}) =>
+  app.handle({ method: "POST", url: path, headers: { ...HEADERS, "content-type": "application/json", ...headers }, body: JSON.stringify(data) });
+const postForm = (app, path, data, headers = {}) =>
+  app.handle({
+    method: "POST", url: path,
+    headers: { ...HEADERS, "content-type": "application/x-www-form-urlencoded", ...headers },
+    body: new URLSearchParams(data).toString(),
+  });
+
+async function tokenFor(app) {
+  const reg = await postJson(app, "/register", { redirect_uris: [REDIRECT], client_name: "Test" });
+  assert.equal(reg.status, 201, reg.body);
+  const clientId = JSON.parse(reg.body).client_id;
+  const verifier = b64url(randomBytes(32));
+  const challenge = b64url(createHash("sha256").update(verifier).digest());
+  const qs = new URLSearchParams({
+    response_type: "code", client_id: clientId, redirect_uri: REDIRECT,
+    code_challenge: challenge, code_challenge_method: "S256", state: "etat-123",
+    scope: "quantum:wiki:write",
+  }).toString();
+  const auth = await get(app, `/authorize?${qs}`);
+  assert.equal(auth.status, 302, auth.body);
+  const reqPayload = decodePayload(new URL(auth.headers.location).searchParams.get("req"));
+  const iat = Math.floor(Date.now() / 1000);
+  const assertion = signLikeChat({
+    typ: "bridge_assertion", iss: "quantum-chat", aud: "quantum-mcp", sub: "user-2",
+    decision: "allow", scope: reqPayload.scope, client_id: reqPayload.client_id,
+    redirect_uri: reqPayload.redirect_uri, state: reqPayload.state,
+    code_challenge: reqPayload.code_challenge, code_challenge_method: "S256",
+    resource: reqPayload.resource, callback: reqPayload.callback,
+    req_jti: reqPayload.jti, iat, exp: iat + 120, jti: randomUUID(),
+  });
+  const callback = await postForm(app, "/bridge/callback", { assertion });
+  assert.equal(callback.status, 302, callback.body);
+  const code = new URL(callback.headers.location).searchParams.get("code");
+  const tokenRes = await postForm(app, "/token", {
+    grant_type: "authorization_code", code, client_id: clientId,
+    redirect_uri: REDIRECT, code_verifier: verifier,
+  });
+  assert.equal(tokenRes.status, 200, tokenRes.body);
+  return JSON.parse(tokenRes.body).access_token;
+}
+
+const callTool = async (app, token, name, args) => {
+  const res = await postJson(app, "/mcp",
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+    { authorization: `Bearer ${token}` });
+  assert.equal(res.status, 200, res.body);
+  return JSON.parse(res.body).result;
+};
+const hidden = (html, name) =>
+  new RegExp(`name="${name}" value="([^"]+)"`).exec(html)?.[1];
+
+test("wiki.link_start -> page opérateur -> liaison chiffrée -> déliaison", async () => {
+  const { app, store } = makeApp();
+  const health = JSON.parse((await get(app, "/healthz")).body);
+  assert.equal(health.ok, true);
+  assert.equal(health.store, "upstash");
+  assert.equal(health.store_durability, "shared");
+  assert.equal(health.wiki_link_configured, true);
+
+  // Page directe sans cookie opérateur : refusée, aucun formulaire mot de passe.
+  const direct = await get(app, "/wiki/link");
+  assert.equal(direct.status, 401);
+  assert.ok(!direct.body.includes('type="password"'));
+
+  const token = await tokenFor(app);
+  const refused = await callTool(app, token, "wiki.link_start", { approved: false });
+  assert.equal(refused.isError, true);
+  assert.equal(refused.structuredContent.error.code, "approval_required");
+
+  const started = await callTool(app, token, "wiki.link_start", { approved: true });
+  assert.equal(started.isError, false, JSON.stringify(started));
+  assert.equal(started.structuredContent.linked, false);
+  const startUrl = new URL(started.structuredContent.link_url);
+  assert.equal(startUrl.origin, BASE);
+  assert.equal(startUrl.pathname, "/wiki/link");
+
+  const opened = await get(app, `${startUrl.pathname}${startUrl.search}`);
+  assert.equal(opened.status, 303, opened.body);
+  assert.equal(opened.headers.location, "/wiki/link");
+  assert.match(opened.headers["set-cookie"], /HttpOnly/);
+  assert.match(opened.headers["set-cookie"], /SameSite=Strict/);
+  assert.match(opened.headers["set-cookie"], /Secure/);
+  const cookie = opened.headers["set-cookie"].split(";")[0];
+
+  // Lien à usage unique : rejeu refusé.
+  const replay = await get(app, `${startUrl.pathname}${startUrl.search}`);
+  assert.equal(replay.status, 401);
+
+  const page = await get(app, "/wiki/link", { cookie });
+  assert.equal(page.status, 200, page.body);
+  assert.ok(page.body.includes('type="password"'));
+  const form = {
+    csrf_token: hidden(page.body, "csrf_token"),
+    signed_state: hidden(page.body, "signed_state"),
+    email: EMAIL, password: PASSWORD,
+  };
+  assert.ok(form.csrf_token && form.signed_state);
+
+  const wrongOrigin = await postForm(app, "/wiki/link", form,
+    { cookie, origin: "https://evil.example" });
+  assert.equal(wrongOrigin.status, 403);
+
+  const linked = await postForm(app, "/wiki/link", form, { cookie, origin: BASE });
+  assert.equal(linked.status, 200, linked.body);
+  assert.match(linked.body, /Compte dédié lié/);
+  assert.ok(!linked.body.includes(PASSWORD));
+  const record = await store.get("wiki-link:v1:record");
+  assert.equal(record.status, "linked");
+  assert.equal(record.accountId, ACCOUNT);
+  assert.ok(record.ciphertext && !JSON.stringify(record).includes(PASSWORD));
+  assert.ok(!JSON.stringify(record).includes("refresh-test-"));
+
+  // Déliaison via la même session opérateur.
+  const unlinkPage = await get(app, "/wiki/link", { cookie });
+  assert.equal(unlinkPage.status, 200, unlinkPage.body);
+  const unlinked = await postForm(app, "/wiki/unlink", {
+    csrf_token: hidden(unlinkPage.body, "csrf_token"),
+    signed_state: hidden(unlinkPage.body, "signed_state"),
+    confirm: "1",
+  }, { cookie, origin: BASE });
+  assert.equal(unlinked.status, 200, unlinked.body);
+  assert.match(unlinked.body, /délié/);
+  const tombstone = await store.get("wiki-link:v1:record");
+  assert.equal(tombstone.status, "revoked");
+  assert.equal(tombstone.ciphertext, null);
+});
+
+test("rôle Wiki non simple (admin) : liaison refusée, rien stocké", async () => {
+  const { app, store } = makeApp({ role: "admin" });
+  const token = await tokenFor(app);
+  const started = await callTool(app, token, "wiki.link_start", { approved: true });
+  const startUrl = new URL(started.structuredContent.link_url);
+  const opened = await get(app, `${startUrl.pathname}${startUrl.search}`);
+  const cookie = opened.headers["set-cookie"].split(";")[0];
+  const page = await get(app, "/wiki/link", { cookie });
+  const res = await postForm(app, "/wiki/link", {
+    csrf_token: hidden(page.body, "csrf_token"),
+    signed_state: hidden(page.body, "signed_state"),
+    email: EMAIL, password: PASSWORD,
+  }, { cookie, origin: BASE });
+  assert.equal(res.status, 400, res.body);
+  assert.match(res.body, /rôle du compte dédié non confirmé/);
+  assert.equal(await store.get("wiki-link:v1:record"), null);
+});
+
+test("sans configuration Wiki : health honnête et page fail-closed", async () => {
+  const app = createApp({
+    secret: SECRET, bridgeSecret: BRIDGE_SECRET, storeMemory: true,
+    fetchImpl: async () => { throw new Error("offline"); }, skillsIndex: [],
+    env: {},
+  });
+  const health = JSON.parse((await get(app, "/healthz")).body);
+  assert.equal(health.wiki_link_configured, false);
+  const page = await get(app, "/wiki/link");
+  assert.equal(page.status, 503);
+  assert.ok(!page.body.includes('type="password"'));
+});

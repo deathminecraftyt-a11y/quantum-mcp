@@ -8,8 +8,14 @@ const ARTICLE = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const CONFIG = {
   supabaseUrl: "https://example.supabase.co",
   publishableKey: "sb_publishable_test",
-  refreshToken: "refresh-test",
-  accessToken: "",
+  wikiLink: {
+    async resolveAccessToken() {
+      return {
+        url: "https://example.supabase.co", key: "sb_publishable_test",
+        accessToken: "user-jwt", authorId: AUTHOR, generation: 1,
+      };
+    },
+  },
 };
 const DRAFT = {
   approved: true,
@@ -29,7 +35,7 @@ function fakeSupabase(handlers = {}) {
     calls.push({ url: u, method: init.method ?? "GET", headers: init.headers ?? {}, body: init.body ? JSON.parse(init.body) : null });
     const reply = (status, data) => ({ ok: status < 300, status, json: async () => data, text: async () => JSON.stringify(data) });
     if (u.includes("/auth/v1/token")) return handlers.auth ? handlers.auth(reply) : reply(200, { access_token: "user-jwt", refresh_token: "refresh-rotated", expires_in: 3600, user: { id: AUTHOR } });
-    if (u.includes("/rest/v1/revisions") && (init.method ?? "GET") === "GET" && u.includes("status=in.")) return reply(200, handlers.existing ?? handlers.pending ?? []);
+    if (u.includes("/rest/v1/revisions") && (init.method ?? "GET") === "GET" && u.includes("status=in.")) return handlers.existingError ? reply(handlers.existingError, { message: "interne" }) : reply(200, handlers.existing ?? handlers.pending ?? []);
     if (u.includes("/rest/v1/rpc/publish_revision")) return handlers.publish ? handlers.publish(reply, calls.at(-1)) : reply(200, { status: "published", published: true, article_id: ARTICLE, revision_id: ARTICLE, slug: "les-volcans-expliques", lang: "fr", url_path: "/wiki/fr/les-volcans-expliques", deduplicated: false });
     if (u.includes("/rest/v1/revisions") && init.method === "POST") return handlers.insertRevision ? handlers.insertRevision(reply, calls.at(-1)) : reply(201, [{ id: ARTICLE, status: "pending" }]);
     if (u.includes("/rest/v1/revisions")) return reply(200, handlers.revisionStatus ?? [{ id: ARTICLE, title: DRAFT.title, status: "approved", lang: "fr", kind: "create", article_id: ARTICLE, slug: "les-volcans-expliques", created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-20T00:00:00Z", review_note: "Publication directe automatique", reviewed_at: "2026-12-20T00:00:00Z" }]);
@@ -127,6 +133,60 @@ test("wiki.article_publish: article supprimé par admin jamais republié par ret
   assert.ok(!calls.some((c) => c.method === "POST"));
 });
 
+test("wiki.article_publish: révision 'deleted' (admin_delete_article) jamais republiée", async () => {
+  const hash = draftHash(validateDraftPost(DRAFT));
+  const { fetchImpl, calls } = fakeSupabase({
+    existing: [{ id: ARTICLE, title: DRAFT.title, status: "deleted", article_id: null, slug: "les-volcans-expliques", lang: "fr", comment: `[MCP Quantum] mcp-hash:${hash}` }],
+    article: null,
+  });
+  const r = await runTool("wiki.article_publish", DRAFT, ctx(fetchImpl));
+  assert.equal(r.status, "deleted");
+  assert.equal(r.published, false);
+  assert.equal(r.deduplicated, true);
+  assert.ok(!calls.some((c) => c.method === "POST"));
+  const lookup = calls.find((c) => c.url.includes("status=in."));
+  assert.match(lookup.url, /status=in\.\(pending,approved,deleted\)/);
+});
+
+test("wiki.article_publish: lookup idempotence filtré serveur par marqueur, fail-closed si lecture en erreur", async () => {
+  const hash = draftHash(validateDraftPost(DRAFT));
+  const down = fakeSupabase({ existingError: 503 });
+  await assert.rejects(() => runTool("wiki.article_publish", DRAFT, ctx(down.fetchImpl)),
+    (e) => e.code === "wiki_publish_unverified" && e.retryable === true && !e.message.includes("interne"));
+  assert.ok(!down.calls.some((c) => c.method === "POST" && !c.url.includes("/auth/")), "aucune insertion sans lookup");
+  const lookup = down.calls.find((c) => c.url.includes("status=in."));
+  assert.ok(lookup.url.includes(`comment=ilike.*mcp-hash:${hash}*`), lookup.url);
+});
+
+test("wiki.article_publish: tombstone deleted prioritaire sur un pending plus récent du même hash", async () => {
+  const hash = draftHash(validateDraftPost(DRAFT));
+  const { fetchImpl, calls } = fakeSupabase({
+    existing: [
+      { id: ARTICLE, title: DRAFT.title, status: "pending", article_id: null, comment: `[MCP Quantum] mcp-hash:${hash}` },
+      { id: ARTICLE, title: DRAFT.title, status: "deleted", article_id: null, slug: "les-volcans-expliques", lang: "fr", comment: `[MCP Quantum] mcp-hash:${hash}` },
+    ],
+    article: null,
+  });
+  const r = await runTool("wiki.article_publish", DRAFT, ctx(fetchImpl));
+  assert.equal(r.status, "deleted");
+  assert.equal(r.published, false);
+  assert.ok(!calls.some((c) => c.url.includes("/rpc/publish_revision")), "pending jamais publié malgré tombstone");
+});
+
+test("wiki.article_publish: RPC published=false archivé ou refus 55000 = état réel, pas un retry", async () => {
+  const archived = fakeSupabase({ publish: (reply) => reply(200, { status: "archived", published: false, article_id: ARTICLE, revision_id: ARTICLE, slug: "les-volcans-expliques", lang: "fr", deduplicated: true }) });
+  const r = await runTool("wiki.article_publish", DRAFT, ctx(archived.fetchImpl));
+  assert.equal(r.status, "archived");
+  assert.equal(r.published, false);
+  assert.equal(r.deduplicated, true);
+  assert.equal(r.url, null);
+  const refused = fakeSupabase({ publish: (reply) => reply(400, { code: "55000", message: "interne" }) });
+  const r2 = await runTool("wiki.article_publish", DRAFT, ctx(refused.fetchImpl));
+  assert.equal(r2.status, "deleted");
+  assert.equal(r2.published, false);
+  assert.equal(r2.deduplicated, true);
+});
+
 test("wiki.article_publish: RPC absente = wiki_publish_unavailable honnête, rien de public", async () => {
   const { fetchImpl } = fakeSupabase({ publish: (reply) => reply(404, { message: "function not found interne" }) });
   await assert.rejects(() => runTool("wiki.article_publish", DRAFT, ctx(fetchImpl)),
@@ -141,10 +201,17 @@ test("wiki.article_publish: non lié = wiki_not_linked honnête, aucun appel ré
   assert.equal(called, false);
 });
 
-test("wiki.article_publish: clé secret refusée (RLS obligatoire)", async () => {
-  const { fetchImpl } = fakeSupabase();
-  await assert.rejects(() => runTool("wiki.draft_post", DRAFT, ctx(fetchImpl, { ...CONFIG, publishableKey: "sb_secret_nope" })),
-    (e) => e.code === "wiki_config_invalid");
+test("wiki.article_publish: legacy env-token ignoré sans liaison /wiki/link", async () => {
+  let called = false;
+  const fetchImpl = async () => { called = true; throw new Error("ne doit pas être appelé"); };
+  await assert.rejects(
+    () => runTool("wiki.draft_post", DRAFT, ctx(fetchImpl, {
+      supabaseUrl: "https://example.supabase.co",
+      publishableKey: "sb_publishable_test",
+      refreshToken: "legacy-ignore",
+    })),
+    (e) => e.code === "wiki_not_linked");
+  assert.equal(called, false);
 });
 
 test("zones interdites et spaces locaux refusés avant tout réseau", async () => {
@@ -171,9 +238,19 @@ test("validation: sources https requises, EduKids age_range, secrets refusés", 
 });
 
 test("erreurs amont typées sans fuite du corps Supabase", async () => {
-  const { fetchImpl } = fakeSupabase({ auth: (reply) => reply(401, { message: "détail interne secret" }) });
-  await assert.rejects(() => runTool("wiki.article_publish", DRAFT, ctx(fetchImpl, { ...CONFIG, refreshToken: "refresh-expired" })),
-    (e) => e.code === "wiki_auth_expired" && !e.message.includes("détail interne"));
+  const { fetchImpl } = fakeSupabase();
+  const expired = {
+    ...CONFIG,
+    wikiLink: {
+      async resolveAccessToken() {
+        const e = new Error("session Wiki-AI révoquée ou expirée");
+        e.code = "wiki_link_revoked"; e.safe = true; e.retryable = false;
+        throw e;
+      },
+    },
+  };
+  await assert.rejects(() => runTool("wiki.article_publish", DRAFT, ctx(fetchImpl, expired)),
+    (e) => e.code === "wiki_link_revoked" && !e.message.includes("détail interne"));
   const down = fakeSupabase({ insertRevision: (reply) => reply(503, { message: "interne" }) });
   await assert.rejects(() => runTool("wiki.article_publish", DRAFT, ctx(down.fetchImpl)),
     (e) => e.code === "wiki_upstream_unavailable" && e.retryable === true && !e.message.includes("interne"));
@@ -192,6 +269,19 @@ test("wiki.draft_status: état réel publié/supprimé, UUID validé", async () 
   assert.equal(r2.article_status, "deleted");
   assert.equal(r2.url, null);
   await assert.rejects(() => runTool("wiki.draft_status", { revision_id: "pas-un-uuid" }, ctx(fetchImpl)), (e) => e.code === "validation");
+});
+
+test("wiki.draft_status: révision deleted = supprimé admin explicite, jamais republié", async () => {
+  const { fetchImpl } = fakeSupabase({
+    revisionStatus: [{ id: ARTICLE, title: DRAFT.title, status: "deleted", lang: "fr", kind: "create", article_id: null, slug: "les-volcans-expliques", created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-20T00:00:00Z", review_note: null, reviewed_at: null }],
+    article: null,
+  });
+  const r = await runTool("wiki.draft_status", { revision_id: ARTICLE }, ctx(fetchImpl));
+  assert.equal(r.status, "deleted");
+  assert.equal(r.article_status, "deleted");
+  assert.equal(r.published, false);
+  assert.equal(r.url, null);
+  assert.match(r.note, /supprimé par un admin/);
 });
 
 test("commentaire: approbation explicite requise, article publié seulement", async () => {

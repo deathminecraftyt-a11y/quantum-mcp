@@ -74,6 +74,7 @@ test("tools/list: chaque propriété d'entrée et de sortie explicite est décri
       assert.ok(!/^Field [a-z_]+\.$/.test(schema.description),
         `${tool}.${key}: description générique interdite (ajouter à PROPERTY_DESCRIPTIONS)`);
       walk(tool, schema.items?.properties, key);
+      walk(tool, schema.properties, key);
     }
   };
   for (const t of TOOLS) {
@@ -92,7 +93,10 @@ test("outputSchema explicites bien formés (requis ⊆ propriétés, objet)", ()
     for (const r of t.outputSchema.required ?? [])
       assert.ok(r in (t.outputSchema.properties ?? {}), `${t.name}: requis sans propriété: ${r}`);
   }
-  assert.ok(explicites >= 16, `outputSchema détaillés: ${explicites}`);
+  assert.equal(explicites, TOOLS.length, `outputSchema détaillés: ${explicites}/${TOOLS.length}`);
+  for (const t of TOOLS)
+    assert.ok(Object.keys(t.outputSchema.properties ?? {}).length >= 1,
+      `${t.name}: outputSchema sans champ nommé (générique interdit)`);
   assert.match(JSON.stringify(GUIDE.decouverte), /outputSchema/);
 });
 
@@ -131,4 +135,104 @@ test("guide/docs: aucun état périmé (Search lecture seulement, appairage futu
   const readme = readFileSync(join(dir, "README.md"), "utf8");
   assert.ok(readme.includes(`${TOOLS.length} outils`),
     `README racine: annoncer ${TOOLS.length} outils`);
+});
+
+// --- Lot parité/guide 2026-12-20 soir (A3/A4) : défauts, exemples,
+// pagination honnête, conformité retours locaux ↔ outputSchema. ---
+test("défauts réels déclarés: chaque limit, model/effort, scroll, since_seq", () => {
+  for (const t of TOOLS) {
+    const limit = t.inputSchema?.properties?.limit;
+    if (limit) assert.ok(Number.isInteger(limit.default),
+      `${t.name}.limit: défaut serveur non déclaré`);
+  }
+  const def = (tool, prop) => toolByName(tool).inputSchema.properties[prop].default;
+  assert.equal(def("releases.list", "limit"), 10);
+  assert.equal(def("wiki.search", "limit"), 20);
+  assert.equal(def("chat.conversations_list", "limit"), 20);
+  assert.equal(def("chat.conversations_list", "archived"), false);
+  assert.equal(def("search.live_events", "limit"), 100);
+  assert.equal(def("search.live_events", "since_seq"), 0);
+  assert.equal(def("search.history_search", "limit"), 50);
+  assert.equal(def("search.page_scroll", "direction"), "down");
+  assert.equal(def("search.page_scroll", "amount"), 600);
+  assert.equal(def("chat.message_send", "model"), "zenith-4.2");
+  assert.equal(def("chat.message_send", "effort"), "Normal");
+  assert.equal(def("wiki.article_publish", "space"), "wiki");
+  assert.equal(def("wiki.article_publish", "lang"), "fr");
+  // Aucune pagination inventée : pas d'offset/cursor/page non honoré.
+  for (const t of TOOLS)
+    for (const prop of ["offset", "cursor", "page", "per_page"])
+      assert.ok(!(prop in (t.inputSchema?.properties ?? {})),
+        `${t.name}.${prop}: pagination déclarée mais non honorée par le handler`);
+});
+
+test("exemples de propriétés piégeuses présents et au format réel", () => {
+  let total = 0;
+  for (const t of TOOLS)
+    for (const [prop, schema] of Object.entries(t.inputSchema?.properties ?? {})) {
+      if (!schema.examples) continue;
+      total++;
+      for (const ex of schema.examples) {
+        if (schema.pattern) assert.ok(new RegExp(schema.pattern).test(ex), `${t.name}.${prop}: exemple hors pattern`);
+        if (schema.enum) assert.ok(schema.enum.includes(ex), `${t.name}.${prop}: exemple hors enum`);
+        if (schema.minLength) assert.ok(ex.length >= schema.minLength, `${t.name}.${prop}: exemple trop court`);
+        if (schema.maxLength) assert.ok(ex.length <= schema.maxLength, `${t.name}.${prop}: exemple trop long`);
+      }
+    }
+  assert.ok(total >= 40, `exemples de propriétés: ${total}`);
+  for (const [tool, prop] of [["chat.message_send", "approval_hash"],
+    ["wiki.comment_post", "article_id"], ["search.tab_read", "tab_id"],
+    ["search.device_revoke", "device_id"], ["releases.download_link", "asset"]])
+    assert.ok(toolByName(tool).inputSchema.properties[prop].examples?.length,
+      `${tool}.${prop}: exemple manquant`);
+});
+
+test("guide: placeholders, exceptions readOnly/scope-write, pairing approuvé, pagination", () => {
+  assert.match(GUIDE.exemples_regle, /placeholders/);
+  assert.match(GUIDE.exemples_regle, /jamais exécutables tels quels/);
+  assert.ok(GUIDE_MARKDOWN.includes(GUIDE.exemples_regle));
+  const texte = JSON.stringify(GUIDE.decouverte) + JSON.stringify(GUIDE.approbations);
+  for (const n of ["chat.message_draft", "wiki.draft_status"])
+    assert.ok(texte.includes(n), `exception readOnly non nommée: ${n}`);
+  assert.match(GUIDE.erreurs.device_not_linked, /après approbation explicite/);
+  assert.match(JSON.stringify(GUIDE.workflows.quantum_search), /après approbation explicite/);
+  assert.match(JSON.stringify(GUIDE.decouverte), /aucun offset/);
+  assert.match(JSON.stringify(GUIDE.decouverte), /since_seq/);
+  assert.match(JSON.stringify(GUIDE.mise_a_jour), /CONNECTOR\.md/);
+  // Les 2 exceptions réelles sont bien readOnly + scope write.
+  for (const n of ["chat.message_draft", "wiki.draft_status"]) {
+    const t = toolByName(n);
+    assert.equal(t.annotations.readOnlyHint, true, n);
+    assert.match(t.scope, /:write$/, n);
+  }
+});
+
+test("retours locaux conformes aux required de leur outputSchema", async () => {
+  const ctx = { fetchImpl: async () => { throw new Error("offline"); }, skillsIndex: [],
+    chatBase: "https://example.invalid", now: () => Date.now(), subject: "u1",
+    scopes: ["quantum:full"] };
+  const cas = [
+    ["hub.skills_search", {}], ["chat.models", {}], ["chat.features", {}],
+    ["wiki.spaces_list", {}],
+    ["wiki.draft_propose", { title: "Titre test", body: "Corps de test assez long." }],
+    ["ecosystem.services", {}], ["ecosystem.guide", {}], ["ecosystem.parity", {}],
+    ["search.status", {}], ["search.capabilities", {}],
+    ["search.device_status", {}], ["search.pairing_start", {}],
+    ["search.live_events", {}], ["search.tabs_list", {}],
+    ["search.command_status", { command_id: "cmd-test" }],
+  ];
+  for (const [name, args] of cas) {
+    const data = await runTool(name, args, ctx);
+    const schema = toolByName(name).outputSchema;
+    for (const r of schema.required ?? [])
+      assert.ok(r in data, `${name}: champ requis absent du retour réel: ${r}`);
+    for (const [k, v] of Object.entries(data)) {
+      const prop = schema.properties?.[k];
+      if (!prop?.type || v === null) continue;
+      const types = Array.isArray(prop.type) ? prop.type : [prop.type];
+      const reel = Array.isArray(v) ? "array" : typeof v;
+      assert.ok(types.includes(reel) || (reel === "number" && types.includes("integer")),
+        `${name}.${k}: type réel ${reel} hors schéma ${types}`);
+    }
+  }
 });

@@ -32,7 +32,7 @@ approvals, chat, edukids, wiki, settings, admin.
 Disponible : `wiki.status`, `wiki.search`, `wiki.page_read`,
 `wiki.spaces_list`, `wiki.space_read`, `wiki.draft_propose`,
 `wiki.article_publish`, `wiki.draft_post`, `wiki.draft_status`, `wiki.comment_post`,
-`wiki.favorite_add`, `wiki.favorite_remove`.
+`wiki.favorite_add`, `wiki.favorite_remove`, `wiki.link_start`.
 Cible restante : médias approuvés (upload binaire + modération, aucun
 outil d'upload média Wiki), commentaires restants (lire/répondre/éditer/
 supprimer — seul `wiki.comment_post` existe), éditer/supprimer un article

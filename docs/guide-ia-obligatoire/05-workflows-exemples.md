@@ -63,3 +63,5 @@
   et ce qui reste possible. `ecosystem.services` pour les URLs,
   `ecosystem.parity` pour disponible/cible/interdit, `ecosystem.guide`
   pour relire ce dossier.
+
+- Lier/délier le compte Wiki dédié : après approbation explicite, `wiki.link_start {"approved":true}` rend un lien opérateur à usage unique (10 min) ; l'utilisateur saisit lui-même le mot de passe du compte dédié sur `/wiki/link`, jamais dans le chat.

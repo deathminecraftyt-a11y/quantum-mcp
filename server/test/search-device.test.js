@@ -149,3 +149,174 @@ test("résultat appareil: URL expurgée (credentials, token, fragment)", async (
   assert.ok(!JSON.stringify(status).includes("SECRET"), JSON.stringify(status));
   assert.ok(claim.device_id);
 });
+
+// --- Durcissement sécurité 2026-12-20 (S3 + P4, côté serveur) ---
+const blockedCode = (fn) => { try { fn(); return null; } catch (e) { return e.code; } };
+
+test("domaines sensibles BE/FR/mail/santé/admin bloqués même tout accepter", () => {
+  const urls = [
+    "https://belfius.be/", "https://www.kbc.be/fr", "https://ing.be/", "https://bnpparibasfortis.be/",
+    "https://argenta.be/", "https://revolut.com/", "https://wise.com/", "https://cm.be/",
+    "https://solidaris.be/", "https://icloud.com/mail", "https://drive.google.com/",
+    "https://github.com/settings/profile", "https://outlook.com/", "https://accounts.google.com/",
+    "https://doctolib.fr/", "https://gmail.com./", "https://mail.google.com./",
+    "https://exemple.fr/login", "https://exemple.fr/mon-compte", "https://exemple.fr/webmail/",
+    "https://exemple.fr/%6cogin", "https://admin.exemple.fr/", "https://myminfin.be/",
+    "https://itsme.be/", "https://www.paypal.com/checkout", "https://exemple.fr/paiement",
+  ];
+  for (const url of urls) {
+    assert.equal(blockedCode(() => assertCommandArgsSafe("tab.navigate", { tabId: "t", url })), "POLICY_BLOCKED", url);
+    assert.equal(blockedCode(() => assertCommandArgsSafe("bookmarks.add", { url })), "POLICY_BLOCKED", url);
+  }
+  // Faux positifs S3 : ne pas bloquer.
+  for (const url of ["https://accountant.exemple.fr/", "https://compte-rendu.exemple.fr/",
+                     "https://author.exemple.fr/", "https://cafe.exemple.fr/", "https://exemple.fr/articles/login-guide"]) {
+    assert.equal(assertCommandArgsSafe("tab.open", { url }), true, url);
+  }
+  // Aucun drapeau ne lève le blocage.
+  assert.equal(blockedCode(() => assertCommandArgsSafe("tab.open", { url: "https://belfius.be/", acceptAll: true })), "POLICY_BLOCKED");
+  assert.equal(blockedCode(() => assertCommandArgsSafe("page.click", { tabId: "t", selector: "#x", approvalMode: "never" })), "POLICY_BLOCKED");
+});
+
+test("anti-SSRF serveur : IP littérales, IPv6 mappée, localhost, interne, http, ports", () => {
+  const urls = [
+    "https://127.0.0.1/", "https://2130706433/", "https://0x7f000001/", "https://0177.0.0.1/",
+    "https://169.254.169.254/latest/meta-data/", "https://[::1]/", "https://[::ffff:127.0.0.1]/",
+    "https://[::ffff:7f00:1]/", "https://[::ffff:a9fe:a9fe]/", "https://[fe80::1]/", "https://[fd00::1]/",
+    "https://192.168.1.1/", "https://10.0.0.5/", "https://8.8.8.8/", "https://localhost/",
+    "https://foo.localhost/", "https://nas.local/", "https://intranet/", "https://serveur.corp/",
+    "http://exemple.fr/", "https://exemple.fr:8080/", "https://user:pass@exemple.fr/",
+    "file:///etc/passwd", "javascript:alert(1)", "data:text/html,x",
+  ];
+  for (const url of urls) {
+    assert.ok(blockedCode(() => assertCommandArgsSafe("tab.open", { url })), url);
+  }
+});
+
+test("anti-exfiltration : URL, texte tapé, requête", () => {
+  for (const url of [
+    "https://exemple.fr/collect?data=SECRET", "https://exemple.fr/?token=abc",
+    "https://exemple.fr/?email=a@b.be", "https://exemple.fr/?x=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature",
+    "https://exemple.fr/page#access_token=xyz",
+    `https://${"a".repeat(45)}.exemple.fr/`,
+    "https://exemple.fr/?next=abcdefghijklmnopqrstuvwxyz0123456789ABCD",
+  ]) assert.equal(blockedCode(() => assertCommandArgsSafe("tab.open", { url })), "POLICY_BLOCKED", url);
+  assert.equal(assertCommandArgsSafe("tab.open", { url: "https://exemple.fr/recherche?q=meteo&page=2" }), true);
+  const type = (text, fieldType = "text") => blockedCode(() =>
+    assertCommandArgsSafe("page.type", { tabId: "t", selector: "#f", fieldType, text }));
+  assert.equal(type("Bearer abcdefgh12345678"), "POLICY_BLOCKED");
+  assert.equal(type("BE68 5390 0754 7034"), "POLICY_BLOCKED"); // IBAN
+  assert.equal(type("4242 4242 4242 4242"), "POLICY_BLOCKED"); // carte Luhn
+  assert.equal(type("123456"), "POLICY_BLOCKED"); // OTP/PIN
+  assert.equal(type("bonjour le monde"), null);
+  assert.equal(type("a@b.be", "email"), null);
+  assert.equal(type("a@b.be", "text"), "POLICY_BLOCKED");
+  assert.equal(blockedCode(() => assertCommandArgsSafe("search.web", { query: "secret a@b.be" })), "POLICY_BLOCKED");
+  assert.equal(blockedCode(() => assertCommandArgsSafe("search.web", { query: "ghp_1234567890abcdefghij" })), "POLICY_BLOCKED");
+});
+
+test("privé/mdp/paiement/captcha/cookies bloqués, saisie fail-closed", () => {
+  for (const [action, args] of [
+    ["tab.read", { tabId: "private-1" }],
+    ["page.click", { tabId: "t", selector: "#btn", label: "Accepter tout" }],
+    ["page.click", { tabId: "t", selector: "#btn", label: "Accept all" }],
+    ["page.click", { tabId: "t", selector: "#btn", label: "J'accepte" }],
+    ["page.click", { tabId: "t", selector: "#cookie-accept-all", label: "Continuer" }],
+    ["page.click", { tabId: "t", selector: "#btn", label: "Refuser les cookies" }],
+    ["page.click", { tabId: "t", selector: "#btn", label: "Je ne suis pas un robot" }],
+    ["page.click", { tabId: "t", selector: "#btn", label: "Se connecter" }],
+    ["page.click", { tabId: "t", selector: "#btn", label: "Confirmer le paiement" }],
+    ["page.type", { tabId: "t", selector: "#f", text: "x" }], // fieldType absent
+    ["page.type", { tabId: "t", selector: "#f", fieldType: "password", text: "x" }],
+    ["page.type", { tabId: "t", selector: "#password", fieldType: "text", text: "x" }],
+    ["page.type", { tabId: "t", selector: "#f", fieldType: "hidden", text: "x" }],
+  ]) assert.equal(blockedCode(() => assertCommandArgsSafe(action, args)), "POLICY_BLOCKED", JSON.stringify(args));
+  assert.equal(blockedCode(() => assertCommandArgsSafe("tabs.list", { incognitoMode: true })), "POLICY_BLOCKED");
+  assert.equal(blockedCode(() => assertCommandArgsSafe("tabs.list", { inconnu: 1 })), "VALIDATION_ERROR");
+});
+
+test("session fail-closed : clé absente/invalide = stopped, reprise explicite", async () => {
+  const store = new MemoryStore();
+  const service = createSearchDeviceService({ store, baseUrl: "https://quantum-mcp.example" });
+  const { claim, device } = await paired(service);
+  // Perte/expiration de la clé session (P4 R4).
+  await store.delete(`search-session:${claim.device_id}`);
+  assert.equal(await service.sessionState(claim.device_id), "stopped");
+  assert.equal((await service.dispatch("user-1", "tabs.list", {}, { waitMs: 0 })).status, "stopped");
+  assert.equal((await service.poll(device)).command, null);
+  assert.equal((await service.heartbeat(device, {})).session_state, "stopped");
+  await service.sessionControl("user-1", "start");
+  assert.equal((await service.dispatch("user-1", "tabs.list", {}, { waitMs: 0 })).status, "pending");
+});
+
+test("révocation non ressuscitable : auth/heartbeat concurrents, poll/result coupés", async () => {
+  // Store à copie JSON (type Upstash/fichier) qui expose la race P4 R3,
+  // masquée par MemoryStore (aliasing). Écriture appareil retardée.
+  const inner = new MemoryStore();
+  const copy = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  let delayDeviceSet = false;
+  const store = {
+    get: async (k) => copy(await inner.get(k)),
+    set: async (k, v, ttl) => { if (delayDeviceSet && k.startsWith("search-device:")) await new Promise((r) => setTimeout(r, 60)); return inner.set(k, copy(v), ttl); },
+    setIfAbsent: (k, v, ttl) => inner.setIfAbsent(k, copy(v), ttl),
+    delete: (k) => inner.delete(k),
+    consume: async (k) => copy(await inner.consume(k)),
+  };
+  const service = createSearchDeviceService({ store, baseUrl: "https://quantum-mcp.example" });
+  const { claim, device } = await paired(service);
+  delayDeviceSet = true;
+  const authPromise = service.authenticateDevice(claim.device_id, claim.device_token);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(await service.revokeDevice("user-1", claim.device_id), { revoked: true, device_id: claim.device_id });
+  assert.equal(await authPromise, null); // auth concurrente ne réussit pas
+  delayDeviceSet = false;
+  assert.equal(await service.authenticateDevice(claim.device_id, claim.device_token), null);
+  assert.equal(await service.heartbeat(device, {}), null);
+  assert.equal((await service.poll(device)).command, null);
+  await assert.rejects(() => service.reportResult(device, "cmd_x", { ok: true, data: {} }), /révoqué/);
+  assert.equal((await service.deviceStatus("user-1")).device_linked, false);
+});
+
+test("11e appareil : le plus ancien est révoqué, pas orphelin authentifiable", async () => {
+  const service = svc();
+  const claims = [];
+  for (let i = 0; i < 11; i++) claims.push((await paired(service)).claim);
+  assert.equal(await service.authenticateDevice(claims[0].device_id, claims[0].device_token), null);
+  assert.ok(await service.authenticateDevice(claims[10].device_id, claims[10].device_token));
+  assert.equal((await service.deviceStatus("user-1")).devices.length, 10);
+});
+
+test("approbation exacte : hash lié aux args, résumé sans texte brut, re-validation au poll", async () => {
+  const service = svc();
+  const { device } = await paired(service);
+  const a = await service.dispatch("user-1", "page.type",
+    { tabId: "t", selector: "#q", fieldType: "search", text: "meteo bruxelles" }, { waitMs: 0 });
+  const polled = await service.poll(device);
+  assert.equal(polled.command.approval_hash, a.approval_hash);
+  assert.equal(polled.command.approval_summary.approval_scope, "exact-action");
+  assert.equal(polled.command.approval_summary.text_length, 15);
+  assert.ok(!JSON.stringify(polled.command.approval_summary).includes("meteo"));
+  const b = await service.dispatch("user-1", "page.type",
+    { tabId: "t", selector: "#q", fieldType: "search", text: "autre texte" }, { waitMs: 0 });
+  assert.notEqual(b.approval_hash, a.approval_hash);
+});
+
+test("résultats : favoris/onglets sensibles et privés retirés, query expurgée", async () => {
+  const service = svc();
+  const { device } = await paired(service);
+  const pending = await service.dispatch("user-1", "bookmarks.list", {}, { waitMs: 0 });
+  await service.reportResult(device, pending.command_id, { ok: true, data: {
+    bookmarks: [
+      { id: "1", url: "https://exemple.fr/page?x=SECRETVALUE&lang=fr" },
+      { id: "2", url: "https://belfius.be/" },
+      { id: "3", url: "https://exemple.fr/", privateBrowsing: true },
+    ],
+    privateTabsHidden: 3,
+    note: "Bearer abcdefgh12345678",
+  } });
+  const done = await service.commandStatus("user-1", pending.command_id);
+  const s = JSON.stringify(done);
+  assert.ok(!s.includes("SECRETVALUE") && !s.includes("belfius") && !s.includes("abcdefgh12345678"), s);
+  assert.equal(done.result.bookmarks.length, 1);
+  assert.equal(done.untrusted_content, true);
+});

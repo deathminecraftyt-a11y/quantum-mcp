@@ -13,11 +13,10 @@
 //   contenu exact requise avant l'appel (approved=true), sources https,
 //   scan de secrets, idempotence par hash : un retry ne republie pas un
 //   article supprimé/archivé par un admin.
-// - La liaison compte vit dans l'environnement de l'hébergeur uniquement
-//   (jamais dans Git, jamais affichée) :
-//     QUANTUM_WIKI_SUPABASE_URL, QUANTUM_WIKI_SUPABASE_PUBLISHABLE_KEY,
-//     QUANTUM_WIKI_REFRESH_TOKEN (durable, préféré) ou
-//     QUANTUM_WIKI_ACCESS_TOKEN (court, repli).
+// - La liaison compte passe par /wiki/link (wiki-link.js) : mot de passe
+//   du compte dédié saisi une fois par l'opérateur, refresh token chiffré
+//   AES-256-GCM dans Upstash, rotation persistée CAS. Aucun jeton Wiki
+//   dans l'environnement, Git ou le chat ; le legacy env-token est ignoré.
 //   Sans liaison, les outils échouent avec l'erreur typée wiki_not_linked
 //   (aucun faux succès) et wiki.draft_propose reste le repli hors-ligne.
 // - Zones interdites en écriture : admin, settings, signature, approvals,
@@ -111,45 +110,8 @@ export function wikiWriteConfigFromEnv(env = process.env) {
   return {
     supabaseUrl: env.QUANTUM_WIKI_SUPABASE_URL ?? "",
     publishableKey: env.QUANTUM_WIKI_SUPABASE_PUBLISHABLE_KEY ?? "",
-    refreshToken: env.QUANTUM_WIKI_REFRESH_TOKEN ?? "",
-    accessToken: env.QUANTUM_WIKI_ACCESS_TOKEN ?? "",
   };
 }
-
-function assertLinked(config) {
-  const url = String(config?.supabaseUrl ?? "").replace(/\/+$/, "");
-  const key = String(config?.publishableKey ?? "");
-  if (!url || !key || !(config?.refreshToken || config?.accessToken)) {
-    throw new WikiWriteError(
-      "wiki_not_linked",
-      "compte Wiki-AI non lié côté serveur MCP: définir QUANTUM_WIKI_SUPABASE_URL, QUANTUM_WIKI_SUPABASE_PUBLISHABLE_KEY et QUANTUM_WIKI_REFRESH_TOKEN dans l'environnement de l'hébergeur (jamais dans le chat ni Git). En attendant, wiki.draft_propose prépare le brouillon sans le poster.",
-    );
-  }
-  let parsed;
-  try { parsed = new URL(url); } catch { throw new WikiWriteError("wiki_config_invalid", "QUANTUM_WIKI_SUPABASE_URL invalide"); }
-  if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
-    throw new WikiWriteError("wiki_config_invalid", "QUANTUM_WIKI_SUPABASE_URL doit être une URL https sans identifiants");
-  }
-  if (key.startsWith("sb_secret_") || /service_role/.test(key)) {
-    // Refus dur : une clé secret contournerait la RLS et l'attribution
-    // auteur. Le pont n'accepte que la clé publishable + jeton utilisateur,
-    // la publication directe passe par la RPC contrôlée publish_revision.
-    throw new WikiWriteError("wiki_config_invalid", "clé secret/service-role refusée: utiliser la clé publishable Wiki-AI, la RLS doit s'appliquer");
-  }
-  return { url, key };
-}
-
-function jwtSubject(token) {
-  try {
-    const payload = JSON.parse(Buffer.from(String(token).split(".")[1], "base64url").toString("utf8"));
-    return typeof payload?.sub === "string" && UUID_RE.test(payload.sub) ? payload.sub : null;
-  } catch { return null; }
-}
-
-// Cache mémoire du jeton échangé (instance chaude). Supabase fait tourner le
-// refresh token à chaque échange : le nouveau est gardé en mémoire seulement,
-// un redémarrage repart du jeton d'environnement (fenêtre de grâce Supabase).
-let tokenCache = null;
 
 async function httpJson(fetchImpl, url, init) {
   let res;
@@ -172,28 +134,28 @@ function mapHttpError(status, what) {
 }
 
 async function resolveAuth(fetchImpl, config) {
-  const { url, key } = assertLinked(config);
-  if (config.refreshToken) {
-    const cacheKey = createHash("sha256").update(config.refreshToken).digest("hex");
-    if (tokenCache?.cacheKey === cacheKey && tokenCache.expiresAt > Date.now() + 30000) return tokenCache.auth;
-    const { res, data } = await httpJson(fetchImpl, `${url}/auth/v1/token?grant_type=refresh_token`, {
-      method: "POST",
-      headers: { apikey: key, "content-type": "application/json" },
-      body: JSON.stringify({ refresh_token: tokenCache?.cacheKey === cacheKey ? tokenCache.refreshToken : config.refreshToken }),
-    });
-    if (!res.ok || !data?.access_token) throw mapHttpError(res.status, "renouvellement de session");
-    const auth = { url, key, accessToken: data.access_token, authorId: data.user?.id ?? jwtSubject(data.access_token) };
-    if (!auth.authorId || !UUID_RE.test(auth.authorId)) throw new WikiWriteError("wiki_auth_expired", "session Wiki-AI sans identifiant utilisateur, relier le compte");
-    tokenCache = {
-      cacheKey, auth,
-      refreshToken: data.refresh_token ?? config.refreshToken,
-      expiresAt: Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000,
-    };
-    return auth;
+  if (config?.wikiLink) {
+    try {
+      const auth = await config.wikiLink.resolveAccessToken();
+      if (!auth?.url || !auth?.key || !auth?.accessToken ||
+          !UUID_RE.test(String(auth.authorId ?? ""))) {
+        throw new WikiWriteError("wiki_not_linked",
+          "liaison Wiki-AI incomplète (fail-closed) : vérifier /wiki/link côté serveur");
+      }
+      return auth;
+    } catch (err) {
+      if (err instanceof WikiWriteError) throw err;
+      if (err?.safe === true && typeof err.code === "string") {
+        throw new WikiWriteError(err.code, err.message, Boolean(err.retryable));
+      }
+      throw new WikiWriteError("wiki_not_linked",
+        "liaison Wiki-AI indisponible (fail-closed) : vérifier /wiki/link côté serveur");
+    }
   }
-  const authorId = jwtSubject(config.accessToken);
-  if (!authorId) throw new WikiWriteError("wiki_auth_expired", "jeton Wiki-AI illisible ou expiré: préférer QUANTUM_WIKI_REFRESH_TOKEN");
-  return { url, key, accessToken: config.accessToken, authorId };
+  throw new WikiWriteError(
+    "wiki_not_linked",
+    "compte Wiki-AI dédié non lié côté serveur MCP : lier le compte dédié sur /wiki/link (jamais de mot de passe ni de jeton dans le chat, Git ou l'environnement). En attendant, wiki.draft_propose prépare le brouillon sans le poster.",
+  );
 }
 
 async function rest(fetchImpl, auth, path, init = {}) {
@@ -242,12 +204,31 @@ function publishedResult({ article, revisionId, draft, hash, deduplicated, depre
   };
 }
 
+// État réel non public (supprimé/archivé par un admin) : retour honnête
+// deduplicated, jamais une erreur retryable qui pousserait à republier.
+function unpublishedResult({ status, articleId, revisionId, draft, hash, title, lang, slug, deprecated }) {
+  return {
+    status, posted: true, published: false, deduplicated: true,
+    ...(deprecated ? { deprecated_alias: "wiki.draft_post", use_instead: "wiki.article_publish" } : {}),
+    article_id: articleId ?? null, revision_id: revisionId,
+    space: draft?.space ?? null, title: title ?? draft?.title ?? null,
+    lang: lang ?? draft?.lang ?? "fr", slug: slug ?? null, url: null, hash,
+    admin_can_delete: true,
+    note: "Article identique déjà publié puis supprimé/archivé (admin) : aucun doublon et aucune republication automatique par retry. Demande à l'utilisateur avant tout nouveau contenu.",
+  };
+}
+
 async function publishRevision(fetchImpl, auth, revisionId, draft, hash, deduplicated, deprecated) {
   const { res, data } = await rest(fetchImpl, auth, "rpc/publish_revision", {
     method: "POST",
     body: JSON.stringify({ _id: revisionId }),
   });
   if (!res.ok) {
+    // 55000 = refus métier B1 (révision deleted / article supprimé ou
+    // archivé entre le lookup et la RPC) : état final, pas un retry.
+    if (data?.code === "55000") {
+      return unpublishedResult({ status: "deleted", articleId: null, revisionId, draft, hash, deprecated });
+    }
     if (res.status === 404) {
       throw new WikiWriteError(
         "wiki_publish_unavailable",
@@ -259,6 +240,14 @@ async function publishRevision(fetchImpl, auth, revisionId, draft, hash, dedupli
   }
   const row = Array.isArray(data) ? data[0] : data;
   const articleId = row?.article_id ?? row?.id ?? null;
+  // B1 idempotent : déjà approved mais archivé/supprimé par un admin ->
+  // published=false + statut réel. Ce n'est ni un succès ni un retry.
+  if (row?.published === false && ["archived", "deleted"].includes(row?.status)) {
+    return unpublishedResult({
+      status: row.status, articleId, revisionId, draft, hash,
+      lang: row.lang, slug: row.slug ?? null, deprecated,
+    });
+  }
   if (row?.published !== true || !articleId) {
     throw new WikiWriteError(
       "wiki_publish_unverified",
@@ -284,27 +273,46 @@ export async function wikiArticlePublish(fetchImpl, config, args, { deprecated =
   const auth = await resolveAuth(fetchImpl, config);
   // Idempotence : même auteur + même hash déjà staging/publié => pas de doublon.
   // Un article supprimé/archivé par un admin n'est JAMAIS republié par un retry.
+  // 'deleted' : admin_delete_article passe les révisions liées en
+  // status='deleted' (article_id=null) pour que le contenu supprimé ne
+  // reste pas public via revisions ; le marqueur mcp-hash survit et un
+  // retry ne doit jamais republier.
+  // Filtre serveur sur le marqueur (hash hex, sûr en ilike) : sans lui,
+  // un limit sur les révisions récentes manquerait un tombstone deleted
+  // ancien et un retry republierait un article supprimé par un admin.
   const existing = await rest(fetchImpl, auth,
-    `revisions?author_id=eq.${auth.authorId}&status=in.(pending,approved)&select=id,title,status,comment,article_id,slug,lang&order=created_at.desc&limit=50`);
-  if (existing.res.ok && Array.isArray(existing.data)) {
-    const dup = existing.data.find((r) => String(r.comment ?? "").includes(`mcp-hash:${hash}`));
-    if (dup?.status === "approved") {
-      const article = await fetchArticle(fetchImpl, auth, dup.article_id);
-      if (article?.status === "published" && article.slug) {
-        return publishedResult({ article, revisionId: dup.id, draft, hash, deduplicated: true, deprecated });
-      }
-      return {
-        status: article ? article.status : "deleted", posted: true, published: false,
-        deduplicated: true, article_id: dup.article_id ?? null, revision_id: dup.id,
-        space: draft.space, title: dup.title, lang: dup.lang ?? draft.lang,
-        slug: article?.slug ?? dup.slug ?? null, hash, admin_can_delete: true,
-        note: "Article identique déjà publié puis supprimé/archivé (admin) : aucun doublon et aucune republication automatique par retry. Demande à l'utilisateur avant tout nouveau contenu.",
-      };
+    `revisions?author_id=eq.${auth.authorId}&status=in.(pending,approved,deleted)&comment=ilike.*mcp-hash:${hash}*&select=id,title,status,comment,article_id,slug,lang&order=created_at.desc&limit=50`);
+  // Fail-closed : si le lookup d'idempotence échoue, ne JAMAIS insérer
+  // (doublon ou republication d'un supprimé possibles sans le savoir).
+  if (!existing.res.ok || !Array.isArray(existing.data)) {
+    throw new WikiWriteError(
+      "wiki_publish_unverified",
+      "vérification d'idempotence Wiki-AI impossible (lecture des révisions refusée/en erreur) : rien n'a été posté, réessaie le même appel, ne prétends pas que c'est publié",
+      true,
+    );
+  }
+  const dups = existing.data.filter((r) => String(r.comment ?? "").includes(`mcp-hash:${hash}`));
+  // Priorité stricte : publié réel > tombstone deleted/archivé (bloque)
+  // > staging pending. Un pending plus récent ne doit jamais contourner
+  // une suppression admin du même contenu.
+  let blocked = null;
+  for (const dup of dups.filter((r) => r.status === "approved" || r.status === "deleted")) {
+    const article = dup.status === "approved" ? await fetchArticle(fetchImpl, auth, dup.article_id) : null;
+    if (article?.status === "published" && article.slug) {
+      return publishedResult({ article, revisionId: dup.id, draft, hash, deduplicated: true, deprecated });
     }
-    if (dup?.status === "pending") {
-      // Staging d'un appel précédent (ex. RPC absente alors) : publier celui-ci.
-      return publishRevision(fetchImpl, auth, dup.id, draft, hash, true, deprecated);
-    }
+    blocked ??= unpublishedResult({
+      status: article ? article.status : "deleted",
+      articleId: dup.article_id ?? null, revisionId: dup.id, draft, hash,
+      title: dup.title, lang: dup.lang ?? draft.lang,
+      slug: article?.slug ?? dup.slug ?? null, deprecated,
+    });
+  }
+  if (blocked) return blocked;
+  const pending = dups.find((r) => r.status === "pending");
+  if (pending) {
+    // Staging d'un appel précédent (ex. RPC absente alors) : publier celui-ci.
+    return publishRevision(fetchImpl, auth, pending.id, draft, hash, true, deprecated);
   }
   const marker = `[MCP Quantum] publication directe space:${draft.space}${draft.age_range ? ` age:${draft.age_range}` : ""} mcp-hash:${hash}`;
   const { res, data } = await rest(fetchImpl, auth, "revisions", {
@@ -350,7 +358,7 @@ export async function wikiDraftStatus(fetchImpl, config, { revision_id }) {
   return {
     revision_id: row.id, title: row.title, status: row.status, lang: row.lang, kind: row.kind,
     article_id: row.article_id ?? null,
-    article_status: article?.status ?? (row.article_id ? "deleted" : null),
+    article_status: article?.status ?? (row.status === "deleted" || row.article_id ? "deleted" : null),
     slug: article?.slug ?? row.slug ?? null,
     url: published && article?.slug ? `${WIKI_BASE}/wiki/${article.lang ?? row.lang}/${article.slug}` : null,
     created_at: row.created_at, updated_at: row.updated_at,
@@ -360,7 +368,9 @@ export async function wikiDraftStatus(fetchImpl, config, { revision_id }) {
       ? "Article public. Un admin peut le supprimer."
       : row.status === "pending"
         ? "Révision de staging non publiée (publication directe non aboutie) : réessayer wiki.article_publish avec le même contenu approuvé."
-        : "Article non public (supprimé/archivé ou jamais publié).",
+        : row.status === "deleted"
+          ? "Article supprimé par un admin : un retry du même contenu ne le republiera jamais."
+          : "Article non public (supprimé/archivé ou jamais publié).",
   };
 }
 
