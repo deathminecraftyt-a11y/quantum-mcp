@@ -1,12 +1,15 @@
 # Quantum MCP — module unique, compte unique, URL unique
 
-> **État honnête (2026-12-20)** : module en construction. Les prototypes de la
-> mission du 2026-12-20 (passerelle, OAuth + consentement, UI compte lié,
-> relais appareils, relais stdio — 98 tests verts relancés par le
-> coordinateur) prouvent le protocole en local, **pas encore la production** :
-> compte Quantum réel, persistance, domaine/HTTPS définitif et intégration
-> Quantum-Search réelle restent à faire. Aucune URL publique définitive
-> n'existe à ce jour ; toute URL citée dans la doc est un exemple provisoire.
+> **État honnête (2026-12-20 soir)** : serveur MCP déployé
+> (https://quantum-mcp-nlox.vercel.app/mcp, OAuth compte Quantum), **57 outils**
+> (guide obligatoire IA v1.3.0 : `ecosystem.guide`), écriture Quantum AI et
+> publication Wiki-AI directe prouvées bout-en-bout, appairage + navigation
+> Quantum Search implémentés côté MCP (pilotage seulement appareil lié +
+> approbation sur l'appareil ; écran appairage/vue live app et publication de
+> l'app en attente du feu vert de Nlox). Parité restante honnête dans
+> `ecosystem.parity` (médias upload/polling, commentaires lecture/édition,
+> projects/library/… : pas encore disponibles). Détail et preuves :
+> `RAPPORT-*.md` à la racine.
 
 Un seul connecteur MCP **« Quantum »** donne à une IA externe (Muse, Codex,
 Claude…) accès, selon les autorisations de l'utilisateur, à tous ses services
@@ -47,6 +50,10 @@ Détail : [`docs/01-architecture-anti-suppression.md`](docs/01-architecture-anti
 | [`docs/04-checklist-update-search.md`](docs/04-checklist-update-search.md) | Checklist obligatoire à chaque mise à jour de Quantum-Search |
 | [`docs/05-integration-compte-unique.md`](docs/05-integration-compte-unique.md) | Intégration : compte unique, URL unique, « Tout accepter », liaison/déliaison par service |
 | [`docs/06-deploiement-gratuit-limites.md`](docs/06-deploiement-gratuit-limites.md) | Déploiement 100 % gratuit et ses limites honnêtes (sommeil, quotas, timeouts) |
+| [`docs/07-deploiement-render.md`](docs/07-deploiement-render.md) | Déploiement Render (historique ; production actuelle Vercel) |
+| [`docs/08-pont-ecriture-quantum-chat.md`](docs/08-pont-ecriture-quantum-chat.md) | Pont signé MCP → Quantum Chat (conversations, envoi approuvé, image/vidéo) |
+| [`docs/09-appairage-navigation-directe-search.md`](docs/09-appairage-navigation-directe-search.md) | Appairage QR/code + navigation directe Quantum Search, vue live |
+| [`docs/guide-ia-obligatoire/`](docs/guide-ia-obligatoire/README.md) | Dossier obligatoire IA (même contenu que `ecosystem.guide`, anti-dérive testée) |
 
 ## Structure du module
 
@@ -55,10 +62,12 @@ quantum-mcp/
 ├── README.md          ← ce fichier
 ├── VERSION            ← versions module / protocole / schéma de registre
 ├── docs/              ← documentation (cette zone)
+├── server/              serveur MCP déployé (OAuth, outils, guide, relais Search)
 ├── packages/
 │   ├── protocol/        contrat MCP/OAuth partagé (types, schémas, versions)
 │   ├── gateway/         passerelle MCP Streamable HTTP (routage, scopes, journal)
-│   └── search-adapter/  adaptateur Quantum-Search derrière le contrat
+│   ├── search-adapter/  adaptateur Quantum-Search derrière le contrat
+│   └── service-tools/   outils services (Wiki/Chat/releases) utilisés par server/
 └── tests/             ← tests de contrat inter-packages
 ```
 

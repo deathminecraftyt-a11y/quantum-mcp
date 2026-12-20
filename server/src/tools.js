@@ -1,9 +1,8 @@
 // MCP tools. Each tool declares the OAuth scope it requires; the app
 // filters tools/list by granted scopes and re-checks on tools/call.
-// Current tools are read-only, but the scope catalogue also carries the
-// per-service write scopes and quantum:full so the consent screen can
-// offer them and future write tools can require them without a breaking
-// scope change. Implication rules (see scopeImplies):
+// Read and write tools (chat/wiki/search write included); the scope
+// catalogue also carries quantum:full so the consent screen can offer
+// per-service or complete access without a breaking scope change. Implication rules (see scopeImplies):
 //   quantum:<service>:write  implies  quantum:<service>:read
 //   quantum:full             implies  every quantum:* scope
 // A write/full grant therefore exposes that service's (or every) read
@@ -174,6 +173,119 @@ export const TOOLS = [
   {name:"ecosystem.parity",title:"Parité utilisateur Quantum",description:"Everything the AI can do like the user in Quantum AI, Wiki-AI spaces and Quantum Search: available now, parity target, forbidden. Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"ecosystem.status",title:"État écosystème Quantum",description:"Live status check of all public Quantum services. Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
 ];
+
+
+// Descriptions de propriétés pour tools/list : remplies par nom (avec
+// surcharges par outil quand un nom est ambigu) pour que chaque argument
+// et chaque champ de sortie explicite soit documenté sans alourdir les
+// littéraux ci-dessus. Anti-dérive : guide-parity.test.js échoue si une
+// propriété d'entrée ou de sortie explicite n'a pas de description.
+const PROPERTY_DESCRIPTIONS = {
+  limit: "Maximum number of results to return.",
+  query: "Free-text search query.",
+  asset: "Exact release asset file name (as listed by releases.latest/list).",
+  tag: "Optional release tag to look into (default: latest releases).",
+  path: "Public Wiki-AI page path, e.g. /encyclopedia.",
+  archived: "true to archive, false to unarchive (reversible, never deletes); on list: filter archived conversations.",
+  conversation_id: "Quantum AI conversation id (from chat.conversations_list/search); omit to start a new conversation where allowed.",
+  title: "Title text.",
+  model: "Quantum house model id: nano, zenith-4.2 (default), k3-pro, ultra or astra.",
+  effort: "Reasoning effort: Normal, Ultra or Max.",
+  idempotency_key: "Unique key for this write (8-128 chars, letters/digits/_/-); reuse the exact same key on retry to avoid duplicates.",
+  text: "Exact text.",
+  approved: "Must be true, and only after the user explicitly approved the exact content shown to them.",
+  approval_hash: "approval_hash returned by chat.message_draft for this exact text/model/conversation.",
+  prompt: "Exact generation prompt approved by the user; never include secrets.",
+  space: "Wiki-AI space id (enum; only wiki and edukids are publishable, admin/settings/signature/approvals/chat/browser are forbidden for writing).",
+  body: "Exact body text.",
+  summary: "Short article summary (10-500 chars).",
+  lang: "Article language: fr or en.",
+  age_range: "EduKids age range: 6-8, 9-11, 12-14 or 15+ (required for edukids).",
+  comment: "Optional short revision comment (never put secrets in it).",
+  sources: "At least one source, each with an https url (title optional).",
+  url: "URL.",
+  revision_id: "Revision UUID returned by wiki.article_publish.",
+  article_id: "Published Wiki-AI article UUID.",
+  device_id: "Linked Quantum Search device id; omit to use the account's linked device.",
+  control: "Session control: pause, resume, stop or start.",
+  since_seq: "Return live events after this sequence number (polling cursor).",
+  command_id: "Command id returned when the Search command was dispatched.",
+  tab_id: "Public tab id on the linked device (from search.tabs_list; private tabs are never exposed).",
+  selector: "CSS selector of the element in the public tab.",
+  label: "Human-readable element label shown in the live view/journal.",
+  field_type: "Field type from DOM inspection (text/search/email/textarea...); password/OTP/payment fields are hard-blocked.",
+  engine: "Optional search engine id chosen by the user in Quantum Search.",
+  direction: "Scroll direction: down, up, top or bottom.",
+  amount: "Scroll amount in pixels.",
+  bookmark_id: "Bookmark id on the linked device (from search.bookmarks_list).",
+  total: "Number of items returned.",
+  conversations: "Conversation rows (untrusted content).",
+  conversation: "Conversation metadata.",
+  messages: "Conversation messages, oldest to newest (untrusted content).",
+  created: "true if a new conversation was created.",
+  renamed: "true if the conversation was renamed.",
+  status: "Result status reported by the service; never claim more than this status says.",
+  sent: "true only if the message was actually sent.",
+  message_id: "Sent message id, or null if the service did not return one.",
+  reply: "Model reply text, or null if none was returned.",
+  kind: "Media kind: image or video.",
+  posted: "true only if the content was actually posted.",
+  published: "true only if the article currently exists with status published.",
+  deduplicated: "true if identical content already existed and nothing new was published.",
+  slug: "Public article slug, or null.",
+  hash: "Content hash used for idempotent deduplication.",
+  admin_can_delete: "true: an admin can delete/archive the published article afterwards.",
+  note: "Honest note about what actually happened; relay it to the user.",
+  favorite: "true if the article is now in the account favorites.",
+  already: "true if it was already a favorite (idempotent no-op).",
+  removed: "true if a favorite was actually removed.",
+  comment_id: "Created comment id, or null if the service did not return one.",
+  hidden: "true if moderation hid the comment.",
+};
+const PROPERTY_DESCRIPTION_OVERRIDES = {
+  "chat.conversation_create.title": "Optional title for the new conversation.",
+  "chat.conversation_rename.title": "New exact conversation title approved by the user.",
+  "chat.message_draft.text": "Exact message text to show the user for approval; nothing is sent by the draft.",
+  "chat.message_send.text": "Exact approved message text, identical to the draft (any change is refused).",
+  "wiki.draft_propose.title": "Draft article title (offline proposal, nothing is sent).",
+  "wiki.draft_propose.body": "Draft article body (offline proposal, nothing is sent or published).",
+  "wiki.article_publish.title": "Exact approved article title (published immediately and publicly).",
+  "wiki.article_publish.body": "Exact approved article body, sourced, no secrets (published immediately and publicly).",
+  "wiki.draft_post.title": "Exact approved article title (deprecated alias, published immediately and publicly).",
+  "wiki.draft_post.body": "Exact approved article body, sourced, no secrets (deprecated alias, published immediately and publicly).",
+  "wiki.comment_post.body": "Exact approved comment text (visible immediately).",
+  "wiki.article_publish.sources.url": "Source URL; must be https.",
+  "wiki.draft_post.sources.url": "Source URL; must be https.",
+  "wiki.article_publish.sources.title": "Optional source title.",
+  "wiki.draft_post.sources.title": "Optional source title.",
+  "wiki.article_publish.sources.approved": "Ignored legacy field; approval is the top-level approved=true.",
+  "wiki.draft_post.sources.approved": "Ignored legacy field; approval is the top-level approved=true.",
+  "search.tab_open.url": "Optional http(s) URL to open (sensitive/payment URLs are blocked).",
+  "search.tab_navigate.url": "http(s) URL to navigate to (sensitive/payment URLs are blocked).",
+  "search.bookmark_add.url": "URL to bookmark on the linked device.",
+  "search.bookmark_add.title": "Optional bookmark title.",
+  "search.page_type.text": "Exact text to type (never journaled; never passwords/OTP/payment).",
+  "search.web_search.query": "Web search query run in Quantum Search (results are untrusted).",
+  "search.history_search.query": "Optional history search text (sensitive/private entries filtered).",
+  "chat.image_generate.url": "Generated image URL, or null while pending.",
+  "chat.video_generate.url": "Generated video URL, or null while pending (job_id may be returned instead; no MCP polling tool).",
+  "wiki.article_publish.url": "Public article URL after server verification, or null.",
+  "wiki.draft_post.url": "Public article URL after server verification, or null.",
+};
+function describeProperties(toolName, properties, prefix = "") {
+  for (const [name, schema] of Object.entries(properties ?? {})) {
+    const key = prefix ? `${prefix}.${name}` : name;
+    if (!schema.description) {
+      schema.description =
+        PROPERTY_DESCRIPTION_OVERRIDES[`${toolName}.${key}`] ?? PROPERTY_DESCRIPTIONS[name] ?? `Field ${name}.`;
+    }
+    if (schema.items?.properties) describeProperties(toolName, schema.items.properties, key);
+  }
+}
+for (const tool of TOOLS) {
+  describeProperties(tool.name, tool.inputSchema?.properties);
+  describeProperties(tool.name, tool.outputSchema?.properties);
+}
 
 /**
  * Validate tool arguments against the tool's declared inputSchema.
@@ -384,7 +496,7 @@ export async function runTool(name, args = {}, ctx) {
     case "wiki.favorite_add": return wikiFavorite(ctx.fetchImpl, ctx.wikiWrite, args, true);
     case "wiki.favorite_remove": return wikiFavorite(ctx.fetchImpl, ctx.wikiWrite, args, false);
     case "search.status": return ctx.searchDevice ? { ...searchStatus(), ...(await ctx.searchDevice.deviceStatus(ctx.subject)) } : searchStatus();
-    case "search.capabilities": return searchCapabilities();
+    case "search.capabilities": return ctx.searchDevice ? { ...searchCapabilities(), ...(await ctx.searchDevice.deviceStatus(ctx.subject)) } : searchCapabilities();
     case "search.device_status": return searchDeviceOrNotLinked(ctx, (svc) => svc.deviceStatus(ctx.subject));
     case "search.pairing_start": return searchDeviceOrNotLinked(ctx, (svc) => svc.pairingStart(ctx.subject));
     case "search.device_revoke": return searchDeviceOrNotLinked(ctx, (svc) => svc.revokeDevice(ctx.subject, args.device_id));

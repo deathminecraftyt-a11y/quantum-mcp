@@ -6,7 +6,11 @@ Approbations :
   `wiki.comment_post`, `wiki.favorite_add`, `wiki.favorite_remove`,
   `chat.conversation_create`, `chat.conversation_rename`,
   `chat.conversation_archive`, `chat.message_send`, `chat.image_generate`,
-  `chat.video_generate`) : montrer
+  `chat.video_generate`, `search.pairing_start`, `search.device_revoke`,
+  `search.session_control`, `search.tab_open`, `search.tab_navigate`,
+  `search.tab_close`, `search.web_search`, `search.page_click`,
+  `search.page_type`, `search.page_scroll`, `search.bookmark_add`,
+  `search.bookmark_remove`) : montrer
   l'action et le contenu exacts, attendre l'approbation explicite, appeler
   une seule fois. Un scope write/full ne remplace pas cette approbation.
 - Envoyer/publier/supprimer/payer (futurs outils) : approbation à chaque

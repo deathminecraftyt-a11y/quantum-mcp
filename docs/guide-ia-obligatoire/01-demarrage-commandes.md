@@ -17,6 +17,10 @@ Découverte :
   N'envoyer aucun argument non déclaré.
 - `annotations.readOnlyHint=false` = écriture : approbation avant l'appel
   (voir 03), même si le scope est accordé.
+- Chaque outil porte un `outputSchema` : détaillé pour les outils compte
+  `chat.*`/`wiki.*`, générique `{type:object}` quand le résultat amont ou
+  appareil n'est pas figé (lire `structuredContent` tel quel, aucun champ
+  inventé ; en `isError`, `{error:{code,message,retryable}}` possible).
 - Ressources : `quantum://guide-ia`, `quantum://parite-utilisateur`.
   Prompt : `guide-ia-obligatoire`.
 
@@ -24,7 +28,7 @@ Commandes actuelles (liste exacte du moment : `tools/list`) :
 - Écosystème : `ecosystem.guide`, `ecosystem.parity`, `ecosystem.services`, `ecosystem.status`
 - Quantum AI : `chat.status`, `chat.models`, `chat.models_list`, `chat.features`, `chat.conversations_list`, `chat.conversations_search`, `chat.conversation_read`, `chat.conversation_create`, `chat.conversation_rename`, `chat.conversation_archive`, `chat.message_draft` (local, n'envoie rien), `chat.message_send` (approuvé + hash), `chat.image_generate`, `chat.video_generate`
 - Wiki-AI : `wiki.status`, `wiki.search`, `wiki.page_read`, `wiki.spaces_list`, `wiki.space_read`, `wiki.draft_propose` (n'envoie rien, repli hors-ligne), `wiki.article_publish` (publication immédiate et publique après approbation du contenu exact, admin peut supprimer ensuite), `wiki.draft_post` (alias déprécié identique), `wiki.draft_status`, `wiki.comment_post` (approuvé, visible immédiatement), `wiki.favorite_add`, `wiki.favorite_remove`
-- Quantum Search : `search.status`, `search.capabilities`
+- Quantum Search : `search.status`, `search.capabilities`, `search.device_status`, `search.pairing_start`, `search.device_revoke`, `search.session_control`, `search.live_events`, `search.command_status`, `search.tabs_list`, `search.tab_read`, `search.tab_screenshot`, `search.page_search`, `search.history_search`, `search.bookmarks_list`, `search.tab_open`, `search.tab_navigate`, `search.tab_close`, `search.web_search`, `search.page_click`, `search.page_type`, `search.page_scroll`, `search.bookmark_add`, `search.bookmark_remove`
 - Hub/Releases : `hub.skills_search`, `releases.latest`, `releases.list`, `releases.download_link`
 
 Scopes : `quantum:<service>:read` lecture (hub, releases, chat, wiki, search,
@@ -32,30 +36,8 @@ ecosystem), `quantum:<service>:write` écriture (inclut la lecture du service),
 `quantum:full` tout. Le scope accordé n'est pas une approbation d'action.
 
 
-## Quantum Search — appairage + navigation directe (vue live)
-
-Appairage QR/code (`search.pairing_start`, confirmation dans l'app), puis navigation avec approbation par action sur l'appareil, journal `search.live_events`, Pause/Reprendre/Arrêter `search.session_control`. Sans appareil lié : `device_not_linked`, jamais de contenu inventé. Blocages durs : privé, mots de passe/OTP, paiement, cookies/captcha, domaines sensibles.
-
-- `search.status`
-- `search.capabilities`
-- `search.device_status`
-- `search.pairing_start`
-- `search.device_revoke`
-- `search.session_control`
-- `search.live_events`
-- `search.command_status`
-- `search.tabs_list`
-- `search.tab_read`
-- `search.tab_screenshot`
-- `search.page_search`
-- `search.history_search`
-- `search.bookmarks_list`
-- `search.tab_open`
-- `search.tab_navigate`
-- `search.tab_close`
-- `search.web_search`
-- `search.page_click`
-- `search.page_type`
-- `search.page_scroll`
-- `search.bookmark_add`
-- `search.bookmark_remove`
+Quantum Search : appairage QR/code (`search.pairing_start`, confirmation dans
+l'app), puis navigation avec approbation par action sur l'appareil, journal
+`search.live_events`, Pause/Reprendre/Arrêter `search.session_control`. Sans
+appareil lié : `device_not_linked`, jamais de contenu inventé. Blocages durs :
+privé, mots de passe/OTP, paiement, cookies/captcha, domaines sensibles.

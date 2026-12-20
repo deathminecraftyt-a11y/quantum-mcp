@@ -1,7 +1,7 @@
 ---
 name: quantum-mcp-guide-ia
 description: Skill obligatoire pour toute IA connectée au MCP Quantum — démarrage, découverte des outils, workflows Quantum AI/Wiki-AI/Quantum Search/hub/releases, approbations, interdits, erreurs, honnêteté. À lire avant tout outil MCP Quantum.
-version: 1.2.0
+version: 1.3.0
 ---
 
 # Quantum MCP — skill obligatoire IA
@@ -17,7 +17,7 @@ version: 1.2.0
    exact, sans modération préalable, admin peut supprimer ensuite ; alias
    déprécié `wiki.draft_post` identique, `wiki.comment_post` approuvé,
    favoris, `wiki.draft_propose` sans envoi) ; Quantum AI via pont (`CHAT_BRIDGE_NOT_DEPLOYED` possible) ;
-   Quantum Search lecture seulement. Parité cible ≠ disponible.
+   Quantum Search appairage + navigation directe (appareil lié + approbation sur l'appareil requis, sinon `device_not_linked`). Parité cible ≠ disponible.
 4. Écriture = approbation explicite sur le contenu exact avant l'appel ;
    rapporter le résultat réel, jamais une publication imaginaire.
 5. Interdits : secrets/2FA/paiement/captcha par l'IA, onglets privés,

@@ -10,8 +10,10 @@
   `chat.message_send {"text":"texte exact","approved":true,"approval_hash":"<hash>","idempotency_key":"<unique>"}`.
 - Gérer/médias : `chat.conversation_create`, `chat.conversation_rename`,
   `chat.conversation_archive` (réversible), `chat.image_generate`,
-  `chat.video_generate` (peut rendre pending + job_id) — toujours
-  `idempotency_key` unique, réutilisée au retry.
+  `chat.video_generate` (peut rendre pending + job_id ; aucun outil de
+  polling média : ne jamais relancer la génération pour vérifier,
+  rapporter pending + job_id) — toujours `idempotency_key` unique,
+  réutilisée au retry. Upload/édition/suppression de médias : pas encore.
 - `CHAT_BRIDGE_NOT_DEPLOYED` : rien lu/envoyé, le dire, URL Quantum AI.
 
 ## Wiki-AI
@@ -31,12 +33,25 @@
   admin/settings/signature/approvals/chat/browser.
 - Commenter/favori (article publié) : `wiki.comment_post {"article_id":"<uuid>","body":"texte exact approuvé","approved":true}`
   visible immédiatement ; `wiki.favorite_add` / `wiki.favorite_remove {"article_id":"<uuid>"}` idempotents.
+- Commentaires/médias restants : lire/répondre/éditer/supprimer un
+  commentaire, lister ses favoris, uploader un média Wiki : pas encore
+  disponibles, ne pas les promettre.
 - EduKids : contenu adapté à l'âge, sourcé, aucune donnée d'enfant.
 
 ## Quantum Search
-- `search.status` → `search.capabilities`.
-- `device_linked:false` = aucun pilotage : expliquer l'appairage futur,
-  donner le lien de téléchargement via releases, ne rien prétendre voir.
+- `search.device_status` → `search.capabilities` (blocages durs).
+- Non lié : `search.pairing_start` → code/QR à scanner/taper dans l'app
+  (Réglages > IA / MCP > Lier cet appareil) + confirmation du compte sur
+  l'appareil. `device_not_linked` = aucun pilotage, ne rien prétendre voir.
+- Lié : `search.tabs_list` → lecture (`search.tab_read`,
+  `search.tab_screenshot`, `search.page_search`, `search.history_search`,
+  `search.bookmarks_list`) ; actions (`search.tab_open`,
+  `search.tab_navigate`, `search.tab_close`, `search.web_search`,
+  `search.page_click`, `search.page_type`, `search.page_scroll`,
+  `search.bookmark_add`, `search.bookmark_remove`) avec approbation par
+  action sur l'appareil + vue live ; suivre `search.live_events` /
+  `search.command_status`. `search.session_control`
+  pause|resume|stop|start ; `search.device_revoke` coupe un appareil.
 
 ## Hub / Releases
 - `hub.skills_search {"query":"design premium","limit":10}` (vérifier `index_size`).

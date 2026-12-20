@@ -26,6 +26,9 @@ Erreurs exactes du serveur :
   nouvel appel, ne pas créer de doublon.
 - `approval_required` : montrer le contenu exact, attendre l'approbation
   explicite ; la publication Wiki est immédiate et publique.
+- `device_not_linked` : aucun appareil Quantum Search lié ; appeler
+  `search.pairing_start`, faire scanner/taper le code dans l'app et
+  confirmer le compte, puis réessayer. N'inventer ni onglet ni contenu.
 - `hub.skills_search` avec `index_size=0` : index non déployé, pas une
   preuve d'absence. Le dire.
 

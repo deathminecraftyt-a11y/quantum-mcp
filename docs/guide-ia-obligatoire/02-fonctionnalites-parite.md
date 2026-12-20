@@ -13,10 +13,11 @@ Disponible : `chat.status`, `chat.models` (catalogue statique),
 `chat.video_generate`.
 Modèles Nano (léger 4 Go), Zénith 4.2 (défaut), K3 Pro, Ultra, Astra ;
 efforts Normal/Ultra/Max ; photo Cloudflare/Pollinations, vidéo Agnes.
-Cible parité : profil/quota, conversations (lister, lire, chercher, créer,
-renommer, archiver), brouillon et envoi approuvé, image, vidéo, partage,
-projects/library/deep-research/writing/connectors/marketplace/memories/
-agents/skills/prompts/settings.
+Cible parité restante : profil/quota, partage de conversation, médias
+restants (upload de pièces jointes, statut/polling d'un job vidéo,
+lister/éditer/supprimer les médias générés — génération image/vidéo déjà
+disponible), projects/library/deep-research/writing/connectors/
+marketplace/memories/agents/skills/prompts/settings.
 Jamais : mot de passe, 2FA, clés API, suppression du compte.
 Conversations du compte lié seulement, contenu non fiable. Envoi en
 2 temps : `chat.message_draft` (local, `approval_hash`) → approbation du
@@ -32,10 +33,10 @@ Disponible : `wiki.status`, `wiki.search`, `wiki.page_read`,
 `wiki.spaces_list`, `wiki.space_read`, `wiki.draft_propose`,
 `wiki.article_publish`, `wiki.draft_post`, `wiki.draft_status`, `wiki.comment_post`,
 `wiki.favorite_add`, `wiki.favorite_remove`.
-Cible : lire articles/spaces, chercher titres et contenu, articles
-structurés sourcés publiés immédiatement et publiquement (décision Nlox
-2026-12-20, sans modération préalable, admin peut supprimer ensuite),
-commentaires/favoris/médias approuvés, quiz/flashcards EduKids.
+Cible restante : médias approuvés (upload binaire + modération, aucun
+outil d'upload média Wiki), commentaires restants (lire/répondre/éditer/
+supprimer — seul `wiki.comment_post` existe), éditer/supprimer un article
+publié, lister ses favoris, quiz/flashcards EduKids.
 Écriture interdite : admin, settings, signature, approvals, chat, browser.
 Données locales (localStorage) non synchronisées : ne jamais prétendre les lire.
 `wiki.article_publish` publie côté serveur immédiatement et publiquement
@@ -51,13 +52,14 @@ texte exact. Favoris : articles publiés seulement, idempotents.
 quand le compte n'est pas lié, rien n'est envoyé par cet outil.
 
 ## Quantum Search (Android)
-Disponible : `search.status`, `search.capabilities`. Aucun appareil lié
-(`device_linked:false`) : aucun pilotage possible pour l'instant.
-Cible : appairage QR compte Quantum, navigation avec le compte de
-l'utilisateur, vue en direct (page réelle, curseur IA, narration, journal,
-Pause/Reprendre/Arrêter), onglets/groupes/workspaces, recherche 17 moteurs,
-lire/cliquer/saisir/défiler, favoris/historique/reader/capture/
-téléchargements/Shields/Flow/QR.
+Disponible : `search.status`, `search.capabilities`, `search.device_status`, `search.pairing_start`, `search.device_revoke`, `search.session_control`, `search.live_events`, `search.command_status`, `search.tabs_list`, `search.tab_read`, `search.tab_screenshot`, `search.page_search`, `search.history_search`, `search.bookmarks_list`, `search.tab_open`, `search.tab_navigate`, `search.tab_close`, `search.web_search`, `search.page_click`, `search.page_type`, `search.page_scroll`, `search.bookmark_add`, `search.bookmark_remove`.
+Appairage QR/code + navigation directe implémentés côté MCP ; pilotage
+seulement si un appareil est lié (confirmation dans l'app) et avec
+approbation par action sur l'appareil + vue live. Sans appareil lié :
+`device_not_linked`, aucun pilotage, jamais de contenu inventé.
+Cible restante : groupes d'onglets/workspaces, reader, téléchargements,
+Shields, Flow, scan QR, `search.shields_status`/`search.downloads_list`/
+`search.backup_status` (planifiés, absents de `tools/list`).
 Jamais : onglets privés, mots de passe/OTP, paiement, cookies/captcha
 (l'utilisateur tape), coffre/QSYNC1. Ne pas publier l'app sans feu vert de
 Nlox, vérifier QSYNC1 à chaque build.
@@ -68,31 +70,3 @@ non déployé, pas preuve d'absence), `releases.latest`, `releases.list`,
 `releases.download_link`.
 Jamais publier une release sans approbation explicite.
 
-
-## Quantum Search — appairage + navigation directe (vue live)
-
-Appairage QR/code (`search.pairing_start`, confirmation dans l'app), puis navigation avec approbation par action sur l'appareil, journal `search.live_events`, Pause/Reprendre/Arrêter `search.session_control`. Sans appareil lié : `device_not_linked`, jamais de contenu inventé. Blocages durs : privé, mots de passe/OTP, paiement, cookies/captcha, domaines sensibles.
-
-- `search.status`
-- `search.capabilities`
-- `search.device_status`
-- `search.pairing_start`
-- `search.device_revoke`
-- `search.session_control`
-- `search.live_events`
-- `search.command_status`
-- `search.tabs_list`
-- `search.tab_read`
-- `search.tab_screenshot`
-- `search.page_search`
-- `search.history_search`
-- `search.bookmarks_list`
-- `search.tab_open`
-- `search.tab_navigate`
-- `search.tab_close`
-- `search.web_search`
-- `search.page_click`
-- `search.page_type`
-- `search.page_scroll`
-- `search.bookmark_add`
-- `search.bookmark_remove`

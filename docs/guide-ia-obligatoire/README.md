@@ -4,7 +4,7 @@ Toute IA connectée au MCP Quantum **doit lire ce dossier avant d'utiliser les o
 Version machine (même contenu, servie par le MCP) : outil `ecosystem.guide`,
 ressource `quantum://guide-ia`, prompt `guide-ia-obligatoire`.
 Parité utilisateur complète : outil `ecosystem.parity`, ressource `quantum://parite-utilisateur`.
-Version du guide : **1.2.0** (doit rester égale à `GUIDE_VERSION` dans `server/src/guide.js`).
+Version du guide : **1.3.0** (doit rester égale à `GUIDE_VERSION` dans `server/src/guide.js`).
 
 Objectif (Nlox, 2026-12-20) : l'IA peut tout faire comme l'utilisateur dans tout
 l'écosystème Quantum — Quantum AI, Wiki-AI (15 spaces dont EduKids et Wiki),
@@ -18,8 +18,9 @@ supprimer ensuite ; alias déprécié `wiki.draft_post` identique,
 `wiki.comment_post` approuvé, favoris, `wiki.draft_propose` qui n'envoie
 rien) ; Quantum AI
 conversations/message/image/vidéo via pont MCP (erreur
-`CHAT_BRIDGE_NOT_DEPLOYED` si pont non déployé) ; Quantum Search lecture
-seulement pour l'instant. Le reste de la parité
+`CHAT_BRIDGE_NOT_DEPLOYED` si pont non déployé) ; Quantum Search appairage + navigation directe implémentés côté MCP
+(pilotage seulement appareil lié + approbation par action sur l'appareil,
+sinon `device_not_linked`). Le reste de la parité
 est une cible, pas encore disponible : ne jamais le promettre.
 `tools/list` fait foi à chaque session : un outil absent n'existe pas pour l'IA.
 
