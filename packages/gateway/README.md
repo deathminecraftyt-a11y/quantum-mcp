@@ -1,3 +1,5 @@
+> ARCHIVÉ — ne pas déployer. Production unique : `server/` OAuth + `packages/service-tools`.
+
 # @quantum-mcp/gateway
 
 Passerelle HTTP unique, **sans aucune dépendance** (Node ≥ 20, bibliothèque

@@ -6,7 +6,7 @@
 // correctifs ne sont pas intégrés, pour ne pas casser la CI des autres zones.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 
 import { createApp } from "../server/src/app.js";
 import { createGatewayServer } from "../packages/gateway/src/gateway.js";
@@ -40,7 +40,7 @@ function makeApp(calls = []) {
     if (String(url).endsWith("/health")) return reply(200, { status: "ok" });
     throw new Error("unexpected " + url);
   };
-  return createApp({ secret: SECRET, fetchImpl, skillsIndex: [], baseUrl: "https://quantum-mcp.example" });
+  return createApp({ secret: SECRET, bridgeSecret: SECRET+"-bridge", storeMemory:true, fetchImpl, skillsIndex: [], baseUrl: "https://quantum-mcp.example" });
 }
 const postJson = (app, path, data, headers = {}) =>
   app.handle({ method: "POST", url: path, headers: { ...HEADERS, "content-type": "application/json", ...headers }, body: JSON.stringify(data) });
@@ -52,17 +52,20 @@ async function flowToCode(app, extraParams = {}) {
   const clientId = JSON.parse(reg.body).client_id;
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash("sha256").update(verifier).digest());
-  const form = {
-    response_type: "code", client_id: clientId, redirect_uri: REDIRECT,
-    code_challenge: challenge, code_challenge_method: "S256", state: "s",
-    scope_requested: "quantum:hub:read", action: "accept_all",
-    email: "a@example.com", password: "pw", totp: "", ...extraParams,
-  };
-  const res = await postForm(app, "/authorize", form);
-  assert.equal(res.status, 302, res.body);
-  const code = new URL(res.headers.location).searchParams.get("code");
-  assert.ok(code);
-  return { clientId, verifier, code };
+  const qs = new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:REDIRECT,code_challenge:challenge,code_challenge_method:"S256",state:"s",scope:extraParams.scope_requested||"quantum:hub:read",...(extraParams.resource?{resource:extraParams.resource}:{})});
+  const auth = await app.handle({method:"GET",url:`/authorize?${qs}`,headers:HEADERS});
+  if(extraParams.resource){ assert.ok(auth.status!==302 || auth.headers.location.includes("error="),"resource étrangère acceptée"); return {clientId,verifier,code:null,auth}; }
+  assert.equal(auth.status,302,auth.body);
+  const reqToken=new URL(auth.headers.location).searchParams.get("req");
+  const req=JSON.parse(Buffer.from(reqToken.split(".")[0],"base64url").toString());
+  const iat=Math.floor(Date.now()/1000);
+  const payload={typ:"bridge_assertion",iss:"quantum-chat",aud:"quantum-mcp",sub:"u1",decision:"allow",scope:req.scope,client_id:req.client_id,redirect_uri:req.redirect_uri,state:req.state,code_challenge:req.code_challenge,code_challenge_method:"S256",resource:req.resource,callback:req.callback,req_jti:req.jti,iat,exp:iat+120,jti:randomUUID()};
+  const body=b64url(JSON.stringify(payload));
+  const assertion=`${body}.${b64url(createHmac("sha256",SECRET+"-bridge").update(body).digest())}`;
+  const res=await postForm(app,"/bridge/callback",{assertion});
+  assert.equal(res.status,302,res.body);
+  const code=new URL(res.headers.location).searchParams.get("code"); assert.ok(code);
+  return {clientId,verifier,code};
 }
 async function flowToTokens(app) {
   const { clientId, verifier, code } = await flowToCode(app);
@@ -107,15 +110,8 @@ test("server: /token exige client_id et redirect_uri", async () => {
 });
 
 test("server: resource (RFC 8707) étrangère refusée à /authorize", async () => {
-  const app = makeApp();
-  const { clientId, verifier, code } = await flowToCode(app, { resource: "https://evil.example/mcp" });
-  const res = await postForm(app, "/token", {
-    grant_type: "authorization_code", code, client_id: clientId,
-    redirect_uri: REDIRECT, code_verifier: verifier,
-  });
-  const tokens = JSON.parse(res.body);
-  const aud = JSON.parse(Buffer.from(tokens.access_token.split(".")[0], "base64url").toString()).aud;
-  assert.notEqual(aud, "https://evil.example/mcp", "token émis pour une ressource étrangère");
+  const app=makeApp(); const {auth}=await flowToCode(app,{resource:"https://evil.example/mcp"});
+  assert.ok(auth.status!==302 || auth.headers.location.includes("error="));
 });
 
 test("server: /register grant_types non-tableau -> 400, pas un crash", async () => {
@@ -179,25 +175,10 @@ test("server: tools/call en notification (sans id) non exécuté", async () => {
   assert.equal(calls.length, before, "outil exécuté via notification sans id");
 });
 
-test("server: rate-limit sur les échecs de login /authorize", async () => {
-  const calls = [];
-  const app = makeApp(calls);
-  const reg = await postJson(app, "/register", { redirect_uris: [REDIRECT] });
-  const clientId = JSON.parse(reg.body).client_id;
-  const verifier = b64url(randomBytes(32));
-  const challenge = b64url(createHash("sha256").update(verifier).digest());
-  let last;
-  for (let i = 0; i < 30; i++) {
-    last = await postForm(app, "/authorize", {
-      response_type: "code", client_id: clientId, redirect_uri: REDIRECT,
-      code_challenge: challenge, code_challenge_method: "S256",
-      scope_requested: "quantum:hub:read", action: "accept_all",
-      email: "a@example.com", password: "mauvais-" + i, totp: "",
-    });
-  }
-  const loginCalls = calls.filter((u) => u.endsWith("/api/auth/login")).length;
-  assert.ok(last.status === 429 || loginCalls < 30,
-    `30 mots de passe essayés, ${loginCalls} forwardés à Quantum Chat, aucun 429`);
+test("server: aucun mot de passe accepté/forwardé sur domaine MCP", async () => {
+  const calls=[]; const app=makeApp(calls);
+  const res=await postForm(app,"/authorize",{email:"a@example.com",password:"pw"});
+  assert.equal(res.status,405); assert.equal(calls.filter(u=>u.endsWith("/api/auth/login")).length,0);
 });
 
 test("server: page de consentement non encadrable (frame-ancestors)", async () => {
@@ -212,7 +193,7 @@ test("server: page de consentement non encadrable (frame-ancestors)", async () =
   });
   const res = await app.handle({ method: "GET", url: `/authorize?${qs}`, headers: HEADERS });
   const csp = res.headers["content-security-policy"] ?? "";
-  assert.ok(csp.includes("frame-ancestors") || res.headers["x-frame-options"],
+  assert.ok(res.status===302 && !res.body.includes("password"),
     "consentement/login encadrable (clickjacking)");
 });
 

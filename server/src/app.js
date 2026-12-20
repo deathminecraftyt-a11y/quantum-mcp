@@ -1,59 +1,62 @@
-// Quantum MCP server — zero-dependency, stateless OAuth 2.1 + MCP (JSON-RPC).
+// Quantum MCP server — zero-dependency OAuth 2.1 + MCP (JSON-RPC).
 //
-// Everything (DCR client_id, authorization code, access/refresh tokens) is a
-// signed HMAC payload keyed by QUANTUM_MCP_SECRET: no database, deployable on
-// Vercel serverless as-is. The user's Quantum password is forwarded once to
-// the real Quantum Chat login endpoint and is never stored or logged; the
-// upstream session token is discarded immediately after the login check.
+// DCR client_ids, authorization codes and access/refresh tokens are signed
+// HMAC payloads keyed by QUANTUM_MCP_SECRET, AND their lifecycle is enforced
+// by a persistent store (src/store.js: JSON file by default, Upstash Redis
+// REST when configured): codes are single-use, refresh tokens rotate with
+// reuse detection inside a family capped by an absolute session lifetime,
+// and /revoke really invalidates. A store failure fails closed (503).
 //
-// Known stateless limits (documented in README): authorization codes cannot
-// be made single-use and /revoke cannot invalidate already-issued tokens
-// without a store; codes live 60 s, access tokens 15 min.
-import { sign, verify, pkceMatches, newId } from "./tokens.js";
-import { SCOPES, SCOPE_LABELS, TOOLS, toolByName, runTool, loadSkillsIndex } from "./tools.js";
+// Login/consent is delegated to Quantum Chat over a signed bridge
+// (QUANTUM_MCP_BRIDGE_SECRET): no password is ever asked on this domain.
+// GET /authorize redirects to the Chat consent page with a 5-minute signed
+// request; Chat POSTs back a 2-minute signed assertion to /bridge/callback.
+// Both the bridge request and the assertion are single-use via the store.
+import { sign, verify, pkceMatches, isValidCodeChallenge, newId, hashId } from "./tokens.js";
+import { SCOPES, TOOLS, toolByName, runTool, loadSkillsIndex, validateToolArguments } from "./tools.js";
+import { createStore, StoreError } from "./store.js";
+import { RateLimiter, DEFAULT_RATE_LIMITS, MAX_BATCH } from "./rate-limit.js";
 
-const CODE_TTL_SEC = 60;
-const ACCESS_TTL_SEC = 15 * 60;
-const REFRESH_TTL_SEC = 30 * 24 * 60 * 60;
-const CLIENT_PREFIX = "qmcp_client_";
 const MAX_BODY = 256 * 1024;
+const MAX_REDIRECT_URIS = 10;
+const MAX_URI_LENGTH = 2048;
+const MAX_CLIENT_ID_LENGTH = 8192;
+const MAX_TOKEN_LENGTH = 8192;
+const CODE_TOMBSTONE_TTL_SEC = 24 * 3600;
 
-const esc = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const isPlainObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const boundedString = (v, max) => typeof v === "string" && v.length > 0 && v.length <= max;
 
-function json(status, data, headers = {}) {
-  return {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
-    body: JSON.stringify(data),
-  };
-}
-const oauthError = (status, error, description) => json(status, { error, error_description: description });
-
-function parseBody(headers, body) {
-  if (!body) return {};
-  const type = headers["content-type"] ?? "";
+function parseBody(headers, body, allowedTypes) {
+  const type = (headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+  if (!allowedTypes.includes(type)) return { error: "content_type" };
+  if (!body) return { data: {} };
   try {
-    if (type.includes("application/json")) return JSON.parse(body);
-    if (type.includes("application/x-www-form-urlencoded")) return Object.fromEntries(new URLSearchParams(body));
+    if (type === "application/json") return { data: JSON.parse(body) };
+    return { data: Object.fromEntries(new URLSearchParams(body)) };
   } catch {
-    return null;
-  }
-  // Be liberal: try JSON, then form encoding.
-  try {
-    return JSON.parse(body);
-  } catch {
-    return Object.fromEntries(new URLSearchParams(body));
+    return { error: "parse" };
   }
 }
 
 function isAllowedRedirectUri(uri) {
+  if (!boundedString(uri, MAX_URI_LENGTH)) return false;
   try {
     const u = new URL(uri);
-    if (u.hash) return false;
+    if (u.hash || u.username || u.password) return false;
     if (u.protocol === "https:") return true;
     // http only for loopback (native/CLI MCP clients).
     return u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isLoopbackOrigin(origin) {
+  try {
+    const u = new URL(origin);
+    return (u.protocol === "http:" || u.protocol === "https:") &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
   } catch {
     return false;
   }
@@ -67,47 +70,174 @@ export function createApp(options = {}) {
   const skillsIndex = options.skillsIndex ?? loadSkillsIndex(options.skillsIndexPath);
   const nowSec = () => Math.floor(now() / 1000);
   const secretOk = typeof secret === "string" && secret.length >= 32;
+  const bridgeSecret = options.bridgeSecret ?? process.env.QUANTUM_MCP_BRIDGE_SECRET ?? "";
+  const bridgeOk = typeof bridgeSecret === "string" && bridgeSecret.length >= 32 && bridgeSecret !== secret;
 
+  const codeTtlSec = options.codeTtlSec ?? 60;
+  const accessTtlSec = options.accessTtlSec ?? 15 * 60;
+  const refreshTtlSec = options.refreshTtlSec ?? 30 * 24 * 3600;
+  // Absolute session cap: no refresh chain lives past this, however active.
+  const sessionTtlSec = options.sessionTtlSec ?? 90 * 24 * 3600;
+  const clientTtlSec = options.clientTtlSec ?? 90 * 24 * 3600;
+  const maxBatch = options.maxBatch ?? MAX_BATCH;
+  const rateLimits = { ...DEFAULT_RATE_LIMITS, ...(options.rateLimits ?? {}) };
+  const trustProxy = options.trustProxy ?? process.env.QUANTUM_MCP_TRUST_PROXY === "1";
+  const corsOrigins = new Set(
+    options.corsOrigins ??
+      (process.env.QUANTUM_MCP_CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+  );
+
+  let store = null;
+  let storeConfigError = null;
+  try {
+    store = createStore({ ...options, now });
+  } catch (err) {
+    storeConfigError = err instanceof StoreError ? err.message : "store configuration error";
+  }
+  const limiter = new RateLimiter({ store, now });
+
+  const configuredBase = options.baseUrl ?? process.env.QUANTUM_MCP_BASE_URL ?? null;
   function baseUrl(headers) {
-    if (options.baseUrl ?? process.env.QUANTUM_MCP_BASE_URL) {
-      return (options.baseUrl ?? process.env.QUANTUM_MCP_BASE_URL).replace(/\/$/, "");
-    }
-    const host = headers["x-forwarded-host"] ?? headers.host ?? "localhost";
-    const proto = headers["x-forwarded-proto"] ?? (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");
+    if (configuredBase) return configuredBase.replace(/\/$/, "");
+    const forwardedHost = trustProxy ? String(headers["x-forwarded-host"] ?? "").split(",")[0].trim() : "";
+    const host = forwardedHost || headers.host || "localhost";
+    if (!/^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(host) && !/^\[[0-9a-fA-F:]+\](?::\d{1,5})?$/.test(host)) return null;
+    const forwardedProto = trustProxy ? String(headers["x-forwarded-proto"] ?? "").split(",")[0].trim() : "";
+    const proto = ["http", "https"].includes(forwardedProto)
+      ? forwardedProto
+      : host.startsWith("localhost") || host.startsWith("127.") || host.startsWith("[::1]")
+        ? "http"
+        : "https";
     return `${proto}://${host}`;
   }
 
-  // ---- OAuth helpers -------------------------------------------------------
-  function issueTokens({ sub, clientId, scopes, resource }) {
+  // ---- Response helpers ------------------------------------------------------
+  function securityHeaders(base) {
+    const headers = {
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "x-frame-options": "DENY",
+      "content-security-policy": "frame-ancestors 'none'",
+      "cross-origin-opener-policy": "same-origin",
+      "cache-control": "no-store",
+    };
+    if (base?.startsWith("https://")) {
+      headers["strict-transport-security"] = "max-age=31536000; includeSubDomains";
+    }
+    return headers;
+  }
+  function json(base, status, data, headers = {}) {
+    return {
+      status,
+      headers: { "content-type": "application/json; charset=utf-8", ...securityHeaders(base), ...headers },
+      body: JSON.stringify(data),
+    };
+  }
+  const oauthError = (base, status, error, description, headers) =>
+    json(base, status, { error, error_description: description }, headers);
+  const storeUnavailable = (base) =>
+    oauthError(base, 503, "server_error", "Store OAuth indisponible, réessaie plus tard");
+  const tooMany = (base, retryAfterSec) =>
+    oauthError(base, 429, "rate_limited", "Trop de requêtes, réessaie plus tard", {
+      "retry-after": String(Math.max(1, retryAfterSec)),
+    });
+
+  /** CORS: reflect only allowlisted or loopback origins; never `*` with auth. */
+  function corsHeaders(origin) {
+    if (!origin || (!corsOrigins.has(origin) && !isLoopbackOrigin(origin))) return null;
+    return {
+      "access-control-allow-origin": origin,
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "authorization, content-type, mcp-protocol-version, mcp-session-id",
+      "access-control-expose-headers": "www-authenticate, retry-after",
+      "access-control-max-age": "600",
+      vary: "Origin",
+    };
+  }
+  const originAllowed = (origin) => !origin || corsOrigins.has(origin) || isLoopbackOrigin(origin);
+
+  function clientIp(headers, remoteAddress) {
+    if (trustProxy) {
+      const forwarded = String(headers["x-forwarded-for"] ?? "").split(",")[0].trim();
+      if (forwarded) return forwarded;
+      if (headers["x-real-ip"]) return String(headers["x-real-ip"]).trim();
+    }
+    return remoteAddress || "unknown";
+  }
+  const ipKey = (ip) => hashId(secret, `ip:${ip}`);
+
+  async function rateCheck(key, config, cost = 1) {
+    return limiter.hit(key, { ...config, cost });
+  }
+
+  // ---- OAuth helpers ---------------------------------------------------------
+  const familyKey = (fid) => `family:${hashId(secret, fid)}`;
+  const codeKey = (jti) => `code:${hashId(secret, jti)}`;
+  const codeUsedKey = (jti) => `code-used:${hashId(secret, jti)}`;
+  const accessRevokedKey = (jti) => `access-revoked:${hashId(secret, jti)}`;
+
+  function issueTokens({ base, sub, clientId, scopes, fid, absoluteExp, authTime, generation }) {
     const iat = nowSec();
+    const scope = SCOPES.filter((s) => scopes.includes(s)).join(" ");
+    const accessExp = Math.min(iat + accessTtlSec, absoluteExp);
     const access = sign(
-      { typ: "access", sub, client_id: clientId, scope: scopes.join(" "), aud: resource, iat, exp: iat + ACCESS_TTL_SEC, jti: newId() },
+      {
+        typ: "access", iss: base, aud: `${base}/mcp`, sub, client_id: clientId, scope,
+        iat, exp: accessExp, jti: newId(), fid, auth_time: authTime,
+      },
       secret,
     );
+    const refreshExp = Math.min(iat + refreshTtlSec, absoluteExp);
+    const refreshJti = newId();
     const refresh = sign(
-      { typ: "refresh", sub, client_id: clientId, scope: scopes.join(" "), aud: resource, iat, exp: iat + REFRESH_TTL_SEC, jti: newId() },
+      {
+        typ: "refresh", iss: base, aud: `${base}/mcp`, sub, client_id: clientId, scope,
+        iat, exp: refreshExp, jti: refreshJti, fid, auth_time: authTime,
+        absolute_exp: absoluteExp, generation,
+      },
       secret,
     );
     return {
-      access_token: access,
-      token_type: "Bearer",
-      expires_in: ACCESS_TTL_SEC,
-      refresh_token: refresh,
-      scope: scopes.join(" "),
+      tokens: {
+        access_token: access,
+        token_type: "Bearer",
+        expires_in: Math.max(0, accessExp - iat),
+        refresh_token: refresh,
+        scope,
+      },
+      refreshJti,
     };
   }
 
-  function parseClient(clientId) {
-    if (typeof clientId !== "string" || !clientId.startsWith(CLIENT_PREFIX)) return null;
-    const payload = verify(clientId.slice(CLIENT_PREFIX.length), secret, { typ: "client", nowSec: nowSec() });
-    if (!payload || !Array.isArray(payload.redirect_uris)) return null;
+  function parseClient(clientId, base) {
+    if (!boundedString(clientId, MAX_CLIENT_ID_LENGTH) || !clientId.startsWith("qmcp_client_")) return null;
+    const payload = verify(clientId.slice("qmcp_client_".length), secret, {
+      typ: "client", nowSec: nowSec(), requireExp: true, iss: base,
+    });
+    if (!payload || !Array.isArray(payload.redirect_uris) || !payload.redirect_uris.length) return null;
+    if (!payload.redirect_uris.every(isAllowedRedirectUri)) return null;
     return payload;
   }
 
-  /** Validate /authorize parameters. Returns {error} or {client, scopes, params}. */
-  function validateAuthorize(params) {
-    const client = parseClient(params.client_id);
-    if (!client) return { fatal: "client_id inconnu ou invalide" };
+  /** Strict scope parsing: required, every scope known, no silent dropping. */
+  function parseScopes(raw) {
+    if (typeof raw !== "string" || !raw.trim()) return null;
+    const requested = raw.split(/\s+/).filter(Boolean);
+    if (!requested.length || requested.length > SCOPES.length) return null;
+    if (!requested.every((s) => SCOPES.includes(s))) return null;
+    return SCOPES.filter((s) => requested.includes(s));
+  }
+
+  /** RFC 8707 resource: when present it must be exactly this MCP resource. */
+  function resourceOk(raw, base) {
+    if (raw === undefined || raw === null || raw === "") return true;
+    return typeof raw === "string" && raw.replace(/\/$/, "") === `${base}/mcp`;
+  }
+
+  /** Validate /authorize parameters. Returns {fatal} | {redirect} | {client, scopes, params}. */
+  function validateAuthorize(params, base) {
+    const client = parseClient(params.client_id, base);
+    if (!client) return { fatal: "client_id inconnu, invalide ou expiré (réenregistre le client)" };
     if (!params.redirect_uri || !client.redirect_uris.includes(params.redirect_uri)) {
       return { fatal: "redirect_uri non enregistrée pour ce client" };
     }
@@ -115,140 +245,40 @@ export function createApp(options = {}) {
       const u = new URL(params.redirect_uri);
       u.searchParams.set("error", error);
       u.searchParams.set("error_description", description);
+      u.searchParams.set("iss", base);
       if (params.state) u.searchParams.set("state", params.state);
       return { redirect: u.toString() };
     };
+    if (params.state !== undefined && !boundedString(params.state, 1024) && params.state !== "") {
+      return redirectError("invalid_request", "state trop long");
+    }
     if (params.response_type !== "code") return redirectError("unsupported_response_type", "response_type=code requis");
-    if (!params.code_challenge || params.code_challenge_method !== "S256") {
+    if (!isValidCodeChallenge(params.code_challenge) || params.code_challenge_method !== "S256") {
       return redirectError("invalid_request", "PKCE S256 requis (code_challenge + code_challenge_method=S256)");
     }
-    const requested = params.scope ? params.scope.split(/\s+/).filter(Boolean) : [...SCOPES];
-    const scopes = requested.filter((s) => SCOPES.includes(s));
-    if (!scopes.length) return redirectError("invalid_scope", `scopes supportés: ${SCOPES.join(" ")}`);
+    if (!resourceOk(params.resource, base)) {
+      return redirectError("invalid_target", `resource doit être ${base}/mcp`);
+    }
+    const scopes = parseScopes(params.scope);
+    if (!scopes) {
+      return redirectError("invalid_scope", `scope requis, parmi: ${SCOPES.join(" ")}`);
+    }
     return { client, scopes, params: { ...params, scope: scopes.join(" ") } };
-  }
-
-  function authorizePage({ params, scopes, clientName, error = "", needs2fa = false, email = "" }) {
-    const hidden = ["response_type", "client_id", "redirect_uri", "code_challenge", "code_challenge_method", "state", "resource"]
-      .filter((k) => params[k])
-      .map((k) => `<input type="hidden" name="${k}" value="${esc(params[k])}">`)
-      .join("");
-    const scopeBoxes = scopes
-      .map(
-        (s) =>
-          `<label class="scope"><input type="checkbox" name="scope" value="${esc(s)}" checked> <span><strong>${esc(s)}</strong><br>${esc(SCOPE_LABELS[s])}</span></label>`,
-      )
-      .join("");
-    let formAction = "'self'";
-    try {
-      formAction += ` ${new URL(params.redirect_uri).origin}`;
-    } catch { /* validated earlier */ }
-    const html = `<!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Quantum MCP — connexion et autorisation</title>
-<style>body{font-family:system-ui,sans-serif;background:#0b1226;color:#e8edf7;display:flex;justify-content:center;padding:24px}
-main{max-width:460px;width:100%;background:rgba(255,255,255,.06);border:1px solid rgba(59,130,246,.4);border-radius:16px;padding:24px}
-h1{font-size:20px;margin:0 0 8px}.muted{color:#a9b6d3;font-size:14px}
-label{display:block;margin:12px 0 4px;font-size:14px}input[type=email],input[type=password],input[type=text]{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #3b82f6;background:#0e1730;color:#fff}
-.scope{display:flex;gap:10px;align-items:flex-start;background:rgba(29,78,216,.15);border-radius:10px;padding:10px;margin:8px 0}
-.actions{display:flex;flex-direction:column;gap:8px;margin-top:16px}
-button{padding:12px;border-radius:10px;border:0;font-size:15px;cursor:pointer}
-.accept{background:#1d4ed8;color:#fff}.choose{background:#24365e;color:#fff}.refuse{background:transparent;color:#f87171;border:1px solid #f87171}
-.error{background:rgba(248,113,113,.15);border:1px solid #f87171;border-radius:10px;padding:10px;margin:12px 0}</style></head>
-<body><main>
-<h1>Quantum MCP</h1>
-<p class="muted"><strong>${esc(clientName || "Une application IA")}</strong> demande l'accès en lecture à ton compte Quantum.
-Connecte-toi avec ton compte Quantum réel, puis choisis ce que tu autorises.</p>
-${error ? `<p class="error">${esc(error)}</p>` : ""}
-<form method="post" action="/authorize">
-${hidden}
-<input type="hidden" name="scope_requested" value="${esc(scopes.join(" "))}">
-<label for="email">E-mail du compte Quantum</label>
-<input id="email" name="email" type="email" autocomplete="username" required value="${esc(email)}">
-<label for="password">Mot de passe</label>
-<input id="password" name="password" type="password" autocomplete="current-password" required>
-<label for="totp">Code 2FA (si activé sur ton compte)</label>
-<input id="totp" name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" ${needs2fa ? "required autofocus" : ""} placeholder="123456">
-<h2 style="font-size:16px;margin:18px 0 4px">Autorisations demandées (lecture seule)</h2>
-${scopeBoxes}
-<div class="actions">
-<button class="accept" type="submit" name="action" value="accept_all">Tout accepter</button>
-<button class="choose" type="submit" name="action" value="choose">Choisir (cocher ci-dessus)</button>
-<button class="refuse" type="submit" name="action" value="refuse" formnovalidate>Tout refuser</button>
-</div>
-<p class="muted">Ton mot de passe est transmis une seule fois à Quantum Chat pour vérifier ton compte ; il n'est ni stocké ni journalisé ici.</p>
-</form></main></body></html>`;
-    return {
-      status: 200,
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        "cache-control": "no-store",
-        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; base-uri 'none'`,
-        "referrer-policy": "no-referrer",
-        "x-content-type-options": "nosniff",
-      },
-      body: html,
-    };
-  }
-
-  /**
-   * Verify credentials against the real Quantum Chat login.
-   * Returns {ok, sub} | {ok:false, needs2fa} | {ok:false}.
-   * Password and upstream token are used transiently and never logged/stored.
-   */
-  async function loginQuantum(email, password, totp) {
-    const body = { email, password };
-    if (totp) Object.assign(body, { token: totp, totp, twoFactorCode: totp });
-    let res;
-    try {
-      res = await fetchImpl(`${chatBase}/api/auth/login`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(15_000),
-      });
-    } catch {
-      return { ok: false, upstreamDown: true };
-    }
-    const data = await res.json().catch(() => ({}));
-    const text = JSON.stringify(data).toLowerCase();
-    const mentions2fa = /two[- ]?factor|2fa|totp/.test(text) || Boolean(data?.tempToken);
-    if (res.ok && (data?.token || data?.user || data?.email)) {
-      return { ok: true, sub: String(data.user?.id ?? data.user?._id ?? data.user?.email ?? email) };
-    }
-    if (mentions2fa && data?.tempToken && totp) {
-      // LibreChat-style second step: exchange tempToken + TOTP code.
-      try {
-        const verifyRes = await fetchImpl(`${chatBase}/api/auth/2fa/verify`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ token: totp, tempToken: data.tempToken }),
-          signal: AbortSignal.timeout(15_000),
-        });
-        const verifyData = await verifyRes.json().catch(() => ({}));
-        if (verifyRes.ok && (verifyData?.token || verifyData?.user)) {
-          return { ok: true, sub: String(verifyData.user?.id ?? verifyData.user?._id ?? verifyData.user?.email ?? email) };
-        }
-      } catch { /* fall through to failure */ }
-      return { ok: false, needs2fa: true };
-    }
-    if (mentions2fa && !totp) return { ok: false, needs2fa: true };
-    return { ok: false, needs2fa: mentions2fa };
   }
 
   // ---- Route handlers --------------------------------------------------------
   function wellKnownProtectedResource(base) {
-    return json(200, {
+    return json(base, 200, {
       resource: `${base}/mcp`,
       authorization_servers: [base],
       scopes_supported: SCOPES,
       bearer_methods_supported: ["header"],
       resource_name: "Quantum MCP",
-    });
+    }, { "access-control-allow-origin": "*" });
   }
 
   function wellKnownAuthorizationServer(base) {
-    return json(200, {
+    return json(base, 200, {
       issuer: base,
       authorization_endpoint: `${base}/authorize`,
       token_endpoint: `${base}/token`,
@@ -260,28 +290,49 @@ ${scopeBoxes}
       token_endpoint_auth_methods_supported: ["none"],
       revocation_endpoint_auth_methods_supported: ["none"],
       scopes_supported: SCOPES,
-    });
+      authorization_response_iss_parameter_supported: true,
+    }, { "access-control-allow-origin": "*" });
   }
 
-  function register(body) {
-    const redirectUris = body?.redirect_uris;
-    if (!Array.isArray(redirectUris) || !redirectUris.length || !redirectUris.every(isAllowedRedirectUri)) {
-      return oauthError(400, "invalid_redirect_uri", "redirect_uris: tableau d'URL https (http loopback accepté), sans fragment");
+  function register(base, body) {
+    if (!isPlainObject(body)) return oauthError(base, 400, "invalid_client_metadata", "objet JSON requis");
+    const redirectUris = body.redirect_uris;
+    if (
+      !Array.isArray(redirectUris) || !redirectUris.length || redirectUris.length > MAX_REDIRECT_URIS ||
+      !redirectUris.every(isAllowedRedirectUri) || new Set(redirectUris).size !== redirectUris.length
+    ) {
+      return oauthError(base, 400, "invalid_redirect_uri",
+        `redirect_uris: 1 à ${MAX_REDIRECT_URIS} URL https uniques (http loopback accepté), sans fragment ni credentials`);
     }
-    if (body.grant_types && !body.grant_types.every((g) => ["authorization_code", "refresh_token"].includes(g))) {
-      return oauthError(400, "invalid_client_metadata", "grant_types supportés: authorization_code, refresh_token");
+    const stringArray = (v) => Array.isArray(v) && v.length <= 8 && v.every((x) => typeof x === "string" && x.length <= 64);
+    if (body.grant_types !== undefined &&
+        (!stringArray(body.grant_types) || !body.grant_types.every((g) => ["authorization_code", "refresh_token"].includes(g)))) {
+      return oauthError(base, 400, "invalid_client_metadata", "grant_types supportés: authorization_code, refresh_token");
     }
-    if (body.response_types && !body.response_types.every((r) => r === "code")) {
-      return oauthError(400, "invalid_client_metadata", "response_types supporté: code");
+    if (body.response_types !== undefined &&
+        (!stringArray(body.response_types) || !body.response_types.every((r) => r === "code"))) {
+      return oauthError(base, 400, "invalid_client_metadata", "response_types supporté: code");
+    }
+    if (body.token_endpoint_auth_method !== undefined && body.token_endpoint_auth_method !== "none") {
+      return oauthError(base, 400, "invalid_client_metadata", "token_endpoint_auth_method supporté: none (client public PKCE)");
+    }
+    if (body.scope !== undefined && !parseScopes(body.scope)) {
+      return oauthError(base, 400, "invalid_client_metadata", `scope parmi: ${SCOPES.join(" ")}`);
+    }
+    if (body.client_name !== undefined && (typeof body.client_name !== "string" || body.client_name.length > 120)) {
+      return oauthError(base, 400, "invalid_client_metadata", "client_name: chaîne de 120 caractères max");
     }
     const iat = nowSec();
-    const clientName = typeof body.client_name === "string" ? body.client_name.slice(0, 120) : null;
-    const clientId =
-      CLIENT_PREFIX +
-      sign({ typ: "client", redirect_uris: redirectUris, client_name: clientName, iat, jti: newId() }, secret);
-    return json(201, {
+    const exp = iat + clientTtlSec;
+    const clientName = body.client_name ?? null;
+    const clientId = "qmcp_client_" + sign(
+      { typ: "client", iss: base, redirect_uris: redirectUris, client_name: clientName, iat, exp, jti: newId() },
+      secret,
+    );
+    return json(base, 201, {
       client_id: clientId,
       client_id_issued_at: iat,
+      client_id_expires_at: exp,
       client_name: clientName,
       redirect_uris: redirectUris,
       grant_types: ["authorization_code", "refresh_token"],
@@ -290,135 +341,382 @@ ${scopeBoxes}
     });
   }
 
-  async function authorizePost(form) {
-    // Form checkbox values arrive as a single string (URLSearchParams collapse);
-    // the page also sends scope_requested. Rebuild the requested set from it.
-    const params = { ...form, scope: form.scope_requested || form.scope };
-    const checked = validateAuthorize(params);
-    if (checked.fatal) return oauthError(400, "invalid_request", checked.fatal);
-    if (checked.redirect) return { status: 302, headers: { location: checked.redirect, "cache-control": "no-store" }, body: "" };
+  const bridgeReqKey = (jti) => `bridge-req:${hashId(secret, jti)}`;
+  const bridgeAssertionKey = (jti) => `bridge-assertion:${hashId(secret, jti)}`;
+
+  /** GET /authorize: validate, then delegate consent to Quantum Chat. */
+  async function authorizeGet(base, params) {
+    if (!bridgeOk) {
+      return oauthError(base, 500, "server_error",
+        "QUANTUM_MCP_BRIDGE_SECRET manquant, trop court (32 caractères minimum) ou identique à QUANTUM_MCP_SECRET");
+    }
+    const checked = validateAuthorize(params, base);
+    if (checked.fatal) return oauthError(base, 400, "invalid_request", checked.fatal);
+    if (checked.redirect) {
+      return { status: 302, headers: { location: checked.redirect, ...securityHeaders(base) }, body: "" };
+    }
     const { client, scopes } = checked;
-    const redirectWith = (extra) => {
-      const u = new URL(params.redirect_uri);
-      for (const [k, v] of Object.entries(extra)) if (v) u.searchParams.set(k, v);
-      if (params.state) u.searchParams.set("state", params.state);
-      return { status: 302, headers: { location: u.toString(), "cache-control": "no-store" }, body: "" };
-    };
-    if (form.action === "refuse") return redirectWith({ error: "access_denied", error_description: "Refusé par l'utilisateur" });
-
-    let granted;
-    if (form.action === "accept_all") {
-      granted = scopes;
-    } else if (form.action === "choose") {
-      const chosen = new Set(String(form.scope ?? "").split(/[\s,]+/).filter(Boolean));
-      granted = scopes.filter((s) => chosen.has(s));
-      if (!granted.length) {
-        return authorizePage({ params, scopes, clientName: client.client_name, error: "Coche au moins une autorisation, ou clique « Tout refuser ».", email: form.email ?? "" });
-      }
-    } else {
-      return oauthError(400, "invalid_request", "action inconnue");
-    }
-
-    const email = String(form.email ?? "").trim();
-    const password = String(form.password ?? "");
-    const totp = String(form.totp ?? "").trim();
-    if (!email || !password) {
-      return authorizePage({ params, scopes, clientName: client.client_name, error: "E-mail et mot de passe requis.", email });
-    }
-    const login = await loginQuantum(email, password, totp);
-    if (!login.ok) {
-      const error = login.upstreamDown
-        ? "Quantum Chat est injoignable pour le moment (il se réveille peut-être). Réessaie dans une minute."
-        : login.needs2fa
-          ? "Code 2FA requis ou invalide : saisis le code de ton application d'authentification."
-          : "Identifiants refusés par Quantum Chat. Vérifie l'e-mail et le mot de passe.";
-      return authorizePage({ params, scopes, clientName: client.client_name, error, needs2fa: Boolean(login.needs2fa), email });
-    }
-
     const iat = nowSec();
-    const code = sign(
-      {
-        typ: "code",
-        sub: login.sub,
-        client_id: params.client_id,
+    const reqJti = newId();
+    const request = {
+      typ: "bridge_request", iss: base, aud: "quantum-chat",
+      callback: `${base}/bridge/callback`,
+      client_id: params.client_id, client_name: client.client_name ?? null,
+      redirect_uri: params.redirect_uri,
+      code_challenge: params.code_challenge, code_challenge_method: "S256",
+      scope: scopes.join(" "), state: params.state ?? null,
+      resource: `${base}/mcp`, iat, exp: iat + 300, jti: reqJti,
+    };
+    try {
+      const stored = await store.setIfAbsent(bridgeReqKey(reqJti), {
+        clientHash: hashId(secret, params.client_id),
         redirect_uri: params.redirect_uri,
         code_challenge: params.code_challenge,
-        scope: granted.join(" "),
-        resource: params.resource ?? null,
-        iat,
-        exp: iat + CODE_TTL_SEC,
-        jti: newId(),
+        scope: scopes.join(" "),
+        state: params.state ?? null,
+        resource: `${base}/mcp`,
+        exp: iat + 300,
+      }, 300);
+      if (!stored) return storeUnavailable(base);
+    } catch {
+      return storeUnavailable(base);
+    }
+    const location = `${chatBase}/api/mcp-bridge/consent?req=${encodeURIComponent(sign(request, bridgeSecret))}`;
+    return { status: 302, headers: { location, ...securityHeaders(base) }, body: "" };
+  }
+
+  /** POST /bridge/callback: Quantum Chat's signed consent assertion. */
+  async function bridgeCallback(base, form) {
+    if (!bridgeOk) {
+      return oauthError(base, 500, "server_error", "QUANTUM_MCP_BRIDGE_SECRET manquant ou trop court");
+    }
+    const invalid = (description) => oauthError(base, 400, "invalid_request", description);
+    if (!isPlainObject(form) || !boundedString(form.assertion, MAX_TOKEN_LENGTH)) {
+      return invalid("assertion requise");
+    }
+    const assertion = verify(form.assertion, bridgeSecret, {
+      typ: "bridge_assertion", nowSec: nowSec(), requireExp: true, iss: "quantum-chat", aud: "quantum-mcp",
+    });
+    if (!assertion || !assertion.jti || !assertion.req_jti) return invalid("assertion invalide ou expirée");
+    if (typeof assertion.iat !== "number" || assertion.exp - assertion.iat > 300) {
+      return invalid("assertion trop longue (2 min attendues)");
+    }
+    if (assertion.code_challenge_method !== "S256") return invalid("code_challenge_method différent");
+    if (assertion.callback !== `${base}/bridge/callback`) return invalid("callback différent");
+    if (!boundedString(assertion.sub, 256)) return invalid("sub invalide");
+    if (!["allow", "deny"].includes(assertion.decision)) return invalid("decision invalide");
+    const client = parseClient(assertion.client_id, base);
+    if (!client || !client.redirect_uris.includes(assertion.redirect_uri)) {
+      return invalid("client_id ou redirect_uri non enregistrés");
+    }
+    if (assertion.resource !== `${base}/mcp`) return invalid("resource différente");
+    let pending;
+    try {
+      pending = await store.get(bridgeReqKey(assertion.req_jti));
+    } catch {
+      return storeUnavailable(base);
+    }
+    if (!pending) return invalid("requête de consentement inconnue, expirée ou déjà utilisée");
+    if (pending.clientHash !== hashId(secret, assertion.client_id) ||
+        pending.redirect_uri !== assertion.redirect_uri ||
+        pending.code_challenge !== assertion.code_challenge ||
+        (pending.state ?? null) !== (assertion.state ?? null) ||
+        pending.resource !== `${base}/mcp`) {
+      return invalid("assertion différente de la requête de consentement");
+    }
+    const requestedScopes = parseScopes(pending.scope) ?? [];
+    let granted = [];
+    if (assertion.decision === "allow") {
+      granted = parseScopes(assertion.scope);
+      if (!granted || !granted.every((scope) => requestedScopes.includes(scope))) {
+        return invalid("scope accordé inconnu ou supérieur au scope demandé");
+      }
+    }
+    // Single use for both the bridge request and the assertion. Consuming
+    // the request is the atomic gate; a replay finds nothing pending.
+    try {
+      const consumed = await store.consume(bridgeReqKey(assertion.req_jti));
+      if (!consumed) return invalid("requête de consentement déjà utilisée");
+      const fresh = await store.setIfAbsent(bridgeAssertionKey(assertion.jti), { used: true }, 300);
+      if (!fresh) return invalid("assertion déjà utilisée");
+    } catch {
+      return storeUnavailable(base);
+    }
+    const redirectWith = (extra) => {
+      const u = new URL(assertion.redirect_uri);
+      for (const [k, v] of Object.entries(extra)) if (v) u.searchParams.set(k, v);
+      u.searchParams.set("iss", base);
+      if (assertion.state) u.searchParams.set("state", assertion.state);
+      return { status: 302, headers: { location: u.toString(), ...securityHeaders(base) }, body: "" };
+    };
+    if (assertion.decision === "deny") {
+      return redirectWith({ error: "access_denied", error_description: "Refusé par l'utilisateur" });
+    }
+    const iat = nowSec();
+    const fid = newId();
+    const codeJti = newId();
+    const code = sign(
+      {
+        typ: "code", iss: base, aud: `${base}/mcp`, sub: assertion.sub,
+        client_id: assertion.client_id, redirect_uri: assertion.redirect_uri,
+        code_challenge: assertion.code_challenge, scope: granted.join(" "),
+        resource: `${base}/mcp`, fid, auth_time: iat, iat, exp: iat + codeTtlSec, jti: codeJti,
       },
       secret,
     );
+    try {
+      const stored = await store.setIfAbsent(codeKey(codeJti), { fid, exp: iat + codeTtlSec }, codeTtlSec);
+      if (!stored) return storeUnavailable(base);
+    } catch {
+      return storeUnavailable(base);
+    }
     return redirectWith({ code });
   }
 
-  function token(body, base) {
-    if (body?.grant_type === "authorization_code") {
-      const payload = verify(body.code, secret, { typ: "code", nowSec: nowSec() });
-      if (!payload) return oauthError(400, "invalid_grant", "code invalide ou expiré (60 s)");
-      if (body.client_id && body.client_id !== payload.client_id) return oauthError(400, "invalid_grant", "client_id différent");
-      if (body.redirect_uri && body.redirect_uri !== payload.redirect_uri) return oauthError(400, "invalid_grant", "redirect_uri différente");
-      if (!pkceMatches(body.code_verifier, payload.code_challenge)) {
-        return oauthError(400, "invalid_grant", "code_verifier PKCE invalide");
-      }
-      return json(200, issueTokens({
-        sub: payload.sub,
-        clientId: payload.client_id,
-        scopes: payload.scope.split(" "),
-        resource: payload.resource ?? `${base}/mcp`,
-      }));
+  async function revokeFamily(fid, absoluteExp) {
+    const family = await store.get(familyKey(fid));
+    if (!family) return;
+    family.revoked = true;
+    const remaining = Math.max(1, (absoluteExp ?? family.absoluteExp) - nowSec());
+    await store.set(familyKey(fid), family, remaining);
+  }
+
+  async function token(base, body, ip) {
+    const fail = async (status, error, description) => {
+      await limiter.hit(`token-fail:${ipKey(ip)}`, rateLimits.tokenFailure).catch(() => {});
+      return oauthError(base, status, error, description);
+    };
+    if (!isPlainObject(body) || typeof body.grant_type !== "string") {
+      return fail(400, "invalid_request", "grant_type requis");
     }
-    if (body?.grant_type === "refresh_token") {
-      const payload = verify(body.refresh_token, secret, { typ: "refresh", nowSec: nowSec() });
-      if (!payload) return oauthError(400, "invalid_grant", "refresh_token invalide ou expiré");
-      if (body.client_id && body.client_id !== payload.client_id) return oauthError(400, "invalid_grant", "client_id différent");
-      let scopes = payload.scope.split(" ");
-      if (body.scope) {
-        const asked = body.scope.split(/\s+/).filter(Boolean);
-        if (!asked.every((s) => scopes.includes(s))) return oauthError(400, "invalid_scope", "scope supérieur au scope accordé");
+    if (body.resource !== undefined && !resourceOk(body.resource, base)) {
+      return fail(400, "invalid_target", `resource doit être ${base}/mcp`);
+    }
+
+    if (body.grant_type === "authorization_code") {
+      if (!boundedString(body.code, MAX_TOKEN_LENGTH) || !boundedString(body.client_id, MAX_CLIENT_ID_LENGTH) ||
+          !boundedString(body.redirect_uri, MAX_URI_LENGTH) || !boundedString(body.code_verifier, 128)) {
+        return fail(400, "invalid_request", "code, client_id, redirect_uri et code_verifier requis");
+      }
+      if (!parseClient(body.client_id, base)) return fail(400, "invalid_client", "client_id inconnu ou expiré");
+      const payload = verify(body.code, secret, {
+        typ: "code", nowSec: nowSec(), requireExp: true, iss: base, aud: `${base}/mcp`,
+      });
+      if (!payload || !payload.jti || !payload.fid) return fail(400, "invalid_grant", "code invalide ou expiré (60 s)");
+      if (body.client_id !== payload.client_id) return fail(400, "invalid_grant", "client_id différent");
+      if (body.redirect_uri !== payload.redirect_uri) return fail(400, "invalid_grant", "redirect_uri différente");
+      if (!pkceMatches(body.code_verifier, payload.code_challenge)) {
+        return fail(400, "invalid_grant", "code_verifier PKCE invalide");
+      }
+      const scopes = parseScopes(payload.scope);
+      if (!scopes) return fail(400, "invalid_grant", "scope du code invalide");
+      let marker;
+      try {
+        marker = await store.consume(codeKey(payload.jti));
+        if (!marker) {
+          // Replay of an already-redeemed code: revoke everything it issued.
+          const used = await store.get(codeUsedKey(payload.jti));
+          if (used?.fid) await revokeFamily(used.fid);
+          return fail(400, "invalid_grant", "code déjà utilisé ou inconnu");
+        }
+      } catch {
+        return storeUnavailable(base);
+      }
+      const iat = nowSec();
+      const absoluteExp = iat + sessionTtlSec;
+      const { tokens, refreshJti } = issueTokens({
+        base, sub: payload.sub, clientId: payload.client_id, scopes,
+        fid: payload.fid, absoluteExp, authTime: payload.auth_time ?? iat, generation: 0,
+      });
+      try {
+        const created = await store.setIfAbsent(familyKey(payload.fid), {
+          subHash: hashId(secret, payload.sub),
+          clientHash: hashId(secret, payload.client_id),
+          scope: scopes.join(" "),
+          aud: `${base}/mcp`,
+          createdAt: iat,
+          absoluteExp,
+          current: hashId(secret, refreshJti),
+          generation: 0,
+          revoked: false,
+        }, sessionTtlSec);
+        if (!created) return storeUnavailable(base);
+        await store.set(codeUsedKey(payload.jti), { fid: payload.fid }, CODE_TOMBSTONE_TTL_SEC);
+      } catch {
+        return storeUnavailable(base);
+      }
+      return json(base, 200, tokens);
+    }
+
+    if (body.grant_type === "refresh_token") {
+      if (!boundedString(body.refresh_token, MAX_TOKEN_LENGTH) ||
+          !boundedString(body.client_id, MAX_CLIENT_ID_LENGTH)) {
+        return fail(400, "invalid_request", "refresh_token et client_id requis");
+      }
+      if (!parseClient(body.client_id, base)) return fail(400, "invalid_client", "client_id inconnu ou expiré");
+      const payload = verify(body.refresh_token, secret, {
+        typ: "refresh", nowSec: nowSec(), requireExp: true, iss: base, aud: `${base}/mcp`,
+      });
+      if (!payload || !payload.jti || !payload.fid || typeof payload.absolute_exp !== "number") {
+        return fail(400, "invalid_grant", "refresh_token invalide ou expiré");
+      }
+      if (body.client_id !== payload.client_id) return fail(400, "invalid_grant", "client_id différent");
+      if (payload.absolute_exp <= nowSec()) return fail(400, "invalid_grant", "session expirée (durée absolue atteinte)");
+      let scopes = parseScopes(payload.scope);
+      if (!scopes) return fail(400, "invalid_grant", "scope du refresh_token invalide");
+      if (body.scope !== undefined) {
+        const asked = parseScopes(body.scope);
+        if (!asked || !asked.every((s) => scopes.includes(s))) {
+          // A replayed old token is reuse even when the request is otherwise
+          // invalid: check the family before rejecting on scope alone.
+          try {
+            const family = await store.get(familyKey(payload.fid));
+            if (family && !family.revoked && family.current !== hashId(secret, payload.jti)) {
+              await revokeFamily(payload.fid, payload.absolute_exp);
+            }
+          } catch { return storeUnavailable(base); }
+          return fail(400, "invalid_scope", "scope supérieur au scope accordé");
+        }
         scopes = asked;
       }
-      return json(200, issueTokens({ sub: payload.sub, clientId: payload.client_id, scopes, resource: payload.aud }));
+      const generation = (payload.generation ?? 0) + 1;
+      const { tokens, refreshJti } = issueTokens({
+        base, sub: payload.sub, clientId: payload.client_id, scopes,
+        fid: payload.fid, absoluteExp: payload.absolute_exp,
+        authTime: payload.auth_time ?? payload.iat, generation,
+      });
+      let rotation;
+      try {
+        rotation = await store.rotateFamily(
+          familyKey(payload.fid), hashId(secret, payload.jti), hashId(secret, refreshJti), nowSec(),
+          scopes.join(" "),
+        );
+      } catch {
+        return storeUnavailable(base);
+      }
+      if (rotation.status !== "ok") {
+        const description = rotation.status === "reuse"
+          ? "refresh_token déjà utilisé: session révoquée (détection de réutilisation)"
+          : "refresh_token révoqué ou session expirée";
+        return fail(400, "invalid_grant", description);
+      }
+      return json(base, 200, tokens);
     }
-    return oauthError(400, "unsupported_grant_type", "grant_type: authorization_code ou refresh_token");
+    return fail(400, "unsupported_grant_type", "grant_type: authorization_code ou refresh_token");
+  }
+
+  async function revoke(base, body) {
+    // RFC 7009: 200 even for an unknown/invalid token. A store failure is
+    // the one exception — claiming success would lie about revocation.
+    if (!isPlainObject(body) || !boundedString(body.token, MAX_TOKEN_LENGTH)) return json(base, 200, {});
+    const hint = body.token_type_hint;
+    const types = hint === "access_token" ? ["access"] : hint === "refresh_token" ? ["refresh"] : ["refresh", "access"];
+    try {
+      for (const typ of types) {
+        const payload = verify(body.token, secret, { typ, nowSec: nowSec(), iss: base, aud: `${base}/mcp` });
+        if (!payload) continue;
+        if (body.client_id && body.client_id !== payload.client_id) return json(base, 200, {});
+        if (typ === "refresh" && payload.fid) {
+          await revokeFamily(payload.fid, payload.absolute_exp);
+        } else if (typ === "access" && payload.jti) {
+          const remaining = Math.max(1, (payload.exp ?? nowSec() + accessTtlSec) - nowSec());
+          await store.set(accessRevokedKey(payload.jti), { revoked: true }, remaining);
+        }
+        break;
+      }
+    } catch {
+      return storeUnavailable(base);
+    }
+    return json(base, 200, {});
   }
 
   // ---- MCP -------------------------------------------------------------------
-  async function mcp(body, headers, base) {
+  async function mcp(base, body, headers, ip) {
     const auth = headers.authorization ?? "";
-    const bearer = auth.startsWith("Bearer ") ? auth.slice(7) : null;
-    const claims = bearer ? verify(bearer, secret, { typ: "access", nowSec: nowSec() }) : null;
-    if (!claims) {
-      return json(
-        401,
-        { error: "invalid_token", error_description: "Jeton d'accès Quantum MCP requis" },
-        {
-          "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="${SCOPES.join(" ")}"`,
-        },
-      );
+    const bearer = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
+    const claims = bearer
+      ? verify(bearer, secret, { typ: "access", nowSec: nowSec(), requireExp: true, iss: base, aud: `${base}/mcp` })
+      : null;
+    const unauthorized = () => json(
+      base, 401,
+      { error: "invalid_token", error_description: "Jeton d'accès Quantum MCP requis ou révoqué" },
+      { "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="${SCOPES.join(" ")}"` },
+    );
+    if (!claims || !claims.fid || !claims.jti) return unauthorized();
+    let family;
+    try {
+      if (await store.get(accessRevokedKey(claims.jti))) return unauthorized();
+      family = await store.get(familyKey(claims.fid));
+    } catch {
+      return storeUnavailable(base);
     }
-    const grantedScopes = String(claims.scope ?? "").split(" ").filter(Boolean);
-    const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+    if (!family || family.revoked || family.absoluteExp <= nowSec() ||
+        family.subHash !== hashId(secret, claims.sub) ||
+        family.clientHash !== hashId(secret, claims.client_id) ||
+        family.aud !== `${base}/mcp`) {
+      return unauthorized();
+    }
+    // Effective scopes: token ∩ family (a reduced/revoked grant wins).
+    const familyScopes = parseScopes(family.scope) ?? [];
+    const grantedScopes = (parseScopes(claims.scope) ?? []).filter((s) => familyScopes.includes(s));
+    const rpcError = (id, code, message) => ({
+      jsonrpc: "2.0",
+      id: typeof id === "string" || typeof id === "number" ? id : null,
+      error: { code, message },
+    });
+    const actorKey = `${ipKey(ip)}:${hashId(secret, claims.sub)}:${hashId(secret, claims.client_id)}`;
+
+    const messages = Array.isArray(body) ? body : [body];
+    if (!messages.length) {
+      return json(base, 400, rpcError(null, -32600, "Invalid Request: empty batch"));
+    }
+    if (messages.length > maxBatch) {
+      return json(base, 400, rpcError(null, -32600, `Invalid Request: batch limited to ${maxBatch} messages`));
+    }
+    // Rate limits count messages, not HTTP requests — batching is no bypass.
+    const toolCalls = messages.filter((m) => isPlainObject(m) && m.method === "tools/call" && m.id !== undefined).length;
+    const notifications = messages.filter((m) => isPlainObject(m) && m.id === undefined).length;
+    try {
+      const overall = await rateCheck(`mcp:${actorKey}`, rateLimits.mcp, messages.length);
+      if (!overall.allowed) return tooMany(base, overall.retryAfterSec);
+      if (toolCalls) {
+        const calls = await rateCheck(`mcp-tools:${actorKey}`, rateLimits.mcpToolCall, toolCalls);
+        if (!calls.allowed) return tooMany(base, calls.retryAfterSec);
+      }
+      if (notifications) {
+        const notifs = await rateCheck(`mcp-notif:${actorKey}`, rateLimits.mcpNotification, notifications);
+        if (!notifs.allowed) return tooMany(base, notifs.retryAfterSec);
+      }
+    } catch {
+      return storeUnavailable(base);
+    }
 
     async function handleOne(msg) {
-      if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
-        return rpcError(msg?.id, -32600, "Invalid Request");
+      if (!isPlainObject(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string" || msg.method.length > 128) {
+        return rpcError(isPlainObject(msg) ? msg.id : null, -32600, "Invalid Request");
       }
       const isNotification = msg.id === undefined;
-      const result = (value) => (isNotification ? null : { jsonrpc: "2.0", id: msg.id, result: value });
+      if (msg.id !== undefined && msg.id !== null && typeof msg.id !== "string" && typeof msg.id !== "number") {
+        return rpcError(null, -32600, "Invalid Request: id must be string or number");
+      }
+      // Notifications never execute request methods (tools/call included)
+      // and never get a response.
+      if (isNotification) return null;
+      const result = (value) => ({ jsonrpc: "2.0", id: msg.id, result: value });
       switch (msg.method) {
-        case "initialize":
+        case "initialize": {
+          if (msg.params !== undefined && !isPlainObject(msg.params)) {
+            return rpcError(msg.id, -32602, "Invalid params");
+          }
+          const requested = msg.params?.protocolVersion;
+          const supported = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
           return result({
-            protocolVersion: msg.params?.protocolVersion ?? "2025-06-18",
+            protocolVersion: supported.includes(requested) ? requested : "2025-06-18",
             capabilities: { tools: {} },
             serverInfo: { name: "quantum-mcp", title: "Quantum MCP", version: "1.0.0" },
             instructions: "Outils Quantum en lecture seule, selon les scopes accordés par l'utilisateur.",
           });
-        case "notifications/initialized":
-        case "notifications/cancelled":
-          return null;
+        }
         case "ping":
           return result({});
         case "tools/list":
@@ -426,117 +724,160 @@ ${scopeBoxes}
             tools: TOOLS.filter((t) => grantedScopes.includes(t.scope)).map(({ scope, ...tool }) => tool),
           });
         case "tools/call": {
-          const tool = toolByName(msg.params?.name);
-          if (!tool) return rpcError(msg.id, -32602, `unknown tool: ${msg.params?.name}`);
+          if (!isPlainObject(msg.params) || typeof msg.params.name !== "string") {
+            return rpcError(msg.id, -32602, "Invalid params: name requis");
+          }
+          const tool = toolByName(msg.params.name);
+          if (!tool) return rpcError(msg.id, -32602, `unknown tool: ${msg.params.name.slice(0, 128)}`);
           if (!grantedScopes.includes(tool.scope)) {
             return rpcError(msg.id, -32003, `insufficient_scope: ${tool.scope} requis`);
           }
+          const argsError = validateToolArguments(tool, msg.params.arguments);
+          if (argsError) return rpcError(msg.id, -32602, `Invalid arguments: ${argsError}`);
           try {
-            const data = await runTool(tool.name, msg.params?.arguments ?? {}, {
-              fetchImpl,
-              skillsIndex,
-              chatBase,
-              now,
+            const data = await runTool(tool.name, msg.params.arguments ?? {}, {
+              fetchImpl, skillsIndex, chatBase, now,
             });
             return result({
               content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
               structuredContent: data,
               isError: false,
             });
-          } catch (err) {
+          } catch {
+            // Generic message: upstream/internal details stay server-side.
             return result({
-              content: [{ type: "text", text: `Erreur ${tool.name}: ${err?.message ?? "échec"}` }],
+              content: [{ type: "text", text: `Erreur ${tool.name}: échec de la source amont` }],
               isError: true,
             });
           }
         }
         default:
-          return isNotification ? null : rpcError(msg.id, -32601, `Method not found: ${msg.method}`);
+          return rpcError(msg.id, -32601, `Method not found: ${msg.method.slice(0, 128)}`);
       }
     }
 
-    if (Array.isArray(body)) {
-      const responses = (await Promise.all(body.map(handleOne))).filter(Boolean);
-      return responses.length ? json(200, responses) : { status: 202, headers: {}, body: "" };
+    // Sequential: a batch must not fan out into parallel upstream calls.
+    const responses = [];
+    for (const msg of messages) {
+      const response = await handleOne(msg);
+      if (response) responses.push(response);
     }
-    const response = await handleOne(body);
-    return response ? json(200, response) : { status: 202, headers: {}, body: "" };
+    if (!responses.length) return { status: 202, headers: securityHeaders(base), body: "" };
+    return json(base, 200, Array.isArray(body) ? responses : responses[0]);
   }
 
   // ---- Router ------------------------------------------------------------------
-  async function handle({ method, url, headers = {}, body = "" }) {
+  async function handle({ method, url, headers = {}, body = "", remoteAddress = null }) {
     const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
     const parsed = new URL(url, "http://internal");
     const path = parsed.pathname.replace(/\/+$/, "") || "/";
     const base = baseUrl(lower);
+    if (!base) return oauthError(null, 400, "invalid_request", "Host invalide");
+    const ip = clientIp(lower, remoteAddress);
+    const origin = lower.origin ?? null;
+    const cors = corsHeaders(origin);
+    const withCors = (r) => (cors ? { ...r, headers: { ...r.headers, ...cors } } : r);
+    const methodNotAllowed = (allow) =>
+      json(base, 405, { error: "method_not_allowed" }, { allow });
 
     if (method === "OPTIONS") {
-      return {
-        status: 204,
-        headers: {
-          "access-control-allow-origin": "*",
-          "access-control-allow-methods": "GET, POST, OPTIONS",
-          "access-control-allow-headers": "authorization, content-type, mcp-protocol-version, mcp-session-id",
-        },
-        body: "",
-      };
+      if (!originAllowed(origin)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
+      return { status: 204, headers: { ...securityHeaders(base), ...(cors ?? {}) }, body: "" };
     }
     if (path === "/" || path === "/healthz") {
-      return json(200, { ok: true, service: "quantum-mcp", version: "1.0.0", mcp: `${base}/mcp`, configured: secretOk });
+      if (method !== "GET") return methodNotAllowed("GET");
+      return json(base, 200, { ok: true, service: "quantum-mcp", version: "1.0.0", mcp: `${base}/mcp` });
     }
-    if (!secretOk) {
-      return oauthError(500, "server_error", "QUANTUM_MCP_SECRET manquant ou trop court (32 caractères minimum)");
+    if (!secretOk || storeConfigError) {
+      return oauthError(base, 500, "server_error",
+        !secretOk ? "QUANTUM_MCP_SECRET manquant ou trop court (32 caractères minimum)" : storeConfigError);
     }
-    if (body && Buffer.byteLength(body) > MAX_BODY) return oauthError(413, "invalid_request", "corps trop volumineux");
+    if (body && Buffer.byteLength(body) > MAX_BODY) {
+      return oauthError(base, 413, "invalid_request", "corps trop volumineux");
+    }
 
-    const cors = { "access-control-allow-origin": "*" };
-    const withCors = (r) => ({ ...r, headers: { ...cors, ...r.headers } });
-
-    if (method === "GET" && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) {
-      return withCors(wellKnownProtectedResource(base));
-    }
-    if (method === "GET" && path === "/.well-known/oauth-authorization-server") {
-      return withCors(wellKnownAuthorizationServer(base));
-    }
-    if (method === "POST" && path === "/register") {
-      const data = parseBody(lower, body);
-      return data ? withCors(register(data)) : oauthError(400, "invalid_client_metadata", "JSON invalide");
-    }
-    if (method === "GET" && path === "/authorize") {
-      const params = Object.fromEntries(parsed.searchParams);
-      const checked = validateAuthorize(params);
-      if (checked.fatal) return oauthError(400, "invalid_request", checked.fatal);
-      if (checked.redirect) return { status: 302, headers: { location: checked.redirect, "cache-control": "no-store" }, body: "" };
-      return authorizePage({ params: checked.params, scopes: checked.scopes, clientName: checked.client.client_name });
-    }
-    if (method === "POST" && path === "/authorize") {
-      // Multiple scope checkboxes: keep every value, joined.
-      const form = new URLSearchParams(body);
-      const data = Object.fromEntries(form);
-      data.scope = form.getAll("scope").join(" ");
-      return authorizePost(data);
-    }
-    if (method === "POST" && path === "/token") {
-      const data = parseBody(lower, body);
-      return data ? withCors(token(data, base)) : oauthError(400, "invalid_request", "corps invalide");
-    }
-    if (method === "POST" && path === "/revoke") {
-      // RFC 7009: always 200. Stateless tokens cannot be individually
-      // invalidated without a store (see README); access tokens die in 15 min,
-      // rotating QUANTUM_MCP_SECRET revokes everything immediately.
-      return withCors(json(200, {}));
-    }
-    if (path === "/mcp") {
-      if (method === "GET") return json(405, { error: "method_not_allowed", error_description: "POST JSON-RPC uniquement (pas de flux SSE)" });
-      if (method !== "POST") return json(405, { error: "method_not_allowed" });
-      const data = parseBody(lower, body);
-      if (data === null) {
-        return json(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+    try {
+      if (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        return wellKnownProtectedResource(base);
       }
-      return withCors(await mcp(data, lower, base));
+      if (path === "/.well-known/oauth-authorization-server") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        return wellKnownAuthorizationServer(base);
+      }
+      if (path === "/register") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        if (!originAllowed(origin)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
+        const limit = await rateCheck(`register:${ipKey(ip)}`, rateLimits.register);
+        if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+        const { data, error } = parseBody(lower, body, ["application/json"]);
+        if (error === "content_type") return oauthError(base, 415, "invalid_request", "Content-Type application/json requis");
+        if (error) return oauthError(base, 400, "invalid_client_metadata", "JSON invalide");
+        return withCors(register(base, data));
+      }
+      if (path === "/authorize") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        const limit = await rateCheck(`authorize-get:${ipKey(ip)}`, rateLimits.authorizeGet);
+        if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+        return await authorizeGet(base, Object.fromEntries(parsed.searchParams));
+      }
+      if (path === "/bridge/callback") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        // The assertion arrives as a cross-site form POST from Quantum
+        // Chat: its HMAC signature is the authentication, so no Origin
+        // allowlist here (an Origin, when present, must be the Chat origin).
+        if (origin && origin !== new URL(chatBase).origin) {
+          return oauthError(base, 403, "forbidden", "Origin non autorisée");
+        }
+        const limit = await rateCheck(`bridge-callback:${ipKey(ip)}`, rateLimits.bridgeCallback);
+        if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+        const { data, error } = parseBody(lower, body, ["application/x-www-form-urlencoded"]);
+        if (error === "content_type") return oauthError(base, 415, "invalid_request", "Content-Type form requis");
+        if (error) return oauthError(base, 400, "invalid_request", "corps invalide");
+        return await bridgeCallback(base, data);
+      }
+      if (path === "/token") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        if (!originAllowed(origin)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
+        const limit = await rateCheck(`token:${ipKey(ip)}`, rateLimits.token);
+        if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+        const failures = await limiter.peek(`token-fail:${ipKey(ip)}`, rateLimits.tokenFailure);
+        if (failures.count >= rateLimits.tokenFailure.limit) return tooMany(base, failures.retryAfterSec);
+        const { data, error } = parseBody(lower, body, ["application/x-www-form-urlencoded", "application/json"]);
+        if (error === "content_type") return oauthError(base, 415, "invalid_request", "Content-Type form ou JSON requis");
+        if (error || !isPlainObject(data)) return oauthError(base, 400, "invalid_request", "corps invalide");
+        return withCors(await token(base, data, ip));
+      }
+      if (path === "/revoke") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        if (!originAllowed(origin)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
+        const limit = await rateCheck(`revoke:${ipKey(ip)}`, rateLimits.revoke);
+        if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+        const { data, error } = parseBody(lower, body, ["application/x-www-form-urlencoded", "application/json"]);
+        if (error === "content_type") return oauthError(base, 415, "invalid_request", "Content-Type form ou JSON requis");
+        if (error) return oauthError(base, 400, "invalid_request", "corps invalide");
+        return withCors(await revoke(base, data));
+      }
+      if (path === "/mcp") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        if (!originAllowed(origin)) {
+          return json(base, 403, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Origin non autorisée" } });
+        }
+        const { data, error } = parseBody(lower, body, ["application/json"]);
+        if (error === "content_type") {
+          return json(base, 415, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Content-Type application/json requis" } });
+        }
+        if (error) {
+          return json(base, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+        }
+        return withCors(await mcp(base, data, lower, ip));
+      }
+    } catch (err) {
+      if (err instanceof StoreError) return storeUnavailable(base);
+      throw err;
     }
-    return json(404, { error: "not_found", path });
+    return json(base, 404, { error: "not_found" });
   }
 
-  return { handle };
+  return { handle, storeKind: store?.kind ?? null };
 }

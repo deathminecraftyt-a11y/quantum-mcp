@@ -1,19 +1,14 @@
-# Blueprint Render — passerelle MCP Quantum (gratuit, sans secret dans le dépôt).
-# Le jeton opérateur est généré par Render (generateValue) et ne vit que
-# dans l'environnement du service : jamais ici, jamais dans le code.
-# Runbook : docs/07-deploiement-render.md
+# Blueprint Render — Quantum MCP, implémentation unique server/ + service-tools.
 services:
   - type: web
     name: quantum-mcp
     runtime: node
     plan: free
     region: frankfurt
-    # Déploiement manuel tant que la phase OAuth n'est pas branchée :
-    # un push ne redéploie pas tout seul la passerelle publique.
     autoDeploy: false
     buildCommand: npm ci --ignore-scripts
     startCommand: npm start
-    healthCheckPath: /health
+    healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -21,13 +16,17 @@ services:
         value: production
       - key: HOST
         value: 0.0.0.0
-      # PORT est injecté par Render, ne pas le fixer ici.
-      - key: QUANTUM_GATEWAY_TOKEN
+      - key: QUANTUM_MCP_SECRET
         generateValue: true
-      # Scopes lecture seule du jeton opérateur (pré-OAuth, temporaire).
-      # Aucun scope d'action : chat:send / code:act / search:act restent
-      # hors de ce jeton, ils passeront par le consentement OAuth.
-      - key: QUANTUM_GATEWAY_SCOPES
-        value: "journal:read,quantum:hub:read,quantum:releases:read,quantum:chat:read,quantum:wiki:read,quantum:desktop:read"
-      - key: QUANTUM_GATEWAY_RATE_MAX
-        value: "120"
+      - key: QUANTUM_MCP_BRIDGE_SECRET
+        sync: false
+      - key: QUANTUM_MCP_BASE_URL
+        sync: false
+      - key: QUANTUM_CHAT_URL
+        value: https://quantum-chat-8wlu.onrender.com
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      - key: QUANTUM_MCP_TRUST_PROXY
+        value: "1"

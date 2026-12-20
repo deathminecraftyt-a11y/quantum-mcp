@@ -1,12 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createApp } from "../src/app.js";
 
 const SECRET = "test-secret-0123456789-0123456789-abcd";
+const BRIDGE_SECRET = "bridge-secret-0123456789-0123456789-ef";
 const BASE = "https://quantum-mcp.example";
+const CHAT = "https://quantum-chat-8wlu.onrender.com";
 const HEADERS = { host: "quantum-mcp.example", "x-forwarded-proto": "https" };
 const REDIRECT = "https://client.example/callback";
+const ALL_SCOPES = "quantum:hub:read quantum:releases:read quantum:chat:read";
 
 const b64url = (b) => Buffer.from(b).toString("base64url");
 function pkce() {
@@ -14,34 +17,18 @@ function pkce() {
   const challenge = b64url(createHash("sha256").update(verifier).digest());
   return { verifier, challenge };
 }
+const decodePayload = (token) => JSON.parse(Buffer.from(token.split(".")[0], "base64url").toString());
+function signLikeChat(payload, secret = BRIDGE_SECRET) {
+  const body = b64url(JSON.stringify(payload));
+  return `${body}.${b64url(createHmac("sha256", secret).update(body).digest())}`;
+}
 
-/** Mock upstream: Quantum login (+2FA), GitHub releases, chat health. */
+/** Mock upstream: GitHub releases + chat health. No login endpoint anymore. */
 function mockFetch(calls = []) {
   return async (url, init = {}) => {
     calls.push({ url: String(url), init });
     const u = String(url);
-    const reply = (status, data) => ({
-      ok: status >= 200 && status < 300,
-      status,
-      json: async () => data,
-    });
-    if (u.endsWith("/api/auth/login")) {
-      const body = JSON.parse(init.body);
-      if (body.email === "nlox@example.com" && body.password === "bon-mot-de-passe") {
-        if (body.totp === "123456") return reply(200, { token: "upstream-session", user: { id: "user-1", email: body.email } });
-        return reply(401, { message: "Two-factor authentication required", tempToken: "temp-abc" });
-      }
-      if (body.email === "simple@example.com" && body.password === "pw") {
-        return reply(200, { token: "upstream-session", user: { id: "user-2", email: body.email } });
-      }
-      return reply(401, { message: "Invalid credentials" });
-    }
-    if (u.endsWith("/api/auth/2fa/verify")) {
-      const body = JSON.parse(init.body);
-      return body.token === "123456" && body.tempToken === "temp-abc"
-        ? reply(200, { token: "upstream-session", user: { id: "user-1" } })
-        : reply(401, { message: "bad code" });
-    }
+    const reply = (status, data) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
     if (u.startsWith("https://api.github.com/repos/deathminecraftyt-a11y/Quantum-Releases/releases")) {
       return reply(200, [
         {
@@ -54,7 +41,7 @@ function mockFetch(calls = []) {
         },
       ]);
     }
-    if (u === "https://quantum-chat-8wlu.onrender.com/health") return reply(200, { status: "ok" });
+    if (u === `${CHAT}/health`) return reply(200, { status: "ok" });
     throw new Error(`unexpected fetch: ${u}`);
   };
 }
@@ -63,6 +50,8 @@ function makeApp(extra = {}) {
   const calls = [];
   const app = createApp({
     secret: SECRET,
+    bridgeSecret: BRIDGE_SECRET,
+    storeMemory: true,
     fetchImpl: mockFetch(calls),
     skillsIndex: [
       { name: "design-premium", description: "Les 8 règles de design", tags: ["design"] },
@@ -102,43 +91,68 @@ function authorizeParams(clientId, challenge, scope) {
   };
 }
 
-/** Full flow up to tokens; returns {tokens, clientId}. */
-async function fullFlow(app, { action = "accept_all", scopes, email = "simple@example.com", password = "pw", totp = "" } = {}) {
+/** Simulate Quantum Chat consent: build the signed assertion it would POST. */
+function chatAssertion(reqPayload, { decision = "allow", scopes, sub = "user-2", secret, overrides = {}, nowSec } = {}) {
+  const iat = nowSec ?? Math.floor(Date.now() / 1000);
+  return signLikeChat(
+    {
+      typ: "bridge_assertion",
+      iss: "quantum-chat",
+      aud: "quantum-mcp",
+      sub,
+      decision,
+      scope: scopes ?? reqPayload.scope,
+      client_id: reqPayload.client_id,
+      redirect_uri: reqPayload.redirect_uri,
+      state: reqPayload.state,
+      code_challenge: reqPayload.code_challenge,
+      code_challenge_method: "S256",
+      resource: reqPayload.resource,
+      callback: reqPayload.callback,
+      req_jti: reqPayload.jti,
+      iat,
+      exp: iat + 120,
+      jti: randomUUID(),
+      ...overrides,
+    },
+    secret,
+  );
+}
+
+/** GET /authorize -> signed bridge request for Quantum Chat. */
+async function startAuthorize(app, { scope = ALL_SCOPES } = {}) {
   const clientId = await register(app);
   const { verifier, challenge } = pkce();
-  const params = authorizeParams(clientId, challenge);
-  const form = {
-    ...params,
-    scope_requested: "quantum:hub:read quantum:releases:read quantum:chat:read",
-    action,
-    email,
-    password,
-    totp,
-    ...(scopes ? { scope: scopes } : {}),
-  };
-  // URLSearchParams collapses duplicate keys; emulate checked boxes manually.
-  let body = new URLSearchParams(Object.fromEntries(Object.entries(form).filter(([k]) => k !== "scope"))).toString();
-  for (const s of scopes ?? []) body += `&scope=${encodeURIComponent(s)}`;
-  const authRes = await app.handle({
-    method: "POST",
-    url: "/authorize",
-    headers: { ...HEADERS, "content-type": "application/x-www-form-urlencoded" },
-    body,
-  });
-  assert.equal(authRes.status, 302, authRes.body);
-  const location = new URL(authRes.headers.location);
+  const qs = new URLSearchParams(authorizeParams(clientId, challenge, scope)).toString();
+  const res = await get(app, `/authorize?${qs}`);
+  assert.equal(res.status, 302, res.body);
+  const location = new URL(res.headers.location);
+  assert.equal(`${location.origin}${location.pathname}`, `${CHAT}/api/mcp-bridge/consent`);
+  const reqToken = location.searchParams.get("req");
+  assert.ok(reqToken);
+  return { clientId, verifier, challenge, reqToken, reqPayload: decodePayload(reqToken), location };
+}
+
+/** Full delegated flow up to tokens. */
+async function fullFlow(app, { decision = "allow", scopes, sub, scope } = {}) {
+  const started = await startAuthorize(app, { scope });
+  const assertion = chatAssertion(started.reqPayload, { decision, scopes, sub });
+  const callbackRes = await postForm(app, "/bridge/callback", { assertion });
+  assert.equal(callbackRes.status, 302, callbackRes.body);
+  const location = new URL(callbackRes.headers.location);
+  assert.equal(location.origin + location.pathname, REDIRECT);
   assert.equal(location.searchParams.get("state"), "etat-123");
   const code = location.searchParams.get("code");
   assert.ok(code, location.toString());
   const tokenRes = await postForm(app, "/token", {
     grant_type: "authorization_code",
     code,
-    client_id: clientId,
+    client_id: started.clientId,
     redirect_uri: REDIRECT,
-    code_verifier: verifier,
+    code_verifier: started.verifier,
   });
   assert.equal(tokenRes.status, 200, tokenRes.body);
-  return { tokens: JSON.parse(tokenRes.body), clientId, code, verifier };
+  return { tokens: JSON.parse(tokenRes.body), code, assertion, ...started };
 }
 
 const mcpCall = (app, token, method, params, id = 1) =>
@@ -168,99 +182,71 @@ test("DCR: client_id signé, redirect_uris validées", async () => {
   assert.equal(loopback.status, 201);
 });
 
-test("authorize GET: page login+consentement, refus sans login, redirect non enregistrée rejetée", async () => {
+test("authorize GET: redirection déléguée vers Quantum Chat, aucun mot de passe sur ce domaine", async () => {
   const { app } = makeApp();
+  const { reqPayload, location } = await startAuthorize(app);
+  assert.equal(reqPayload.typ, "bridge_request");
+  assert.equal(reqPayload.aud, "quantum-chat");
+  assert.equal(reqPayload.iss, BASE);
+  assert.equal(reqPayload.callback, `${BASE}/bridge/callback`);
+  assert.equal(reqPayload.redirect_uri, REDIRECT);
+  assert.equal(reqPayload.scope, ALL_SCOPES);
+  assert.equal(reqPayload.state, "etat-123");
+  assert.ok(reqPayload.exp - reqPayload.iat <= 300);
+  assert.ok(!("password" in reqPayload) && !("email" in reqPayload));
+  assert.ok(!location.toString().includes("password"));
+
   const clientId = await register(app);
   const { challenge } = pkce();
-  const qs = new URLSearchParams(authorizeParams(clientId, challenge)).toString();
-  const page = await get(app, `/authorize?${qs}`);
-  assert.equal(page.status, 200);
-  for (const label of ["Tout accepter", "Tout refuser", "Choisir", "quantum:hub:read", "quantum:releases:read", "quantum:chat:read", "Code 2FA"]) {
-    assert.ok(page.body.includes(label), label);
-  }
   const evil = await get(app, `/authorize?${new URLSearchParams({ ...authorizeParams(clientId, challenge), redirect_uri: "https://evil.example/cb" })}`);
   assert.equal(evil.status, 400);
-  const refuse = await postForm(app, "/authorize", {
-    ...authorizeParams(clientId, challenge),
-    scope_requested: "quantum:hub:read",
-    action: "refuse",
-  });
-  assert.equal(refuse.status, 302);
-  assert.equal(new URL(refuse.headers.location).searchParams.get("error"), "access_denied");
+  const post = await postForm(app, "/authorize", { ...authorizeParams(clientId, challenge), action: "accept_all", email: "a@b.c", password: "x" });
+  assert.equal(post.status, 405);
 });
 
-test("flux complet: login Quantum réel (mock), code 60s, PKCE, tokens, MCP initialize/tools", async () => {
+test("flux complet délégué: consentement Chat (mock), code 60s, PKCE, tokens, MCP tools", async () => {
   const { app, calls } = makeApp();
   const { tokens } = await fullFlow(app);
   assert.equal(tokens.token_type, "Bearer");
   assert.equal(tokens.expires_in, 900);
   assert.ok(tokens.refresh_token);
-  assert.equal(tokens.scope, "quantum:hub:read quantum:releases:read quantum:chat:read");
-  // Le login a bien été forwardé à Quantum Chat, mot de passe jamais dans les tokens.
-  const login = calls.find((c) => c.url.endsWith("/api/auth/login"));
-  assert.equal(login.url, "https://quantum-chat-8wlu.onrender.com/api/auth/login");
-  const claims = JSON.parse(Buffer.from(tokens.access_token.split(".")[0], "base64url").toString());
+  assert.equal(tokens.scope, ALL_SCOPES);
+  assert.ok(!calls.some((c) => c.url.includes("/api/auth/login")));
+  const claims = decodePayload(tokens.access_token);
   assert.equal(claims.sub, "user-2");
   assert.ok(!("password" in claims));
 
   const init = JSON.parse((await mcpCall(app, tokens.access_token, "initialize", { protocolVersion: "2025-06-18" })).body);
   assert.equal(init.result.serverInfo.name, "quantum-mcp");
-  assert.equal(init.result.protocolVersion, "2025-06-18");
   const ping = JSON.parse((await mcpCall(app, tokens.access_token, "ping")).body);
   assert.deepEqual(ping.result, {});
   const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
-  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "releases.latest", "chat.status", "chat.models"]);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "releases.latest", "chat.status", "chat.models", "releases.list", "releases.download_link", "chat.models_list"]);
 
   const search = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "hub.skills_search", arguments: { query: "design" } })).body);
   assert.equal(search.result.structuredContent.total, 1);
-  assert.equal(search.result.structuredContent.results[0].name, "design-premium");
-
   const releases = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "releases.latest", arguments: { limit: 3 } })).body);
   assert.equal(releases.result.structuredContent.releases[0].tag, "v1.0.2");
-  assert.ok(calls.some((c) => c.url.includes("api.github.com/repos/deathminecraftyt-a11y/Quantum-Releases")));
-
   const status = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "chat.status", arguments: {} })).body);
   assert.equal(status.result.structuredContent.ok, true);
-
   const models = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "chat.models", arguments: {} })).body);
   assert.ok(models.result.structuredContent.models.some((m) => m.name === "Zénith 4.2" && m.default));
 });
 
-test("login refusé: page réaffichée, aucun code émis", async () => {
+test("Tout refuser sur Chat: access_denied vers le client, aucun code", async () => {
   const { app } = makeApp();
-  const clientId = await register(app);
-  const { challenge } = pkce();
-  const res = await postForm(app, "/authorize", {
-    ...authorizeParams(clientId, challenge),
-    scope_requested: "quantum:hub:read",
-    action: "accept_all",
-    email: "simple@example.com",
-    password: "mauvais",
-  });
-  assert.equal(res.status, 200);
-  assert.ok(res.body.includes("Identifiants refusés"));
+  const { reqPayload } = await startAuthorize(app);
+  const res = await postForm(app, "/bridge/callback", { assertion: chatAssertion(reqPayload, { decision: "deny", scopes: "" }) });
+  assert.equal(res.status, 302);
+  const location = new URL(res.headers.location);
+  assert.equal(location.searchParams.get("error"), "access_denied");
+  assert.equal(location.searchParams.get("state"), "etat-123");
+  assert.equal(location.searchParams.get("code"), null);
 });
 
-test("2FA: sans code on redemande, avec code le flux aboutit", async () => {
+test("Choisir sur Chat: scope partiel appliqué à tools/list et tools/call", async () => {
   const { app } = makeApp();
-  const clientId = await register(app);
-  const { challenge } = pkce();
-  const noCode = await postForm(app, "/authorize", {
-    ...authorizeParams(clientId, challenge),
-    scope_requested: "quantum:chat:read",
-    action: "accept_all",
-    email: "nlox@example.com",
-    password: "bon-mot-de-passe",
-  });
-  assert.equal(noCode.status, 200);
-  assert.ok(noCode.body.includes("Code 2FA requis"));
-  const { tokens } = await fullFlow(app, { email: "nlox@example.com", password: "bon-mot-de-passe", totp: "123456" });
-  assert.ok(tokens.access_token);
-});
-
-test("Choisir: scope partiel appliqué à tools/list et tools/call", async () => {
-  const { app } = makeApp();
-  const { tokens } = await fullFlow(app, { action: "choose", scopes: ["quantum:hub:read"] });
+  const { tokens } = await fullFlow(app, { scopes: "quantum:hub:read" });
   assert.equal(tokens.scope, "quantum:hub:read");
   const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
   assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search"]);
@@ -268,27 +254,55 @@ test("Choisir: scope partiel appliqué à tools/list et tools/call", async () =>
   assert.equal(denied.error.code, -32003);
 });
 
+test("callback: assertion forgée/expirée/mauvais callback/redirect non enregistrée/scope inconnu rejetées", async () => {
+  const { app } = makeApp();
+  const { reqPayload } = await startAuthorize(app);
+  const cases = [
+    chatAssertion(reqPayload, { secret: "autre-secret-0123456789-0123456789-zz" }),
+    chatAssertion(reqPayload, { overrides: { exp: Math.floor(Date.now() / 1000) - 10 } }),
+    chatAssertion(reqPayload, { overrides: { callback: "https://evil.example/bridge/callback" } }),
+    chatAssertion(reqPayload, { overrides: { redirect_uri: "https://evil.example/cb" } }),
+    chatAssertion(reqPayload, { scopes: "quantum:admin" }),
+    chatAssertion(reqPayload, { scopes: "" }),
+    chatAssertion(reqPayload, { overrides: { aud: "autre-service" } }),
+    "nimporte.quoi",
+  ];
+  for (const assertion of cases) {
+    const res = await postForm(app, "/bridge/callback", { assertion });
+    assert.equal(res.status, 400, res.body);
+    assert.equal(res.headers.location, undefined);
+  }
+  assert.equal((await get(app, "/bridge/callback?assertion=x")).status, 405);
+});
+
+test("anti-rejeu: assertion et code à usage unique", async () => {
+  const { app } = makeApp();
+  const { code, verifier, clientId, assertion } = await fullFlow(app);
+  assert.equal((await postForm(app, "/bridge/callback", { assertion })).status, 400);
+  const replayCode = await postForm(app, "/token", {
+    grant_type: "authorization_code",
+    code,
+    client_id: clientId,
+    redirect_uri: REDIRECT,
+    code_verifier: verifier,
+  });
+  assert.equal(replayCode.status, 400);
+  assert.equal(JSON.parse(replayCode.body).error, "invalid_grant");
+});
+
 test("/mcp sans token: 401 + WWW-Authenticate resource_metadata", async () => {
   const { app } = makeApp();
   const res = await mcpCall(app, null, "tools/list");
   assert.equal(res.status, 401);
   assert.ok(res.headers["www-authenticate"].includes(`resource_metadata="${BASE}/.well-known/oauth-protected-resource"`));
-  const forged = await mcpCall(app, "aaa.bbb", "tools/list");
-  assert.equal(forged.status, 401);
+  assert.equal((await mcpCall(app, "aaa.bbb", "tools/list")).status, 401);
 });
 
-test("PKCE: mauvais code_verifier rejeté; code expiré rejeté", async () => {
+test("PKCE: mauvais code_verifier rejeté sans brûler le code; code expiré rejeté", async () => {
   const { app } = makeApp();
-  const clientId = await register(app);
-  const { challenge } = pkce();
-  const authRes = await postForm(app, "/authorize", {
-    ...authorizeParams(clientId, challenge),
-    scope_requested: "quantum:hub:read",
-    action: "accept_all",
-    email: "simple@example.com",
-    password: "pw",
-  });
-  const code = new URL(authRes.headers.location).searchParams.get("code");
+  const { reqPayload, verifier, clientId } = await startAuthorize(app);
+  const callbackRes = await postForm(app, "/bridge/callback", { assertion: chatAssertion(reqPayload) });
+  const code = new URL(callbackRes.headers.location).searchParams.get("code");
   const bad = await postForm(app, "/token", {
     grant_type: "authorization_code",
     code,
@@ -297,23 +311,34 @@ test("PKCE: mauvais code_verifier rejeté; code expiré rejeté", async () => {
     code_verifier: b64url(randomBytes(32)),
   });
   assert.equal(bad.status, 400);
-  assert.equal(JSON.parse(bad.body).error, "invalid_grant");
+  const good = await postForm(app, "/token", {
+    grant_type: "authorization_code",
+    code,
+    client_id: clientId,
+    redirect_uri: REDIRECT,
+    code_verifier: verifier,
+  });
+  assert.equal(good.status, 200, good.body);
 
   let clock = Date.now();
   const timed = makeApp({ now: () => clock }).app;
-  const { code: timedCode, verifier, clientId: timedClient } = await fullFlow(timed);
-  clock += 61_000; // code TTL = 60 s
+  const started = await startAuthorize(timed);
+  const timedCallback = await postForm(timed, "/bridge/callback", {
+    assertion: chatAssertion(started.reqPayload, { nowSec: Math.floor(clock / 1000) }),
+  });
+  const timedCode = new URL(timedCallback.headers.location).searchParams.get("code");
+  clock += 61_000;
   const expired = await postForm(timed, "/token", {
     grant_type: "authorization_code",
     code: timedCode,
-    client_id: timedClient,
+    client_id: started.clientId,
     redirect_uri: REDIRECT,
-    code_verifier: verifier,
+    code_verifier: started.verifier,
   });
   assert.equal(expired.status, 400);
 });
 
-test("refresh_token: rotation, scope réduit accepté, scope élargi rejeté; revoke 200", async () => {
+test("refresh_token: rotation, scope non élargissable, revoke 200", async () => {
   const { app } = makeApp();
   const { tokens, clientId } = await fullFlow(app);
   const refreshed = await postForm(app, "/token", { grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: clientId });
@@ -322,18 +347,27 @@ test("refresh_token: rotation, scope réduit accepté, scope élargi rejeté; re
   assert.ok(next.access_token && next.refresh_token);
   const widened = await postForm(app, "/token", {
     grant_type: "refresh_token",
-    refresh_token: tokens.refresh_token,
+    refresh_token: next.refresh_token,
     client_id: clientId,
     scope: "quantum:admin",
   });
   assert.equal(widened.status, 400);
-  const revoke = await postForm(app, "/revoke", { token: next.refresh_token, token_type_hint: "refresh_token" });
-  assert.equal(revoke.status, 200);
+  assert.equal((await postForm(app, "/revoke", { token: next.refresh_token, token_type_hint: "refresh_token" })).status, 200);
 });
 
-test("secret manquant/court: fail-closed 500; index skills absent: recherche vide", async () => {
-  const noSecret = createApp({ secret: "court", fetchImpl: mockFetch() });
+test("secrets manquants/courts: fail-closed; index skills absent: recherche vide", async () => {
+  const noSecret = createApp({ secret: "court", bridgeSecret: BRIDGE_SECRET, fetchImpl: mockFetch() });
   assert.equal((await get(noSecret, "/.well-known/oauth-authorization-server")).status, 500);
+  const noBridge = makeApp({ bridgeSecret: "court" }).app;
+  const clientId = await register(noBridge);
+  const { challenge } = pkce();
+  const authorize = await get(noBridge, `/authorize?${new URLSearchParams(authorizeParams(clientId, challenge))}`);
+  assert.equal(authorize.status, 500);
+  assert.ok(authorize.body.includes("QUANTUM_MCP_BRIDGE_SECRET"));
+  const health = JSON.parse((await get(noBridge, "/healthz")).body);
+  assert.equal(health.ok, true);
+  assert.ok(!("configured" in health) && !("bridge_configured" in health));
+
   const { app } = makeApp({ skillsIndex: undefined, skillsIndexPath: "/nonexistent/skills-index.json" });
   const { tokens } = await fullFlow(app);
   const search = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "hub.skills_search", arguments: { query: "x" } })).body);

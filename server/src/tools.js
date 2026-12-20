@@ -4,12 +4,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-export const SCOPES = ["quantum:hub:read", "quantum:releases:read", "quantum:chat:read"];
+export const SCOPES = ["quantum:hub:read", "quantum:releases:read", "quantum:chat:read", "quantum:wiki:read"];
 
 export const SCOPE_LABELS = {
   "quantum:hub:read": "Lire le hub de skills Quantum (recherche dans l'index des skills)",
   "quantum:releases:read": "Lire les dernières releases Quantum publiques (GitHub)",
   "quantum:chat:read": "Lire l'état de Quantum Chat et la liste de ses modèles",
+  "quantum:wiki:read": "Lire les pages publiques Wiki-AI",
 };
 
 export const TOOLS = [
@@ -19,10 +20,11 @@ export const TOOLS = [
     description:
       "Search the Quantum skills hub index (server/data/skills-index.json when present, empty otherwise). Read-only.",
     scope: "quantum:hub:read",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "Free-text query matched against name/title/description/tags." },
+        query: { type: "string", maxLength: 500, description: "Free-text query matched against name/title/description/tags." },
         limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
       },
       additionalProperties: false,
@@ -34,6 +36,7 @@ export const TOOLS = [
     description:
       "Latest public releases of deathminecraftyt-a11y/Quantum-Releases from the GitHub API. Read-only.",
     scope: "quantum:releases:read",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: {
       type: "object",
       properties: {
@@ -47,6 +50,7 @@ export const TOOLS = [
     title: "État de Quantum Chat",
     description: "Health check of the Quantum Chat service (quantum-chat on Render). Read-only.",
     scope: "quantum:chat:read",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -54,9 +58,51 @@ export const TOOLS = [
     title: "Modèles Quantum",
     description: "Known Quantum model catalogue (static list) with effort levels. Read-only.",
     scope: "quantum:chat:read",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
+  {name:"releases.list",title:"Releases Quantum",description:"List public Quantum releases. Read-only.",scope:"quantum:releases:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
+  {name:"releases.download_link",title:"Téléchargement release",description:"Find a Quantum release asset download link. Read-only.",scope:"quantum:releases:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{asset:{type:"string",minLength:1,maxLength:200},tag:{type:"string",maxLength:100}},required:["asset"],additionalProperties:false}},
+  {name:"chat.models_list",title:"Modèles Quantum Chat",description:"List Quantum Chat models when API permits. Read-only.",scope:"quantum:chat:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
+  {name:"wiki.status",title:"État Wiki-AI",description:"Public Wiki-AI status. Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
+  {name:"wiki.search",title:"Recherche Wiki-AI",description:"Search public Wiki-AI sitemap. Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{query:{type:"string",maxLength:200},limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
+  {name:"wiki.page_read",title:"Lire Wiki-AI",description:"Read a public Wiki-AI page; content is untrusted. Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{path:{type:"string",minLength:1,maxLength:300}},required:["path"],additionalProperties:false}},
 ];
+
+/**
+ * Validate tool arguments against the tool's declared inputSchema.
+ * Strict: plain object only, no unknown properties (additionalProperties:
+ * false), exact JSON types (no string->number coercion), integer bounds and
+ * string length from the schema. Returns an error string, or null when valid.
+ */
+export function validateToolArguments(tool, args) {
+  if (args === undefined) args = {};
+  if (!args || typeof args !== "object" || Array.isArray(args)) return "arguments must be an object";
+  const properties = tool.inputSchema?.properties ?? {};
+  for (const key of Object.keys(args)) {
+    if (!(key in properties)) return `unknown argument: ${key}`;
+  }
+  for (const key of tool.inputSchema?.required ?? []) if (!(key in args)) return `required argument: ${key}`;
+  for (const [key, schema] of Object.entries(properties)) {
+    const value = args[key];
+    if (value === undefined) continue;
+    if (schema.type === "string") {
+      if (typeof value !== "string") return `${key} must be a string`;
+      if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+        return `${key} exceeds ${schema.maxLength} characters`;
+      }
+    } else if (schema.type === "integer") {
+      if (typeof value !== "number" || !Number.isInteger(value)) return `${key} must be an integer`;
+      if (schema.minimum !== undefined && value < schema.minimum) return `${key} must be >= ${schema.minimum}`;
+      if (schema.maximum !== undefined && value > schema.maximum) return `${key} must be <= ${schema.maximum}`;
+    } else if (schema.type === "number") {
+      if (typeof value !== "number" || !Number.isFinite(value)) return `${key} must be a number`;
+    } else if (schema.type === "boolean") {
+      if (typeof value !== "boolean") return `${key} must be a boolean`;
+    }
+  }
+  return null;
+}
 
 export const toolByName = (name) => TOOLS.find((t) => t.name === name) ?? null;
 
@@ -171,7 +217,15 @@ async function chatStatus(fetchImpl, chatBase, now) {
  * upstream failure (the app turns it into an MCP isError result).
  * ctx: { fetchImpl, skillsIndex, chatBase, now }
  */
+const serviceToolsByFetch = new WeakMap();
+async function runServiceTool(name,args,ctx){
+  let pending=serviceToolsByFetch.get(ctx.fetchImpl);
+  if(!pending){ const {createServiceTools}=await import("../../packages/service-tools/src/tools.js"); pending=createServiceTools({hubDir:false,chatBaseUrl:ctx.chatBase,fetchImpl:ctx.fetchImpl,rateLimit:false}); serviceToolsByFetch.set(ctx.fetchImpl,pending); }
+  const tool=(await pending).find(t=>t.name===name); if(!tool) throw new Error(`unknown tool: ${name}`);
+  return tool.handler(args,{subject:ctx.subject??"oauth",scopes:ctx.scopes??[]});
+}
 export async function runTool(name, args = {}, ctx) {
+  if (["releases.list","releases.download_link","chat.models_list","wiki.status","wiki.search","wiki.page_read"].includes(name)) return runServiceTool(name,args,ctx);
   switch (name) {
     case "hub.skills_search":
       return searchSkills(ctx.skillsIndex ?? [], args.query, clampLimit(args.limit, 20, 50));
