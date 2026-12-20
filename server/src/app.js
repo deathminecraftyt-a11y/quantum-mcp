@@ -92,11 +92,20 @@ export function createApp(options = {}) {
   const clientTtlSec = options.clientTtlSec ?? 90 * 24 * 3600;
   const maxBatch = options.maxBatch ?? MAX_BATCH;
   const rateLimits = {
-    wikiLinkGet: { limit: 30, windowSec: 600 },
+    // GET liaison: chaque ouverture compte 2 GET (start 303 + page) et les
+    // aperçus/prefetch des apps de chat en ajoutent — 30/10 min bloquait
+    // l'opérateur légitime (bug 2026-12-20). Clé par sujet signé ci-dessous.
+    wikiLinkGet: { limit: 120, windowSec: 600 },
     wikiLinkPost: { limit: 10, windowSec: 600 },
     ...DEFAULT_RATE_LIMITS, ...(options.rateLimits ?? {}),
   };
-  const trustProxy = options.trustProxy ?? process.env.QUANTUM_MCP_TRUST_PROXY === "1";
+  // Sur Vercel, la plateforme écrase x-forwarded-for/x-real-ip avec la vraie
+  // IP cliente (anti-spoofing documenté) : sans trust-proxy, toutes les
+  // requêtes partagent le seau de l'IP du proxy et les limites par IP
+  // bloquent tout le monde ensemble. QUANTUM_MCP_TRUST_PROXY=0 force off.
+  const trustProxy = options.trustProxy ??
+    (process.env.QUANTUM_MCP_TRUST_PROXY === "1" ||
+      (process.env.VERCEL === "1" && process.env.QUANTUM_MCP_TRUST_PROXY !== "0"));
   const corsOrigins = new Set([
     // Muse's OAuth/MCP client origin (exact, never wildcard).
     "https://agent.meta.ai",
@@ -1076,14 +1085,24 @@ export function createApp(options = {}) {
             error: "Liaison Wiki-AI non configurée côté serveur (fail-closed).",
           }), { "set-cookie": clearCookie });
         }
+        // Limites par sujet opérateur signé, pas seulement par IP : derrière
+        // un proxy/NAT partagé, le seau IP bloquait l'opérateur légitime
+        // (rate_limited 2026-12-20). Les requêtes non signées restent
+        // limitées par IP. Réponse 429 en page HTML, jamais du JSON brut.
+        const subjectKey = (sub) => hashId(secret, `wiki-operator:${sub}`);
+        const tooManyPage = (retryAfterSec) => page(429, renderWikiLinkPage({
+          error: `Trop de requêtes, réessaie dans environ ${Math.max(1, Math.ceil(retryAfterSec / 60))} minute(s).`,
+        }), { "retry-after": String(Math.max(1, retryAfterSec)) });
         if (method === "GET" && path === "/wiki/link" && parsed.searchParams.has("start")) {
-          const limit = await rateCheck(`wiki-link-get:${ipKey(ip)}`, rateLimits.wikiLinkGet);
-          if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
           const token = parsed.searchParams.get("start") ?? "";
           const claims = verify(token, secret, {
             typ: "wiki_link_start", nowSec: nowSec(), requireExp: true,
             iss: base, aud: `${base}/wiki/link`,
           });
+          const limit = claims?.sub && wikiOperatorAllowed(claims.sub)
+            ? await rateCheck(`wiki-link-get-sub:${subjectKey(claims.sub)}`, rateLimits.wikiLinkGet)
+            : await rateCheck(`wiki-link-get:${ipKey(ip)}`, rateLimits.wikiLinkGet);
+          if (!limit.allowed) return tooManyPage(limit.retryAfterSec);
           // Ne pas consommer au GET : les aperçus/prefetch des applications
           // de chat et les doubles ouvertures mobiles brûlaient le lien
           // avant l'utilisateur (bug 2026-12-20). L'ouverture est
@@ -1129,16 +1148,20 @@ export function createApp(options = {}) {
           }), { "set-cookie": clearCookie });
         }
         if (method === "GET" && path === "/wiki/link") {
-          const limit = await rateCheck(`wiki-link-get:${ipKey(ip)}`, rateLimits.wikiLinkGet);
-          if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+          const limit = await rateCheck(
+            `wiki-link-get-sub:${subjectKey(sessionClaims.sub)}`, rateLimits.wikiLinkGet);
+          if (!limit.allowed) return tooManyPage(limit.retryAfterSec);
           const result = await wikiLink.handleHttp({
             method, path, subject: sessionClaims.sub, origin, baseUrl: base,
           });
           return { ...result, headers: { ...result.headers, ...pageHeaders() } };
         }
         if (method === "POST" && (path === "/wiki/link" || path === "/wiki/unlink")) {
-          const limit = await rateCheck(`wiki-link-post:${ipKey(ip)}`, rateLimits.wikiLinkPost);
-          if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+          // POST mot de passe : limite par sujet opérateur (session signée
+          // requise) — protège le compte dédié sans seau IP partagé.
+          const limit = await rateCheck(
+            `wiki-link-post-sub:${subjectKey(sessionClaims.sub)}`, rateLimits.wikiLinkPost);
+          if (!limit.allowed) return tooManyPage(limit.retryAfterSec);
           const { data, error } = parseBody(lower, body, ["application/x-www-form-urlencoded"]);
           if (error) {
             return page(400, renderWikiLinkPage({ error: "Formulaire invalide : rouvre la page de liaison." }));

@@ -28,7 +28,7 @@ function signLikeChat(payload) {
   return `${body}.${b64url(createHmac("sha256", BRIDGE_SECRET).update(body).digest())}`;
 }
 
-function makeApp({ role = "user", allowedRoles = "" } = {}) {
+function makeApp({ role = "user", allowedRoles = "", rateLimits = undefined } = {}) {
   const store = new FakeUpstashStore();
   const calls = [];
   let seq = 0;
@@ -67,6 +67,7 @@ function makeApp({ role = "user", allowedRoles = "" } = {}) {
     store,
     fetchImpl,
     skillsIndex: [],
+    rateLimits,
     wikiOperatorSubjects: ["user-2"],
     wikiLinkConfig: {
       supabaseUrl: "https://wiki-test.supabase.co",
@@ -282,4 +283,36 @@ test("rôle service_role toujours refusé même si admin autorisé", async () =>
   }, { cookie, origin: BASE });
   assert.equal(res.status, 400, res.body);
   assert.equal(await store.get("wiki-link:v1:record"), null);
+});
+
+test("rate-limit liaison: seau IP épuisé ne bloque pas le lien signé valide (bug 2026-12-20)", async () => {
+  const { app } = makeApp({
+    rateLimits: {
+      wikiLinkGet: { limit: 3, windowSec: 600 },
+      wikiLinkPost: { limit: 1, windowSec: 600 },
+    },
+  });
+  // Liens invalides: limités par IP, 429 en page HTML (jamais JSON brut).
+  for (let i = 0; i < 3; i += 1) {
+    assert.equal((await get(app, "/wiki/link?start=invalide")).status, 401);
+  }
+  const blocked = await get(app, "/wiki/link?start=invalide");
+  assert.equal(blocked.status, 429);
+  assert.match(blocked.headers["content-type"], /text\/html/);
+  assert.match(blocked.body, /Trop de requêtes/);
+  assert.ok(blocked.headers["retry-after"]);
+
+  // Le lien signé de l'opérateur a son propre seau par sujet: il s'ouvre
+  // malgré le seau IP épuisé, en double ouverture (prefetch + réel).
+  const token = await tokenFor(app);
+  const started = await callTool(app, token, "wiki.link_start", { approved: true });
+  const startUrl = new URL(started.structuredContent.link_url);
+  const opened = await get(app, `${startUrl.pathname}${startUrl.search}`);
+  assert.equal(opened.status, 303, opened.body);
+  const replay = await get(app, `${startUrl.pathname}${startUrl.search}`);
+  assert.equal(replay.status, 303, replay.body);
+  const cookie = opened.headers["set-cookie"].split(";")[0];
+  const page = await get(app, "/wiki/link", { cookie });
+  assert.equal(page.status, 200, page.body);
+  assert.ok(page.body.includes('type="password"'));
 });
