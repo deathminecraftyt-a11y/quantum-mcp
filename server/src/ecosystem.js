@@ -1,0 +1,126 @@
+// Écosystème Quantum : catalogue des services + spaces Wiki-AI.
+// Audit 2026-12-20 (Quantum AI / Wiki-AI / Quantum Search). Lecture publique
+// uniquement ici ; l'écriture Wiki passe par des brouillons proposés
+// (wiki.draft_propose) jamais publiés directement.
+import { createHash } from "node:crypto";
+
+export const WIKI_BASE = "https://wiki-ai.lovable.app";
+export const CHAT_BASE = "https://quantum-chat-8wlu.onrender.com";
+
+// 15 spaces Wiki-AI (src/lib/quantum/spaces.ts du repo wiki-ai).
+export const WIKI_SPACES = [
+  { id: "store", name: "Quantum Store", route: "/store", status: "available", ai: "local", description: "Logiciels libres et commandes d'installation" },
+  { id: "tools", name: "Quantum Tools", route: "/tools", status: "available", ai: "local", description: "Utilitaires PDF, image, texte et données 100% locaux" },
+  { id: "ai", name: "Quantum AI Studio", route: "/ai-studio", status: "available", ai: "required", description: "Modèles ouverts, prompts et assistant local" },
+  { id: "browser", name: "Navigateur", route: "/browser", status: "available", ai: "optional", description: "Navigateur privé anti-traqueurs" },
+  { id: "creative", name: "Quantum Creative", route: "/creative", status: "available", ai: "local", description: "Création visuelle, palettes, éditeur SVG" },
+  { id: "studio", name: "Studio Vidéo", route: "/studio", status: "partial", ai: "optional", description: "Studio vidéo VidéoFlow (service auto-hébergé requis)" },
+  { id: "office", name: "Quantum Office", route: "/office", status: "available", ai: "local", description: "Documents, tableur, notes 100% locaux" },
+  { id: "lab", name: "Quantum Lab", route: "/lab", status: "available", ai: "local", description: "Calculatrice, traceur, algèbre, chimie, cahier" },
+  { id: "signature", name: "Quantum Signature", route: "/signature", status: "available", ai: "local", description: "Signature électronique locale + certificat PDF" },
+  { id: "approvals", name: "Quantum Approbations", route: "/approvals", status: "available", ai: "local", description: "Circuits de validation locaux" },
+  { id: "chat", name: "Quantum Chat (Wiki)", route: "/chat", status: "available", ai: "local", description: "Messagerie locale entre utilisateurs" },
+  { id: "edukids", name: "EduKids", route: "/edukids", status: "available", ai: "local", description: "Éducation : fiches, quiz/QCM, flashcards, podcasts, coach — installable, sans compte" },
+  { id: "wiki", name: "Wiki AI", route: "/encyclopedia", status: "available", ai: "optional", description: "Encyclopédie collaborative bilingue (articles, révisions, modération, quiz)" },
+  { id: "settings", name: "Paramètres", route: "/settings", status: "available", ai: "local", description: "Langue et préférences Wiki AI" },
+  { id: "admin", name: "Administrator Tools", route: "/admin-tools", status: "available", ai: "local", description: "Administration protégée par mot de passe" },
+];
+
+export const ECOSYSTEM_SERVICES = [
+  { id: "quantum-ai", name: "Quantum AI / Quantum Chat", url: CHAT_BASE, kind: "chat", access: "compte Quantum (login + 2FA), inscriptions fermées", mcp: ["chat.status", "chat.models", "chat.models_list", "chat.features"] },
+  { id: "wiki-ai", name: "Wiki-AI + spaces", url: WIKI_BASE, kind: "wiki+spaces", access: "public en lecture, compte Supabase pour écrire (brouillons relus)", mcp: ["wiki.status", "wiki.search", "wiki.page_read", "wiki.spaces_list", "wiki.space_read", "wiki.draft_propose"] },
+  { id: "quantum-search", name: "Quantum Search (Android)", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "navigateur Android", access: "APK public, données locales, appareil à lier pour piloter", mcp: ["search.status", "search.capabilities"] },
+  { id: "hub", name: "Hub skills Quantum", url: null, kind: "skills", access: "repo privé, index via MCP", mcp: ["hub.skills_search"] },
+  { id: "releases", name: "Quantum Releases", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "releases", access: "public GitHub", mcp: ["releases.latest", "releases.list", "releases.download_link"] },
+  { id: "quantum-mcp", name: "Quantum MCP", url: "https://quantum-mcp-nlox.vercel.app/mcp", kind: "mcp", access: "OAuth compte Quantum, Tout accepter/Choisir/Tout refuser", mcp: ["ecosystem.services", "ecosystem.status"] },
+  { id: "quantum-optimus", name: "Quantum AI (Lovable)", url: "https://quantum-optimus.lovable.app", kind: "web", access: "public (ancienne version servie, publication Lovable en échec)", mcp: [] },
+  { id: "trustpilot", name: "Trustpilot Quantum", url: "https://www.trustpilot.com/review/quantum-chat-8wlu.onrender.com", kind: "présence", access: "public", mcp: [] },
+];
+
+export function wikiSpacesList() {
+  return { base_url: WIKI_BASE, total: WIKI_SPACES.length, spaces: WIKI_SPACES.map((s) => ({ ...s, url: WIKI_BASE + s.route })) };
+}
+
+export async function wikiSpaceRead(fetchImpl, spaceId) {
+  const space = WIKI_SPACES.find((s) => s.id === spaceId);
+  if (!space) throw new Error(`space inconnu: ${spaceId} (parmi: ${WIKI_SPACES.map((s) => s.id).join(", ")})`);
+  const url = WIKI_BASE + space.route;
+  let reachable = false, http_status = null, title = null;
+  try {
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(8000) });
+    http_status = res.status; reachable = res.ok;
+    const html = await res.text().catch(() => "");
+    title = /<title>([^<]{1,200})<\/title>/i.exec(html)?.[1]?.trim() ?? null;
+  } catch { /* reachable reste false */ }
+  return { space: { ...space, url }, reachable, http_status, page_title: title, note: "Contenu public seulement ; les données locales du space (localStorage) ne sont pas synchronisées serveur." };
+}
+
+export function ecosystemServices() {
+  return { total: ECOSYSTEM_SERVICES.length, services: ECOSYSTEM_SERVICES };
+}
+
+export async function ecosystemStatus(fetchImpl, now) {
+  const targets = ECOSYSTEM_SERVICES.filter((s) => s.url && !s.url.endsWith("/mcp"));
+  const checks = await Promise.allSettled(targets.map(async (s) => {
+    const started = now();
+    try {
+      const res = await fetchImpl(s.url, { signal: AbortSignal.timeout(8000) });
+      return { id: s.id, name: s.name, url: s.url, ok: res.ok, http_status: res.status, latency_ms: Math.max(0, now() - started) };
+    } catch (err) {
+      return { id: s.id, name: s.name, url: s.url, ok: false, http_status: null, latency_ms: Math.max(0, now() - started), error: err?.name ?? "fetch_failed" };
+    }
+  }));
+  return { checked_at: new Date(now()).toISOString(), services: checks.map((c) => c.value) };
+}
+
+export function searchStatus() {
+  return {
+    service: "quantum-search",
+    platform: "Android (WebView Blink + Kotlin), desktop Electron",
+    latest_known_release: { version: "0.3.0", build: 93, published_at: "2026-12-17", download: "https://github.com/deathminecraftyt-a11y/Quantum-Releases" },
+    device_linked: false,
+    note: "Aucun appareil lié au MCP pour l'instant : lecture/pilotage des onglets indisponibles tant que l'appairage (QR/compte Quantum) n'est pas fait dans l'app. Données locales (historique, favoris, QSYNC1) jamais exposées sans liaison.",
+  };
+}
+
+export function searchCapabilities() {
+  return {
+    adapter: "@quantum/search-adapter 1.1.0",
+    capabilities: ["tabs.list", "page.read", "page.screenshot", "page.navigate", "page.click", "page.type"],
+    planned_read: ["search.tabs_list", "search.tab_read", "search.tab_screenshot", "search.page_search", "search.history_search", "search.bookmarks_list", "search.shields_status", "search.downloads_list", "search.backup_status"],
+    planned_write: ["search.tab_open", "search.tab_navigate", "search.tab_close", "search.page_click", "search.page_type", "search.page_scroll", "search.web_search", "search.bookmark_add", "search.bookmark_remove"],
+    hard_blocks: ["onglets privés jamais listés/lus/pilotés", "mots de passe/OTP/paiement bloqués", "approbation par action pour navigate/click/type", "coffre/QSYNC1/cookies jamais exposés"],
+    device_linked: false,
+  };
+}
+
+export function chatFeatures() {
+  return {
+    service: "quantum-chat",
+    url: CHAT_BASE,
+    models: ["Nano", "Zénith 4.2 (défaut)", "K3 Pro", "Ultra", "Astra"],
+    efforts: ["Normal", "Ultra", "Max"],
+    features: ["chat IA (OpenRouter gratuit, modèles différents par palier, fallback gratuit)", "compte unique Quantum + 2FA, inscriptions fermées", "photo Cloudflare FLUX + fallback Pollinations", "vidéo Agnes 720p", "consentement MCP Tout accepter/Choisir/Tout refuser", "fond personnalisé bleu royal"],
+    mcp_access: "lecture statut/modèles/fonctionnalités ; conversations privées non exposées au MCP",
+  };
+}
+
+const SECRET_LIKE = /(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
+export function wikiDraftPropose({ title, body, space }) {
+  const target = space ?? "wiki";
+  if (!WIKI_SPACES.some((s) => s.id === target)) throw new Error(`space inconnu: ${target}`);
+  if (SECRET_LIKE.test(title) || SECRET_LIKE.test(body)) throw new Error("contenu refusé: motif de secret détecté");
+  const hash = createHash("sha256").update(`${target}\n${title}\n${body}`).digest("hex");
+  const issueTitle = encodeURIComponent(`[Brouillon ${target}] ${title}`.slice(0, 200));
+  const issueBody = encodeURIComponent(`${body.slice(0, 6000)}\n\n---\nBrouillon proposé via Quantum MCP (hash ${hash.slice(0, 16)}). À relire avant publication.`);
+  return {
+    status: "draft_proposed",
+    published: false,
+    space: target,
+    title,
+    body_chars: body.length,
+    hash,
+    submit_url: `https://github.com/deathminecraftyt-a11y/wiki-ai/issues/new?title=${issueTitle}&body=${issueBody}`,
+    note: "Brouillon non publié : ouvre submit_url pour le soumettre à relecture, ou crée-le dans Wiki-AI connecté (révision en attente, jamais publication directe).",
+  };
+}

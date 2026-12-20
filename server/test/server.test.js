@@ -11,8 +11,8 @@ const HEADERS = { host: "quantum-mcp.example", "x-forwarded-proto": "https" };
 const REDIRECT = "https://client.example/callback";
 const ALL_SCOPES = "quantum:hub:read quantum:releases:read quantum:chat:read";
 const CATALOG_SCOPES =
-  "quantum:hub:read quantum:releases:read quantum:chat:read quantum:wiki:read " +
-  "quantum:hub:write quantum:releases:write quantum:chat:write quantum:wiki:write quantum:full";
+  "quantum:hub:read quantum:releases:read quantum:chat:read quantum:wiki:read quantum:search:read quantum:ecosystem:read " +
+  "quantum:hub:write quantum:releases:write quantum:chat:write quantum:wiki:write quantum:search:write quantum:full";
 
 const b64url = (b) => Buffer.from(b).toString("base64url");
 function pkce() {
@@ -245,7 +245,7 @@ test("flux complet délégué: consentement Chat (mock), code 60s, PKCE, tokens,
   const ping = JSON.parse((await mcpCall(app, tokens.access_token, "ping")).body);
   assert.deepEqual(ping.result, {});
   const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
-  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "releases.latest", "chat.status", "chat.models", "releases.list", "releases.download_link", "chat.models_list", "wiki.status", "wiki.search", "wiki.page_read"]);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "releases.latest", "chat.status", "chat.models", "releases.list", "releases.download_link", "chat.models_list", "wiki.status", "wiki.search", "wiki.page_read", "chat.features", "wiki.spaces_list", "wiki.space_read", "wiki.draft_propose", "search.status", "search.capabilities", "ecosystem.services", "ecosystem.status"]);
 
   const search = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "hub.skills_search", arguments: { query: "design" } })).body);
   assert.equal(search.result.structuredContent.total, 1);
@@ -418,7 +418,7 @@ test("authorize sans scope client: consentement étendu à tout le catalogue, ch
   assert.equal(reqPayload.requested_scope, "");
   assert.equal(tokens.scope, "quantum:wiki:read");
   const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
-  assert.deepEqual(list.result.tools.map((t) => t.name), ["wiki.status", "wiki.search", "wiki.page_read"]);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["wiki.status", "wiki.search", "wiki.page_read", "wiki.spaces_list", "wiki.space_read"]);
 });
 
 test("write implique la lecture du même service, pas les autres services", async () => {
@@ -439,7 +439,7 @@ test("quantum:full implique tous les outils lecture de tous les services", async
   const { tokens } = await fullFlow(app, { scope: "quantum:hub:read", scopes: "quantum:full" });
   assert.equal(tokens.scope, "quantum:full");
   const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
-  assert.equal(list.result.tools.length, 10);
+  assert.equal(list.result.tools.length, 18);
   const wiki = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "wiki.status", arguments: {} })).body);
   assert.equal(wiki.result.structuredContent.reachable, true);
   const releases = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "releases.list", arguments: {} })).body);
