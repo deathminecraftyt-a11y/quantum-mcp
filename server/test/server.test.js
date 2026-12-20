@@ -10,6 +10,9 @@ const CHAT = "https://quantum-chat-8wlu.onrender.com";
 const HEADERS = { host: "quantum-mcp.example", "x-forwarded-proto": "https" };
 const REDIRECT = "https://client.example/callback";
 const ALL_SCOPES = "quantum:hub:read quantum:releases:read quantum:chat:read";
+const CATALOG_SCOPES =
+  "quantum:hub:read quantum:releases:read quantum:chat:read quantum:wiki:read " +
+  "quantum:hub:write quantum:releases:write quantum:chat:write quantum:wiki:write quantum:full";
 
 const b64url = (b) => Buffer.from(b).toString("base64url");
 function pkce() {
@@ -28,7 +31,13 @@ function mockFetch(calls = []) {
   return async (url, init = {}) => {
     calls.push({ url: String(url), init });
     const u = String(url);
-    const reply = (status, data) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
+    const reply = (status, data) => ({
+      ok: status >= 200 && status < 300, status, url: u,
+      headers: { get: () => null },
+      json: async () => data,
+      text: async () => (typeof data === "string" ? data : JSON.stringify(data)),
+      arrayBuffer: async () => Buffer.from(typeof data === "string" ? data : JSON.stringify(data)),
+    });
     if (u.startsWith("https://api.github.com/repos/deathminecraftyt-a11y/Quantum-Releases/releases")) {
       return reply(200, [
         {
@@ -42,6 +51,11 @@ function mockFetch(calls = []) {
       ]);
     }
     if (u === `${CHAT}/health`) return reply(200, { status: "ok" });
+    if (u === `${CHAT}/api/models`) return reply(200, { quantum: ["zenith-4.2"] });
+    if (u === "https://wiki-ai.lovable.app/sitemap.xml") {
+      return reply(200, "<urlset><url><loc>https://wiki-ai.lovable.app/</loc></url></urlset>");
+    }
+    if (u === "https://wiki-ai.lovable.app/") return reply(200, "<html><head><title>Wiki AI</title></head><body>Accueil</body></html>");
     throw new Error(`unexpected fetch: ${u}`);
   };
 }
@@ -163,13 +177,17 @@ test("well-known protected-resource et authorization-server", async () => {
   const pr = JSON.parse((await get(app, "/.well-known/oauth-protected-resource")).body);
   assert.equal(pr.resource, `${BASE}/mcp`);
   assert.deepEqual(pr.authorization_servers, [BASE]);
-  assert.ok(pr.scopes_supported.includes("quantum:hub:read"));
+  assert.equal(pr.scopes_supported.join(" "), CATALOG_SCOPES);
+  assert.match(pr.scope_labels["quantum:hub:write"], /Écrire dans le hub/);
+  assert.match(pr.scope_labels["quantum:full"], /Accès complet Quantum/);
   const as = JSON.parse((await get(app, "/.well-known/oauth-authorization-server")).body);
   assert.equal(as.issuer, BASE);
   assert.equal(as.authorization_endpoint, `${BASE}/authorize`);
   assert.equal(as.token_endpoint, `${BASE}/token`);
   assert.equal(as.registration_endpoint, `${BASE}/register`);
   assert.deepEqual(as.code_challenge_methods_supported, ["S256"]);
+  assert.equal(as.scopes_supported.join(" "), CATALOG_SCOPES);
+  assert.match(as.scope_labels["quantum:wiki:write"], /Écrire dans Wiki-AI/);
 });
 
 test("DCR: client_id signé, redirect_uris validées", async () => {
@@ -190,7 +208,13 @@ test("authorize GET: redirection déléguée vers Quantum Chat, aucun mot de pas
   assert.equal(reqPayload.iss, BASE);
   assert.equal(reqPayload.callback, `${BASE}/bridge/callback`);
   assert.equal(reqPayload.redirect_uri, REDIRECT);
-  assert.equal(reqPayload.scope, ALL_SCOPES);
+  // Consent extended to the whole catalogue even though the client only
+  // asked for ALL_SCOPES; requested_scope preserves the client's ask.
+  assert.equal(reqPayload.scope, CATALOG_SCOPES);
+  assert.equal(reqPayload.requested_scope, ALL_SCOPES);
+  assert.deepEqual(reqPayload.consent_scopes, CATALOG_SCOPES.split(" "));
+  assert.match(reqPayload.scope_labels["quantum:chat:write"], /Écrire dans Quantum Chat/);
+  assert.match(reqPayload.scope_labels["quantum:full"], /Accès complet/);
   assert.equal(reqPayload.state, "etat-123");
   assert.ok(reqPayload.exp - reqPayload.iat <= 300);
   assert.ok(!("password" in reqPayload) && !("email" in reqPayload));
@@ -210,7 +234,7 @@ test("flux complet délégué: consentement Chat (mock), code 60s, PKCE, tokens,
   assert.equal(tokens.token_type, "Bearer");
   assert.equal(tokens.expires_in, 900);
   assert.ok(tokens.refresh_token);
-  assert.equal(tokens.scope, ALL_SCOPES);
+  assert.equal(tokens.scope, CATALOG_SCOPES); // « Tout accepter » = tout le catalogue proposé
   assert.ok(!calls.some((c) => c.url.includes("/api/auth/login")));
   const claims = decodePayload(tokens.access_token);
   assert.equal(claims.sub, "user-2");
@@ -221,7 +245,7 @@ test("flux complet délégué: consentement Chat (mock), code 60s, PKCE, tokens,
   const ping = JSON.parse((await mcpCall(app, tokens.access_token, "ping")).body);
   assert.deepEqual(ping.result, {});
   const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
-  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "releases.latest", "chat.status", "chat.models", "releases.list", "releases.download_link", "chat.models_list"]);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "releases.latest", "chat.status", "chat.models", "releases.list", "releases.download_link", "chat.models_list", "wiki.status", "wiki.search", "wiki.page_read"]);
 
   const search = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "hub.skills_search", arguments: { query: "design" } })).body);
   assert.equal(search.result.structuredContent.total, 1);
@@ -383,4 +407,50 @@ test("JSON-RPC: méthode inconnue, notification 202, GET /mcp 405", async () => 
   const notif = await postJson(app, "/mcp", { jsonrpc: "2.0", method: "notifications/initialized" }, { authorization: `Bearer ${tokens.access_token}` });
   assert.equal(notif.status, 202);
   assert.equal((await get(app, "/mcp")).status, 405);
+});
+
+test("authorize sans scope client: consentement étendu à tout le catalogue, choix utilisateur", async () => {
+  const { app } = makeApp();
+  const { tokens, reqPayload } = await fullFlow(app, { scope: null, scopes: "quantum:wiki:read" });
+  assert.equal(reqPayload.scope, CATALOG_SCOPES);
+  assert.equal(reqPayload.requested_scope, "");
+  assert.equal(tokens.scope, "quantum:wiki:read");
+  const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["wiki.status", "wiki.search", "wiki.page_read"]);
+});
+
+test("write implique la lecture du même service, pas les autres services", async () => {
+  const { app } = makeApp();
+  // Client asks only hub:read; user chooses hub:write at consent.
+  const { tokens } = await fullFlow(app, { scope: "quantum:hub:read", scopes: "quantum:hub:write" });
+  assert.equal(tokens.scope, "quantum:hub:write");
+  const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search"]);
+  const search = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "hub.skills_search", arguments: { query: "design" } })).body);
+  assert.equal(search.result.structuredContent.total, 1);
+  const denied = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "wiki.status", arguments: {} })).body);
+  assert.equal(denied.error.code, -32003);
+});
+
+test("quantum:full implique tous les outils lecture de tous les services", async () => {
+  const { app } = makeApp();
+  const { tokens } = await fullFlow(app, { scope: "quantum:hub:read", scopes: "quantum:full" });
+  assert.equal(tokens.scope, "quantum:full");
+  const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
+  assert.equal(list.result.tools.length, 10);
+  const wiki = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "wiki.status", arguments: {} })).body);
+  assert.equal(wiki.result.structuredContent.reachable, true);
+  const releases = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "releases.list", arguments: {} })).body);
+  assert.equal(releases.result.structuredContent.releases[0].tag, "v1.0.2");
+});
+
+test("refresh: réduction vers un scope impliqué (full -> read), jamais au-delà", async () => {
+  const { app } = makeApp();
+  const { tokens, clientId } = await fullFlow(app, { scopes: "quantum:full" });
+  const reduced = await postForm(app, "/token", {
+    grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: clientId,
+    scope: "quantum:hub:read quantum:wiki:write",
+  });
+  assert.equal(reduced.status, 200, reduced.body);
+  assert.equal(JSON.parse(reduced.body).scope, "quantum:hub:read quantum:wiki:write");
 });

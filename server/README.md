@@ -4,8 +4,8 @@ Service MCP (Model Context Protocol) de Quantum : une IA externe ajoute l'URL
 `https://<domaine>/mcp`, l'utilisateur approuve sur l'écran de consentement
 **de Quantum Chat** (« Tout accepter » / « Tout refuser » / « Choisir ») avec
 sa session déjà connectée — **aucun mot de passe n'est jamais demandé sur le
-domaine MCP** — puis l'IA appelle des outils **en lecture seule** selon les
-scopes accordés. Aucun client ID ni clé à copier à la main.
+domaine MCP** — puis l'IA appelle des outils selon les
+scopes accordés (lecture, écriture, accès complet). Aucun client ID ni clé à copier à la main.
 
 **Zéro dépendance** (Node ≥ 18, ESM natif). Clients, codes et tokens sont
 signés HMAC-SHA256 (`QUANTUM_MCP_SECRET` pour l'OAuth MCP,
@@ -59,12 +59,28 @@ Chat simulé par assertion signée, fetch GitHub/health mockés).
 | `POST /token` | `authorization_code` (**usage unique**, `client_id` + `redirect_uri` + `code_verifier` PKCE S256 requis) → access token **15 min** + refresh token **30 jours**. `refresh_token` → **rotation** avec détection de réutilisation (rejouer un ancien refresh révoque toute la session), scope réductible jamais élargissable, **session absolue plafonnée à 90 jours** |
 | `POST /revoke` | RFC 7009, répond 200 même pour un jeton inconnu ; révoquer un refresh tue la session entière (access inclus), révoquer un access le met en denylist jusqu'à son expiration |
 
-Scopes (lecture seule) : `quantum:hub:read`, `quantum:releases:read`,
-`quantum:chat:read`. **Stricts** : `scope` est requis à `/authorize`
-(défaut = aucun, jamais tout), tout scope inconnu est rejeté
-(`invalid_scope`, pas de suppression silencieuse), l'assertion Chat ne peut
-accorder qu'un sous-ensemble du scope demandé, « Choisir » n'accorde que les
-cases cochées. `resource` (RFC 8707), quand présent, doit valoir exactement
+Scopes : lecture `quantum:hub:read`, `quantum:releases:read`,
+`quantum:chat:read`, `quantum:wiki:read` ; écriture
+`quantum:hub:write`, `quantum:releases:write`, `quantum:chat:write`,
+`quantum:wiki:write` ; accès complet `quantum:full`. Libellés français
+(`SCOPE_LABELS`) exposés dans les métadonnées well-known (`scope_labels`)
+et dans la requête de pont de consentement. **Consentement étendu** :
+`/authorize` propose toujours **tout le catalogue** à l'utilisateur sur la
+page Quantum Chat (champ `scope` de la requête de pont = catalogue complet,
+`requested_scope` = ce que le client a demandé, à pré-cocher), même si le
+client ne demande qu'un sous-ensemble ou aucun `scope` — rien n'est accordé
+par défaut, l'utilisateur voit et choisit (« Tout accepter » / « Choisir »).
+Tout scope inconnu demandé par le client reste rejeté (`invalid_scope`,
+pas de suppression silencieuse) ; l'assertion Chat peut accorder tout
+sous-ensemble du catalogue proposé (y compris write/full non demandés par
+le client : c'est le choix de l'utilisateur), jamais un scope inconnu.
+**Implications** : `quantum:<service>:write` implique la lecture du même
+service, `quantum:full` implique tous les scopes `quantum:*` — un jeton
+write/full voit donc les outils lecture correspondants dans `tools/list`
+et peut les appeler. Les outils actuels restent en lecture seule ; les
+scopes write/full sont prêts pour les futurs outils d'écriture. Au
+refresh, le scope ne peut que se réduire (y compris vers un scope
+impliqué, ex. `quantum:full` → `quantum:hub:read`), jamais s'élargir. `resource` (RFC 8707), quand présent, doit valoir exactement
 `<base>/mcp` ; les tokens portent `iss` + `aud=<base>/mcp`, revérifiés à
 chaque appel, et la redirection de code porte `iss` (RFC 9207).
 

@@ -13,7 +13,7 @@
 // request; Chat POSTs back a 2-minute signed assertion to /bridge/callback.
 // Both the bridge request and the assertion are single-use via the store.
 import { sign, verify, pkceMatches, isValidCodeChallenge, newId, hashId } from "./tokens.js";
-import { SCOPES, TOOLS, toolByName, runTool, loadSkillsIndex, validateToolArguments } from "./tools.js";
+import { SCOPES, SCOPE_LABELS, TOOLS, toolByName, runTool, loadSkillsIndex, validateToolArguments, hasScope } from "./tools.js";
 import { createStore, StoreError } from "./store.js";
 import { RateLimiter, DEFAULT_RATE_LIMITS, MAX_BATCH } from "./rate-limit.js";
 
@@ -228,6 +228,17 @@ export function createApp(options = {}) {
     return SCOPES.filter((s) => requested.includes(s));
   }
 
+  /**
+   * Scopes the client asked for at /authorize. Absent/empty is allowed:
+   * consent is always extended to the whole catalogue (see authorizeGet),
+   * so the user sees and chooses every scope; nothing is granted by
+   * default. A present-but-unknown scope is still invalid_scope.
+   */
+  function parseRequestedScopes(raw) {
+    if (raw === undefined || raw === null || raw === "") return [];
+    return parseScopes(raw);
+  }
+
   /** RFC 8707 resource: when present it must be exactly this MCP resource. */
   function resourceOk(raw, base) {
     if (raw === undefined || raw === null || raw === "") return true;
@@ -259,9 +270,9 @@ export function createApp(options = {}) {
     if (!resourceOk(params.resource, base)) {
       return redirectError("invalid_target", `resource doit être ${base}/mcp`);
     }
-    const scopes = parseScopes(params.scope);
+    const scopes = parseRequestedScopes(params.scope);
     if (!scopes) {
-      return redirectError("invalid_scope", `scope requis, parmi: ${SCOPES.join(" ")}`);
+      return redirectError("invalid_scope", `scope inconnu, parmi: ${SCOPES.join(" ")}`);
     }
     return { client, scopes, params: { ...params, scope: scopes.join(" ") } };
   }
@@ -272,6 +283,7 @@ export function createApp(options = {}) {
       resource: `${base}/mcp`,
       authorization_servers: [base],
       scopes_supported: SCOPES,
+      scope_labels: SCOPE_LABELS,
       bearer_methods_supported: ["header"],
       resource_name: "Quantum MCP",
     }, { "access-control-allow-origin": "*" });
@@ -290,6 +302,7 @@ export function createApp(options = {}) {
       token_endpoint_auth_methods_supported: ["none"],
       revocation_endpoint_auth_methods_supported: ["none"],
       scopes_supported: SCOPES,
+      scope_labels: SCOPE_LABELS,
       authorization_response_iss_parameter_supported: true,
     }, { "access-control-allow-origin": "*" });
   }
@@ -338,6 +351,7 @@ export function createApp(options = {}) {
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
       token_endpoint_auth_method: "none",
+      ...(body.scope !== undefined ? { scope: parseScopes(body.scope).join(" ") } : {}),
     });
   }
 
@@ -364,7 +378,15 @@ export function createApp(options = {}) {
       client_id: params.client_id, client_name: client.client_name ?? null,
       redirect_uri: params.redirect_uri,
       code_challenge: params.code_challenge, code_challenge_method: "S256",
-      scope: scopes.join(" "), state: params.state ?? null,
+      // Consent is extended to the WHOLE catalogue, whatever the client
+      // asked for: the user sees every scope (French labels included)
+      // and chooses. requested_scope keeps what the client asked for so
+      // the consent page can pre-check it without hiding the rest.
+      scope: SCOPES.join(" "),
+      requested_scope: scopes.join(" "),
+      consent_scopes: [...SCOPES],
+      scope_labels: SCOPE_LABELS,
+      state: params.state ?? null,
       resource: `${base}/mcp`, iat, exp: iat + 300, jti: reqJti,
     };
     try {
@@ -372,7 +394,10 @@ export function createApp(options = {}) {
         clientHash: hashId(secret, params.client_id),
         redirect_uri: params.redirect_uri,
         code_challenge: params.code_challenge,
-        scope: scopes.join(" "),
+        // Scopes offered at consent (= whole catalogue); the callback
+        // only accepts a grant inside this set.
+        scope: SCOPES.join(" "),
+        requested_scope: scopes.join(" "),
         state: params.state ?? null,
         resource: `${base}/mcp`,
         exp: iat + 300,
@@ -424,12 +449,16 @@ export function createApp(options = {}) {
         pending.resource !== `${base}/mcp`) {
       return invalid("assertion différente de la requête de consentement");
     }
-    const requestedScopes = parseScopes(pending.scope) ?? [];
+    const consentScopes = parseScopes(pending.scope) ?? [];
     let granted = [];
     if (assertion.decision === "allow") {
       granted = parseScopes(assertion.scope);
-      if (!granted || !granted.every((scope) => requestedScopes.includes(scope))) {
-        return invalid("scope accordé inconnu ou supérieur au scope demandé");
+      // The user may grant any scope that was offered at consent (the
+      // whole catalogue), including write/full scopes the client did
+      // not ask for — that choice is the consent. Unknown scopes, or
+      // scopes outside the offered set, are rejected.
+      if (!granted || !granted.every((scope) => consentScopes.includes(scope))) {
+        return invalid("scope accordé inconnu ou hors des scopes proposés au consentement");
       }
     }
     // Single use for both the bridge request and the assertion. Consuming
@@ -566,7 +595,7 @@ export function createApp(options = {}) {
       if (!scopes) return fail(400, "invalid_grant", "scope du refresh_token invalide");
       if (body.scope !== undefined) {
         const asked = parseScopes(body.scope);
-        if (!asked || !asked.every((s) => scopes.includes(s))) {
+        if (!asked || !asked.every((s) => hasScope(scopes, s))) {
           // A replayed old token is reuse even when the request is otherwise
           // invalid: check the family before rejecting on scope alone.
           try {
@@ -714,14 +743,14 @@ export function createApp(options = {}) {
             protocolVersion: supported.includes(requested) ? requested : "2025-06-18",
             capabilities: { tools: {} },
             serverInfo: { name: "quantum-mcp", title: "Quantum MCP", version: "1.0.0" },
-            instructions: "Outils Quantum en lecture seule, selon les scopes accordés par l'utilisateur.",
+            instructions: "Outils Quantum selon les scopes accordés par l'utilisateur (lecture, écriture, accès complet).",
           });
         }
         case "ping":
           return result({});
         case "tools/list":
           return result({
-            tools: TOOLS.filter((t) => grantedScopes.includes(t.scope)).map(({ scope, ...tool }) => tool),
+            tools: TOOLS.filter((t) => hasScope(grantedScopes, t.scope)).map(({ scope, ...tool }) => tool),
           });
         case "tools/call": {
           if (!isPlainObject(msg.params) || typeof msg.params.name !== "string") {
@@ -729,7 +758,7 @@ export function createApp(options = {}) {
           }
           const tool = toolByName(msg.params.name);
           if (!tool) return rpcError(msg.id, -32602, `unknown tool: ${msg.params.name.slice(0, 128)}`);
-          if (!grantedScopes.includes(tool.scope)) {
+          if (!hasScope(grantedScopes, tool.scope)) {
             return rpcError(msg.id, -32003, `insufficient_scope: ${tool.scope} requis`);
           }
           const argsError = validateToolArguments(tool, msg.params.arguments);
@@ -737,6 +766,7 @@ export function createApp(options = {}) {
           try {
             const data = await runTool(tool.name, msg.params.arguments ?? {}, {
               fetchImpl, skillsIndex, chatBase, now,
+              subject: claims.sub, scopes: grantedScopes,
             });
             return result({
               content: [{ type: "text", text: JSON.stringify(data, null, 2) }],

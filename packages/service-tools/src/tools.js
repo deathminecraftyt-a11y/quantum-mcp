@@ -25,6 +25,30 @@ export const SCOPES = Object.freeze({
   wiki: "quantum:wiki:read",
 });
 
+/** Write scopes per service; each implies the read scope of its service. */
+export const WRITE_SCOPES = Object.freeze({
+  hub: "quantum:hub:write",
+  releases: "quantum:releases:write",
+  chat: "quantum:chat:write",
+  wiki: "quantum:wiki:write",
+});
+
+/** Full-access scope: implies every quantum:* scope (read + write). */
+export const FULL_SCOPE = "quantum:full";
+
+/** French consent labels for every scope in the catalogue. */
+export const SCOPE_LABELS = Object.freeze({
+  "quantum:hub:read": "Lire le hub de skills Quantum (recherche dans l'index des skills)",
+  "quantum:releases:read": "Lire les dernières releases Quantum publiques (GitHub)",
+  "quantum:chat:read": "Lire l'état de Quantum Chat et la liste de ses modèles",
+  "quantum:wiki:read": "Lire les pages publiques Wiki-AI",
+  "quantum:hub:write": "Écrire dans le hub de skills Quantum (inclut la lecture du hub)",
+  "quantum:releases:write": "Écrire dans les releases Quantum (inclut la lecture des releases)",
+  "quantum:chat:write": "Écrire dans Quantum Chat (inclut la lecture de Quantum Chat)",
+  "quantum:wiki:write": "Écrire dans Wiki-AI (inclut la lecture de Wiki-AI)",
+  "quantum:full": "Accès complet Quantum : lecture et écriture de tous les services (hub, releases, chat, wiki)",
+});
+
 export const DEFAULT_SOURCES = Object.freeze({
   releasesRepo: "deathminecraftyt-a11y/Quantum-Releases",
   chatBaseUrl: "https://quantum-chat-8wlu.onrender.com",
@@ -35,9 +59,15 @@ const LIMIT = { type: "integer", minimum: 1, maximum: 100, description: "Nombre 
 const clampLimit = (value, fallback = 20) =>
   Number.isInteger(value) ? Math.min(100, Math.max(1, value)) : fallback;
 
-function scopeGrants(granted, required) {
-  return granted === "*" || granted === required ||
-    (granted.endsWith(":*") && required.startsWith(granted.slice(0, -1)));
+export function scopeGrants(granted, required) {
+  if (typeof granted !== "string" || typeof required !== "string") return false;
+  if (granted === "*" || granted === required) return true;
+  // quantum:full covers every quantum:* scope; a service write scope
+  // covers the read scope of the same service (and nothing else).
+  if (granted === FULL_SCOPE) return required.startsWith("quantum:");
+  const write = /^quantum:([a-z]+):write$/.exec(granted);
+  if (write && required === `quantum:${write[1]}:read`) return true;
+  return granted.endsWith(":*") && required.startsWith(granted.slice(0, -1));
 }
 
 /** Rate-limit fenêtre fixe par clé (sujet+outil), sans timer. */

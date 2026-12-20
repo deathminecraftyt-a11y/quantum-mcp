@@ -49,6 +49,12 @@ test("scope matching: exact, prefix wildcard, global wildcard", () => {
   assert.equal(hasAllScopes(["*"], ["anything:at-all"]), true);
   assert.equal(hasAllScopes([], []), true);
   assert.equal(hasAllScopes([], ["a:b"]), false);
+  // Quantum implication: write -> read of same service; full -> all quantum.
+  assert.equal(hasAllScopes(["quantum:hub:write"], ["quantum:hub:read"]), true);
+  assert.equal(hasAllScopes(["quantum:hub:write"], ["quantum:wiki:read"]), false);
+  assert.equal(hasAllScopes(["quantum:hub:read"], ["quantum:hub:write"]), false);
+  assert.equal(hasAllScopes(["quantum:full"], ["quantum:chat:write", "quantum:wiki:read"]), true);
+  assert.equal(hasAllScopes(["quantum:full"], ["journal:read"]), false);
 });
 
 function fixtureProtocol(files) {

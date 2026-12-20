@@ -13,6 +13,14 @@ cookie transportés ou journalisés par ce package).
 | `chat.conversations_list`, `chat.conversation_read` | `quantum:chat:read` | **Exposés seulement si l'hôte injecte `chatAuthenticatedFetch`** (fetcher déjà authentifié par le compte Quantum lié, couche OAuth). Le secret reste dans la closure de l'hôte, jamais dans ce package. Contenu marqué non fiable, tronqué. |
 | `wiki.status`, `wiki.search`, `wiki.page_read` | `quantum:wiki:read` | `https://wiki-ai.lovable.app` public : sitemap (même origine uniquement) + pages HTML assainies (scripts/styles ôtés, texte tronqué, contenu non fiable). |
 
+Scopes d'écriture et accès complet : `quantum:hub:write`,
+`quantum:releases:write`, `quantum:chat:write`, `quantum:wiki:write`
+(`WRITE_SCOPES`) et `quantum:full` (`FULL_SCOPE`), libellés français dans
+`SCOPE_LABELS`. Un scope write implique la lecture du même service et
+`quantum:full` implique tous les scopes `quantum:*` : les handlers
+ci-dessus acceptent donc aussi ces grants (défense en profondeur, même
+règle que la passerelle et le serveur OAuth).
+
 ## Garde-fous (chaque appel)
 
 - **Scope** vérifié dans le handler (défense en profondeur ; la passerelle

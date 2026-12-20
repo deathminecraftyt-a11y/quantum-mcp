@@ -1,17 +1,59 @@
-// Read-only MCP tools. Each tool declares the OAuth scope it requires;
-// the app filters tools/list by granted scopes and re-checks on tools/call.
+// MCP tools. Each tool declares the OAuth scope it requires; the app
+// filters tools/list by granted scopes and re-checks on tools/call.
+// Current tools are read-only, but the scope catalogue also carries the
+// per-service write scopes and quantum:full so the consent screen can
+// offer them and future write tools can require them without a breaking
+// scope change. Implication rules (see scopeImplies):
+//   quantum:<service>:write  implies  quantum:<service>:read
+//   quantum:full             implies  every quantum:* scope
+// A write/full grant therefore exposes that service's (or every) read
+// tools today, and nothing beyond the granted service.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-export const SCOPES = ["quantum:hub:read", "quantum:releases:read", "quantum:chat:read", "quantum:wiki:read"];
+export const SCOPES = [
+  "quantum:hub:read",
+  "quantum:releases:read",
+  "quantum:chat:read",
+  "quantum:wiki:read",
+  "quantum:hub:write",
+  "quantum:releases:write",
+  "quantum:chat:write",
+  "quantum:wiki:write",
+  "quantum:full",
+];
 
 export const SCOPE_LABELS = {
   "quantum:hub:read": "Lire le hub de skills Quantum (recherche dans l'index des skills)",
   "quantum:releases:read": "Lire les dernières releases Quantum publiques (GitHub)",
   "quantum:chat:read": "Lire l'état de Quantum Chat et la liste de ses modèles",
   "quantum:wiki:read": "Lire les pages publiques Wiki-AI",
+  "quantum:hub:write": "Écrire dans le hub de skills Quantum (inclut la lecture du hub)",
+  "quantum:releases:write": "Écrire dans les releases Quantum (inclut la lecture des releases)",
+  "quantum:chat:write": "Écrire dans Quantum Chat (inclut la lecture de Quantum Chat)",
+  "quantum:wiki:write": "Écrire dans Wiki-AI (inclut la lecture de Wiki-AI)",
+  "quantum:full": "Accès complet Quantum : lecture et écriture de tous les services (hub, releases, chat, wiki)",
 };
+
+/** True when one granted scope covers one required scope. */
+export function scopeImplies(granted, required) {
+  if (typeof granted !== "string" || typeof required !== "string") return false;
+  if (granted === required) return true;
+  if (granted === "quantum:full") return required.startsWith("quantum:");
+  const write = /^quantum:([a-z]+):write$/.exec(granted);
+  return Boolean(write) && required === `quantum:${write[1]}:read`;
+}
+
+/** True when any granted scope covers the required scope. */
+export function hasScope(grantedScopes, required) {
+  return Array.isArray(grantedScopes) && grantedScopes.some((g) => scopeImplies(g, required));
+}
+
+/** Every catalogue scope a grant covers (write -> +read, full -> all). */
+export function expandScopes(grantedScopes) {
+  return SCOPES.filter((s) => hasScope(grantedScopes, s));
+}
 
 export const TOOLS = [
   {

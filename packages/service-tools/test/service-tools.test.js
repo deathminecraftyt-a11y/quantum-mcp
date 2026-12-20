@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { createServiceTools, registerServiceTools, SCOPES } from "../src/index.js";
+import { createServiceTools, registerServiceTools, SCOPES, WRITE_SCOPES, FULL_SCOPE, SCOPE_LABELS, scopeGrants } from "../src/index.js";
 import { createGatewayServer } from "../../gateway/src/index.js";
 
 const ALL_SCOPES = Object.values(SCOPES);
@@ -251,4 +251,19 @@ test("registerServiceTools branche dans un registre simple", async () => {
   );
   assert.deepEqual(names.sort(), ["releases.download_link", "releases.latest", "releases.list"]);
   assert.equal(registered.length, 3);
+});
+
+test("write/full impliquent les outils lecture du service / de tous les services", async () => {
+  assert.equal(WRITE_SCOPES.hub, "quantum:hub:write");
+  assert.equal(FULL_SCOPE, "quantum:full");
+  assert.match(SCOPE_LABELS["quantum:full"], /Accès complet Quantum/);
+  assert.equal(scopeGrants("quantum:wiki:write", "quantum:wiki:read"), true);
+  assert.equal(scopeGrants("quantum:wiki:write", "quantum:hub:read"), false);
+  assert.equal(scopeGrants("quantum:full", "quantum:chat:write"), true);
+  const { byName } = await makeTools();
+  assert.ok(await byName["hub.agents_list"].handler({}, ctx(["quantum:hub:write"])));
+  await assert.rejects(byName["wiki.status"].handler({}, ctx(["quantum:hub:write"])),
+    (e) => e.code === "FORBIDDEN_SCOPE");
+  assert.ok(await byName["wiki.status"].handler({}, ctx(["quantum:full"])));
+  assert.ok(await byName["releases.latest"].handler({}, ctx(["quantum:releases:write"])));
 });

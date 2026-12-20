@@ -19,6 +19,9 @@ const CHAT = "https://quantum-chat-8wlu.onrender.com";
 const HEADERS = { host: "quantum-mcp.example", "x-forwarded-proto": "https" };
 const REDIRECT = "https://client.example/callback";
 const ALL_SCOPES = "quantum:hub:read quantum:releases:read quantum:chat:read";
+const CATALOG_SCOPES =
+  "quantum:hub:read quantum:releases:read quantum:chat:read quantum:wiki:read " +
+  "quantum:hub:write quantum:releases:write quantum:chat:write quantum:wiki:write quantum:full";
 
 const b64url = (b) => Buffer.from(b).toString("base64url");
 const decodePayload = (token) => JSON.parse(Buffer.from(token.split(".")[0], "base64url").toString());
@@ -288,6 +291,9 @@ test("DCR borné et client expirant", async () => {
   assert.equal((await postJson(app, "/register", { redirect_uris: [REDIRECT], client_name: 42 })).status, 400);
   assert.equal((await postJson(app, "/register", { redirect_uris: [REDIRECT], client_name: "x".repeat(121) })).status, 400);
   assert.equal((await postJson(app, "/register", { redirect_uris: [REDIRECT], scope: "quantum:admin" })).status, 400);
+  const writeClient = await postJson(app, "/register", { redirect_uris: [REDIRECT], scope: "quantum:hub:write quantum:full" });
+  assert.equal(writeClient.status, 201, writeClient.body);
+  assert.equal(JSON.parse(writeClient.body).scope, "quantum:hub:write quantum:full");
   assert.equal((await postJson(app, "/register", { redirect_uris: [REDIRECT], token_endpoint_auth_method: "client_secret_basic" })).status, 400);
   assert.equal((await postJson(app, "/register", { redirect_uris: ["https://user:pass@client.example/cb"] })).status, 400);
   assert.equal((await postJson(app, "/register", { redirect_uris: [`${REDIRECT}#fragment`] })).status, 400);
@@ -298,21 +304,38 @@ test("DCR borné et client expirant", async () => {
   assert.equal(expired.res.status, 400);
 });
 
-test("scopes stricts: défaut aucun, inconnu rejeté, jamais élargi", async () => {
+test("scopes: consentement étendu au catalogue, inconnu rejeté, choix utilisateur respecté", async () => {
   const { app } = makeApp();
+  // No client scope: consent still offered for the whole catalogue,
+  // nothing granted by default (user chooses on the Chat page).
   const noScope = await startAuthorize(app, { scope: null });
   assert.equal(noScope.res.status, 302);
-  assert.match(noScope.res.headers.location, /error=invalid_scope/);
-  assert.match(noScope.res.headers.location, /iss=https%3A%2F%2Fquantum-mcp\.example/);
+  const noScopeReq = decodePayload(new URL(noScope.res.headers.location).searchParams.get("req"));
+  assert.equal(noScopeReq.scope, CATALOG_SCOPES);
+  assert.equal(noScopeReq.requested_scope, "");
+  assert.match(noScopeReq.scope_labels["quantum:releases:write"], /Écrire dans les releases/);
+  // Unknown scope from the client: still invalid_scope.
   const mixed = await startAuthorize(app, { scope: "quantum:hub:read quantum:code:act" });
   assert.match(mixed.res.headers.location, /error=invalid_scope/);
-  // Assertion accordant plus que demandé: rejetée.
+  assert.match(mixed.res.headers.location, /iss=https%3A%2F%2Fquantum-mcp\.example/);
+  // Assertion granting more than the client asked, but inside the
+  // catalogue offered at consent: accepted (that is the user's choice).
   const started = await startAuthorize(app, { scope: "quantum:hub:read" });
   const reqPayload = decodePayload(new URL(started.res.headers.location).searchParams.get("req"));
+  assert.equal(reqPayload.scope, CATALOG_SCOPES);
+  assert.equal(reqPayload.requested_scope, "quantum:hub:read");
   const widened = await postForm(app, "/bridge/callback", {
-    assertion: chatAssertion(reqPayload, { scopes: ALL_SCOPES }),
+    assertion: chatAssertion(reqPayload, { scopes: "quantum:hub:write quantum:full" }),
   });
-  assert.equal(widened.status, 400);
+  assert.equal(widened.status, 302, widened.body);
+  assert.ok(new URL(widened.headers.location).searchParams.get("code"));
+  // Assertion granting an unknown scope: rejected.
+  const started2 = await startAuthorize(app, { scope: "quantum:hub:read" });
+  const req2 = decodePayload(new URL(started2.res.headers.location).searchParams.get("req"));
+  const unknown = await postForm(app, "/bridge/callback", {
+    assertion: chatAssertion(req2, { scopes: "quantum:admin" }),
+  });
+  assert.equal(unknown.status, 400);
   // Refresh: réduction acceptée et appliquée, élargissement rejeté.
   const flow = await fullFlow(app);
   const reduced = await refresh(app, flow.tokens, flow.clientId, { scope: "quantum:hub:read" });

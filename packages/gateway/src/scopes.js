@@ -5,6 +5,10 @@
  * A granted scope may be:
  *   - "*"             -> grants everything
  *   - "quantum:*"     -> grants every scope starting with "quantum:"
+ *   - "quantum:full"  -> grants every "quantum:*" scope (read + write,
+ *                        all services)
+ *   - "quantum:<service>:write" -> also grants "quantum:<service>:read"
+ *                        (write implies read of the same service only)
  *   - an exact string -> grants only itself
  */
 
@@ -26,8 +30,12 @@ export function normalizeScopes(scopes) {
 }
 
 export function scopeGrants(grantedScope, requiredScope) {
+  if (typeof grantedScope !== "string" || typeof requiredScope !== "string") return false;
   if (grantedScope === "*") return true;
   if (grantedScope === requiredScope) return true;
+  if (grantedScope === "quantum:full") return requiredScope.startsWith("quantum:");
+  const write = /^quantum:([a-z]+):write$/.exec(grantedScope);
+  if (write && requiredScope === `quantum:${write[1]}:read`) return true;
   if (grantedScope.endsWith(":*")) {
     return requiredScope.startsWith(grantedScope.slice(0, -1));
   }
