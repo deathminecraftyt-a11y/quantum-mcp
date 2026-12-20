@@ -326,7 +326,10 @@ export class QuantumSearchAdapter {
             () => reject(new ApprovalError('timeout', `Approbation « ${action} » expirée.`, { action })),
             this.#approvalTimeoutMs,
           );
-          timer.unref?.();
+          // Pas d'unref : le timeout doit pouvoir se déclencher même si
+          // l'approbateur ne répond jamais et qu'aucun autre handle ne
+          // maintient l'event loop (sinon tests CI annulés, run failed).
+          // Le timer est effacé dans le finally dès que la course se règle.
         }),
       ]);
     } catch (err) {
