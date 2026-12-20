@@ -1084,12 +1084,17 @@ export function createApp(options = {}) {
             typ: "wiki_link_start", nowSec: nowSec(), requireExp: true,
             iss: base, aud: `${base}/wiki/link`,
           });
-          let consumed = null;
+          // Ne pas consommer au GET : les aperçus/prefetch des applications
+          // de chat et les doubles ouvertures mobiles brûlaient le lien
+          // avant l'utilisateur (bug 2026-12-20). L'ouverture est
+          // idempotente pendant le TTL signé ; le lien est révoqué après
+          // un POST de liaison/déliaison réussi (voir plus bas).
+          let pending = null;
           if (claims?.jti && wikiOperatorAllowed(claims.sub)) {
-            consumed = await store.consume(`wiki-link-start:${hashId(secret, claims.jti)}`);
+            pending = await store.get(`wiki-link-start:${hashId(secret, claims.jti)}`);
           }
-          if (!claims || !consumed || consumed.subHash !== hashId(secret, claims.sub) ||
-              consumed.exp <= nowSec()) {
+          if (!claims || !pending || pending.subHash !== hashId(secret, claims.sub) ||
+              pending.exp <= nowSec()) {
             return page(401, renderWikiLinkPage({
               error: "Lien de liaison expiré ou déjà utilisé : relance wiki.link_start après approbation.",
             }), { "set-cookie": clearCookie });
@@ -1097,6 +1102,7 @@ export function createApp(options = {}) {
           const iat = nowSec();
           const session = sign(
             { typ: "wiki_link_session", iss: base, aud: `${base}/wiki`, sub: claims.sub,
+              start_hash: hashId(secret, claims.jti),
               iat, exp: Math.min(iat + 15 * 60, claims.exp + 5 * 60), jti: newId() },
             secret,
           );
@@ -1140,6 +1146,9 @@ export function createApp(options = {}) {
           const result = await wikiLink.handleHttp({
             method, path, subject: sessionClaims.sub, form: data, origin, baseUrl: base,
           });
+          if (result.status === 200 && sessionClaims.start_hash) {
+            await store.delete(`wiki-link-start:${sessionClaims.start_hash}`).catch(() => {});
+          }
           return { ...result, headers: { ...result.headers, ...pageHeaders() } };
         }
         return methodNotAllowed(path === "/wiki/link" ? "GET, POST" : "POST");

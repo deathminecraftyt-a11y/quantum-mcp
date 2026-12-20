@@ -167,9 +167,10 @@ test("wiki.link_start -> page opérateur -> liaison chiffrée -> déliaison", as
   assert.match(opened.headers["set-cookie"], /Secure/);
   const cookie = opened.headers["set-cookie"].split(";")[0];
 
-  // Lien à usage unique : rejeu refusé.
+  // Ouverture idempotente avant liaison : prefetch/double ouverture mobile
+  // ne doivent pas brûler le lien (bug 2026-12-20).
   const replay = await get(app, `${startUrl.pathname}${startUrl.search}`);
-  assert.equal(replay.status, 401);
+  assert.equal(replay.status, 303, replay.body);
 
   const page = await get(app, "/wiki/link", { cookie });
   assert.equal(page.status, 200, page.body);
@@ -194,6 +195,10 @@ test("wiki.link_start -> page opérateur -> liaison chiffrée -> déliaison", as
   assert.equal(record.accountId, ACCOUNT);
   assert.ok(record.ciphertext && !JSON.stringify(record).includes(PASSWORD));
   assert.ok(!JSON.stringify(record).includes("refresh-test-"));
+
+  // Après liaison réussie, le lien de départ est révoqué.
+  const replayAfterLink = await get(app, `${startUrl.pathname}${startUrl.search}`);
+  assert.equal(replayAfterLink.status, 401);
 
   // Déliaison via la même session opérateur.
   const unlinkPage = await get(app, "/wiki/link", { cookie });
