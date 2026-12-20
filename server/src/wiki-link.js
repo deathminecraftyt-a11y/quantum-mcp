@@ -74,9 +74,21 @@ const CHALLENGE_TTL_SEC = 600;
 const LOCK_TTL_MS = 35_000; // > timeouts réseau (10 s + 10 s) ci-dessous
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_TOKEN_CHARS = 8192;
-const PRIVILEGED_ROLES = new Set([
-  "admin", "administrator", "moderator", "mod", "service_role", "superadmin", "owner",
+const ALWAYS_REFUSED_ROLES = new Set([
+  "administrator", "service_role", "superadmin", "owner",
 ]);
+const KNOWN_WIKI_ROLES = new Set(["user", "moderator", "mod", "admin"]);
+
+// Rôles Wiki acceptés pour le compte configuré. Défaut sûr : "user" seul.
+// L'opérateur peut autoriser explicitement moderator/admin côté hébergeur
+// (ex. compte personnel de Nlox) via QUANTUM_WIKI_LINK_ALLOWED_ROLES ;
+// service_role/superadmin restent toujours refusés.
+export function parseWikiAllowedRoles(value) {
+  const raw = Array.isArray(value) ? value : String(value ?? "").split(",");
+  const roles = [...new Set(raw.map((r) => String(r).trim().toLowerCase()).filter(Boolean))];
+  if (!roles.length) return ["user"];
+  return roles.every((r) => KNOWN_WIKI_ROLES.has(r)) ? roles : null;
+}
 
 const notConfigured = (missing) => new WikiLinkError(
   "wiki_link_not_configured",
@@ -112,6 +124,7 @@ export function wikiLinkConfigFromEnv(env = process.env) {
     previousKeys,
     dedicatedAccountId: env.QUANTUM_WIKI_DEDICATED_ACCOUNT_ID ?? "",
     dedicatedEmail: env.QUANTUM_WIKI_DEDICATED_EMAIL ?? "",
+    allowedRoles: env.QUANTUM_WIKI_LINK_ALLOWED_ROLES ?? "",
     disabled: env.QUANTUM_WIKI_LINK_DISABLED ?? "",
     // Présence seulement (jamais la valeur) : le legacy env-token est ignoré.
     legacyEnvTokenPresent: Boolean(env.QUANTUM_WIKI_REFRESH_TOKEN || env.QUANTUM_WIKI_ACCESS_TOKEN),
@@ -196,6 +209,10 @@ export function inspectWikiLinkConfig(options = {}) {
   if (!accountId && !email) {
     missing.push("QUANTUM_WIKI_DEDICATED_EMAIL (ou QUANTUM_WIKI_DEDICATED_ACCOUNT_ID)");
   }
+  const allowedRoles = parseWikiAllowedRoles(config.allowedRoles);
+  if (!allowedRoles) {
+    missing.push("QUANTUM_WIKI_LINK_ALLOWED_ROLES (user,moderator,admin uniquement)");
+  }
   return {
     configured: missing.length === 0,
     missing,
@@ -204,6 +221,7 @@ export function inspectWikiLinkConfig(options = {}) {
     normalized: missing.length === 0 ? {
       supabaseUrl: url, publishableKey: publishable, key, keyId, previousKeys,
       dedicatedAccountId: accountId || null, dedicatedEmail: email || null,
+      allowedRoles,
     } : null,
   };
 }
@@ -309,27 +327,29 @@ export function renderWikiLinkPage({ status = null, challenge = null, notice = n
   const form = !challenge ? "" : linked
     ? `<form method="post" action="/wiki/unlink">${hidden}` +
       `<label><input type="checkbox" name="confirm" value="1" required> ` +
-      `Je confirme la déliaison : la session du compte dédié sera révoquée côté Wiki-AI et le jeton chiffré supprimé.</label>` +
-      `<button type="submit">Délier le compte dédié</button></form>`
+      `Je confirme la déliaison : la session du compte Wiki-AI sera révoquée côté Wiki-AI et le jeton chiffré supprimé.</label>` +
+      `<button type="submit">Délier le compte Wiki-AI</button></form>`
     : `<form method="post" action="/wiki/link">${hidden}` +
-      `<label for="email">E-mail du compte Wiki dédié au MCP</label>` +
-      `<input id="email" name="email" type="email" autocomplete="username" required maxlength="320">` +
-      `<label for="password">Mot de passe du compte dédié (saisi une seule fois)</label>` +
+      `<label for="email">E-mail du compte Wiki-AI autorisé</label>` +
+      `<input id="email" name="email" type="email" autocomplete="username" required maxlength="320" value="${escapeHtml(status?.dedicated_email ?? "")}">` +
+      `<label for="password">Mot de passe du compte Wiki-AI (saisi une seule fois)</label>` +
       `<input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024">` +
-      `<button type="submit">Lier le compte dédié</button></form>`;
+      `<button type="submit">Lier le compte Wiki-AI</button></form>`;
   return "<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\">" +
     "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
     "<title>Liaison Wiki-AI — Quantum MCP</title>" +
     `<style>${PAGE_CSS}</style></head><body><main>` +
     "<h1>Liaison Wiki-AI du MCP Quantum</h1>" +
-    `<p class="warn">Compte <strong>dédié au MCP</strong> uniquement — jamais ton compte ` +
-    "personnel ni un compte administrateur. Le mot de passe est échangé une seule fois " +
+    `<p class="warn">Compte <strong>Wiki-AI configuré côté serveur</strong> uniquement — aucun autre compte. ` +
+    "Le mot de passe est échangé une seule fois " +
     "contre une session Wiki-AI, puis oublié : il n'est ni stocké ni journalisé. Seul le " +
-    "jeton de session, chiffré, est conservé côté serveur et peut être révoqué ici.</p>" +
+    "jeton de session, chiffré, est conservé côté serveur et peut être révoqué ici. " +
+    "Si ce compte est admin/modérateur, sa session garde ces droits côté Wiki-AI : " +
+    "ne le lier que sur choix explicite du propriétaire du compte.</p>" +
     (status?.disabled ? `<p class="err">Liaison coupée par le kill-switch serveur.</p>` : "") +
     (linked
-      ? `<p class="ok">Compte dédié lié (génération ${escapeHtml(status.generation)}).</p>`
-      : `<p>Aucun compte dédié lié pour le moment.</p>`) +
+      ? `<p class="ok">Compte Wiki-AI lié (génération ${escapeHtml(status.generation)}).</p>`
+      : `<p>Aucun compte Wiki-AI lié pour le moment.</p>`) +
     (notice ? `<p class="ok">${escapeHtml(notice)}</p>` : "") +
     (error ? `<p class="err">${escapeHtml(error)}</p>` : "") +
     form +
@@ -378,12 +398,12 @@ export function createWikiLinkService(options = {}) {
       Number.isSafeInteger(record.generation) && record.generation >= 1;
     if (!valid) {
       throw new WikiLinkError("wiki_link_record_invalid",
-        "enregistrement de liaison Wiki invalide : aucune écriture (fail-closed), délier puis relier le compte dédié");
+        "enregistrement de liaison Wiki invalide : aucune écriture (fail-closed), délier puis relier le compte Wiki-AI");
     }
     if (config.dedicatedAccountId &&
         String(record.accountId).toLowerCase() !== config.dedicatedAccountId) {
       throw new WikiLinkError("wiki_link_account_mismatch",
-        "la liaison stockée ne correspond pas au compte Wiki dédié configuré : aucune écriture (fail-closed)");
+        "la liaison stockée ne correspond pas au compte Wiki-AI autorisé configuré : aucune écriture (fail-closed)");
     }
     return record;
   }
@@ -418,6 +438,8 @@ export function createWikiLinkService(options = {}) {
       linked: record?.status === "linked",
       generation: record?.generation ?? null,
       account_id: record?.accountId ?? config.dedicatedAccountId,
+      dedicated_email: config.dedicatedEmail,
+      allowed_roles: config.allowedRoles,
       linked_at: record?.linkedAt ?? null,
       updated_at: record?.updatedAt ?? null,
     };
@@ -450,7 +472,7 @@ export function createWikiLinkService(options = {}) {
   function assertSubject(subject) {
     if (typeof subject !== "string" || !subject || subject.length > 256) {
       throw new WikiLinkError("wiki_link_operator_required",
-        "opérateur Quantum authentifié requis pour lier/délier le compte Wiki dédié");
+        "opérateur Quantum authentifié requis pour lier/délier le compte Wiki-AI");
     }
   }
 
@@ -547,18 +569,19 @@ export function createWikiLinkService(options = {}) {
     }
     if (expectedAccountId && accountId !== expectedAccountId) {
       throw new WikiLinkError("wiki_link_account_mismatch",
-        "ce compte n'est pas le compte Wiki dédié au MCP configuré : liaison refusée, rien n'a été stocké");
+        "ce compte n'est pas le compte Wiki-AI autorisé configuré : liaison refusée, rien n'a été stocké");
     }
     if (config.dedicatedEmail && user?.email &&
         String(user.email).toLowerCase() !== config.dedicatedEmail) {
       throw new WikiLinkError("wiki_link_account_mismatch",
-        "l'e-mail de la session ne correspond pas au compte Wiki dédié configuré : liaison refusée, rien n'a été stocké");
+        "l'e-mail de la session ne correspond pas au compte Wiki-AI autorisé configuré : liaison refusée, rien n'a été stocké");
     }
     const roles = [user?.app_metadata?.role, user?.user_metadata?.role, user?.role]
       .filter((r) => typeof r === "string").map((r) => r.toLowerCase());
-    if (roles.some((r) => PRIVILEGED_ROLES.has(r))) {
+    if (roles.some((r) => ALWAYS_REFUSED_ROLES.has(r) ||
+        (KNOWN_WIKI_ROLES.has(r) && !config.allowedRoles.includes(r)))) {
       throw new WikiLinkError("wiki_link_privileged_account",
-        "compte Wiki privilégié (admin/modérateur) refusé : le MCP n'agit qu'avec le compte dédié au rôle le plus simple");
+        "rôle Wiki non autorisé pour le compte configuré : liaison refusée, rien n'a été stocké");
     }
     return accountId;
   }
@@ -592,11 +615,11 @@ export function createWikiLinkService(options = {}) {
     try {
       if (!EMAIL_RE.test(cleanEmail) || cleanEmail.length > 320 || !pw || pw.length > 1024) {
         throw new WikiLinkError("wiki_link_credentials_refused",
-          "identifiants du compte dédié refusés : vérifier l'e-mail et le mot de passe du compte dédié, rien n'a été stocké");
+          "identifiants du compte Wiki-AI refusés : vérifier l'e-mail et le mot de passe du compte autorisé, rien n'a été stocké");
       }
       if (config.dedicatedEmail && cleanEmail !== config.dedicatedEmail) {
         throw new WikiLinkError("wiki_link_account_mismatch",
-          "cet e-mail n'est pas celui du compte Wiki dédié au MCP configuré : liaison refusée, rien n'a été stocké");
+          "cet e-mail n'est pas celui du compte Wiki-AI autorisé configuré : liaison refusée, rien n'a été stocké");
       }
       const { res, data } = await supabase("/auth/v1/token?grant_type=password", {
         body: { email: cleanEmail, password: pw },
@@ -611,7 +634,7 @@ export function createWikiLinkService(options = {}) {
         }
         // Générique : pas d'énumération de compte, aucun détail amont.
         throw new WikiLinkError("wiki_link_credentials_refused",
-          "identifiants du compte dédié refusés : vérifier l'e-mail et le mot de passe du compte dédié, rien n'a été stocké");
+          "identifiants du compte Wiki-AI refusés : vérifier l'e-mail et le mot de passe du compte autorisé, rien n'a été stocké");
       }
       let accountId;
       try {
@@ -623,21 +646,21 @@ export function createWikiLinkService(options = {}) {
           });
           if (ok !== true) {
             throw new WikiLinkError("wiki_link_privileged_account",
-              "rôle du compte dédié non confirmé comme simple : liaison refusée, rien n'a été stocké");
+              "rôle du compte Wiki-AI non confirmé comme autorisé : liaison refusée, rien n'a été stocké");
           }
         }
       } catch (err) {
         await logoutQuietly(data?.access_token); // session refusée = session tuée
         if (err instanceof WikiLinkError) throw err;
         throw new WikiLinkError("wiki_link_privileged_account",
-          "rôle du compte dédié non confirmé comme simple : liaison refusée, rien n'a été stocké");
+          "rôle du compte Wiki-AI non confirmé comme autorisé : liaison refusée, rien n'a été stocké");
       }
       return await withLock(async () => {
         const existing = await readRecord();
         if (existing?.status === "linked") {
           await logoutQuietly(data.access_token);
           throw new WikiLinkError("wiki_link_already_linked",
-            "un compte dédié est déjà lié : délier d'abord (révocation), puis relier");
+            "un compte Wiki-AI est déjà lié : délier d'abord (révocation), puis relier");
         }
         if (existing && String(existing.accountId).toLowerCase() !== accountId) {
           await logoutQuietly(data.access_token);
@@ -673,7 +696,7 @@ export function createWikiLinkService(options = {}) {
     if (!before || before.status !== "linked") {
       accessCache = null;
       throw new WikiLinkError("wiki_not_linked",
-        "compte Wiki-AI dédié non lié côté serveur MCP : lier le compte dédié sur /wiki/link (jamais de mot de passe dans le chat ni Git). En attendant, wiki.draft_propose prépare le brouillon sans le poster.");
+        "compte Wiki-AI autorisé non lié côté serveur MCP : lier le compte Wiki-AI sur /wiki/link (jamais de mot de passe dans le chat ni Git). En attendant, wiki.draft_propose prépare le brouillon sans le poster.");
     }
     if (accessCache?.generation === before.generation &&
         accessCache.expiresAt > now() + 30_000) {
@@ -700,7 +723,7 @@ export function createWikiLinkService(options = {}) {
         if ([400, 401, 403].includes(res.status)) {
           emit("wiki_link_session_dead", { generation: record.generation });
           throw new WikiLinkError("wiki_link_revoked",
-            "session Wiki-AI révoquée ou expirée (déliaison ou changement de mot de passe du compte dédié) : relier le compte dédié sur /wiki/link, ne pas réessayer en boucle");
+            "session Wiki-AI révoquée ou expirée (déliaison ou changement de mot de passe du compte Wiki-AI) : relier le compte Wiki-AI sur /wiki/link, ne pas réessayer en boucle");
         }
         if (res.status === 429) {
           throw new WikiLinkError("wiki_rate_limited", "Wiki-AI limite les requêtes, réessaie plus tard", true);
@@ -757,7 +780,7 @@ export function createWikiLinkService(options = {}) {
         "déliaison destructive : confirmation explicite requise, rien n'a été fait");
     }
     if (!["local", "global"].includes(scope)) {
-      throw new WikiLinkError("validation", "scope: local (session MCP seule) ou global (toutes les sessions du compte dédié)");
+      throw new WikiLinkError("validation", "scope: local (session MCP seule) ou global (toutes les sessions du compte Wiki-AI)");
     }
     await consumeChallenge({ subject, purpose: "unlink", csrfToken, signedState });
     return withLock(async () => {
@@ -820,7 +843,7 @@ export function createWikiLinkService(options = {}) {
         verified_refresh_dead: verifiedDead,
         ...(serverRevoked ? {} : {
           failure_code: failureCode ?? "inconnu",
-          escalate: "logout serveur non confirmé : activer le kill-switch puis changer le mot de passe du compte Wiki dédié dans Wiki-AI (jamais via le chat/MCP)",
+          escalate: "logout serveur non confirmé : activer le kill-switch puis changer le mot de passe du compte Wiki-AI dans Wiki-AI (jamais via le chat/MCP)",
         }),
         note: "access token déjà émis : reste accepté par la RLS Wiki-AI jusqu'à son expiration (défaut 1 h)",
       };
@@ -856,7 +879,7 @@ export function createWikiLinkService(options = {}) {
           });
           return page(200, renderWikiLinkPage({
             status: await status(),
-            notice: `Compte dédié lié (génération ${result.generation}). Tu peux fermer cette page.`,
+            notice: `Compte Wiki-AI lié (génération ${result.generation}). Tu peux fermer cette page.`,
           }));
         }
         const result = await unlink({
@@ -869,7 +892,7 @@ export function createWikiLinkService(options = {}) {
         return page(200, renderWikiLinkPage({
           status: await status(),
           notice: result.server_revoked
-            ? "Compte dédié délié et session révoquée côté Wiki-AI."
+            ? "Compte Wiki-AI délié et session révoquée côté Wiki-AI."
             : "Secret local supprimé, mais révocation serveur non confirmée : activer le kill-switch puis changer le mot de passe du compte dédié dans Wiki-AI.",
         }));
       }

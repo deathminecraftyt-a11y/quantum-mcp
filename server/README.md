@@ -41,11 +41,15 @@ cycle de vie (usage unique, rotation, révocation) est appliqué par un
      secret/service-role), `QUANTUM_WIKI_LINK_ENCRYPTION_KEY` (32 octets,
      dédiée et distincte des secrets MCP/bridge), `QUANTUM_WIKI_LINK_KEY_ID`,
      `QUANTUM_WIKI_DEDICATED_EMAIL` (ou `QUANTUM_WIKI_DEDICATED_ACCOUNT_ID`).
+     `QUANTUM_WIKI_LINK_ALLOWED_ROLES` vaut `user` par défaut ; n'y ajouter
+     `moderator,admin` que sur choix explicite du propriétaire du compte
+     configuré (`service_role`/superadmin toujours refusés, aucun outil
+     admin/modération exposé au MCP).
      Optionnel : `QUANTUM_WIKI_LINK_OPERATOR_SUBJECTS` (sujets Quantum
      opérateurs, virgules), `QUANTUM_WIKI_LINK_DISABLED=1` (kill-switch).
      Sans configuration complète + Upstash, `wiki.link_start` répond
      `wiki_link_not_configured` et aucune écriture Wiki n'a lieu. Le mot de
-     passe du compte dédié n'est jamais une variable : l'opérateur le saisit
+     passe du compte Wiki-AI autorisé n'est jamais une variable : l'opérateur le saisit
      une fois sur `/wiki/link` via le lien à usage unique de `wiki.link_start`.
    - Optionnel : `QUANTUM_MCP_CORS_ORIGINS` (origines navigateur autorisées,
      séparées par des virgules ; loopback toujours autorisé pour
@@ -168,7 +172,7 @@ Méthodes : `initialize`, `ping`, `tools/list` (filtré par scopes accordés),
 | `releases.latest` `{limit?}` | `quantum:releases:read` | API GitHub publique `deathminecraftyt-a11y/Quantum-Releases` |
 | `chat.status` | `quantum:chat:read` | `GET <quantum-chat>/health` (ok, statut HTTP, latence) |
 | `chat.models` | `quantum:chat:read` | Catalogue connu statique : Nano, Zénith 4.2 (défaut), K3 Pro, Ultra, Astra ; efforts Normal/Ultra/Max |
-| `wiki.link_start` `{approved:true}` | `quantum:wiki:write` | Lien opérateur à usage unique (10 min) vers `/wiki/link` pour lier/délier le compte Wiki dédié ; mot de passe saisi par l'opérateur sur la page, jamais en argument/chat. Catalogue complet : `tools/list` + `ecosystem.guide` (58 outils, guide v1.4.0) |
+| `wiki.link_start` `{approved:true}` | `quantum:wiki:write` | Lien opérateur à usage unique (10 min) vers `/wiki/link` pour lier/délier le compte Wiki-AI autorisé ; mot de passe saisi par l'opérateur sur la page, jamais en argument/chat. Catalogue complet : `tools/list` + `ecosystem.guide` (58 outils, guide v1.4.1) |
 
 Résultats : `content` texte JSON + `structuredContent` ; échec amont →
 `isError: true` avec message générique (aucun détail interne fuité). Scope

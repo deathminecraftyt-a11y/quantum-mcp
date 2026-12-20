@@ -14,7 +14,7 @@
 //   scan de secrets, idempotence par hash : un retry ne republie pas un
 //   article supprimé/archivé par un admin.
 // - La liaison compte passe par /wiki/link (wiki-link.js) : mot de passe
-//   du compte dédié saisi une fois par l'opérateur, refresh token chiffré
+//   du compte Wiki-AI autorisé saisi une fois par l'opérateur, refresh token chiffré
 //   AES-256-GCM dans Upstash, rotation persistée CAS. Aucun jeton Wiki
 //   dans l'environnement, Git ou le chat ; le legacy env-token est ignoré.
 //   Sans liaison, les outils échouent avec l'erreur typée wiki_not_linked
@@ -154,7 +154,7 @@ async function resolveAuth(fetchImpl, config) {
   }
   throw new WikiWriteError(
     "wiki_not_linked",
-    "compte Wiki-AI dédié non lié côté serveur MCP : lier le compte dédié sur /wiki/link (jamais de mot de passe ni de jeton dans le chat, Git ou l'environnement). En attendant, wiki.draft_propose prépare le brouillon sans le poster.",
+    "compte Wiki-AI dédié non lié côté serveur MCP : lier le compte Wiki-AI autorisé sur /wiki/link (jamais de mot de passe ni de jeton dans le chat, Git ou l'environnement). En attendant, wiki.draft_propose prépare le brouillon sans le poster.",
   );
 }
 

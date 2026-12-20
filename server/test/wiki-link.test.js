@@ -130,7 +130,7 @@ async function link(service, subject = "operateur-1") {
 const rejectsCode = (promise, code) =>
   assert.rejects(promise, (e) => e instanceof WikiLinkError && e.code === code);
 
-test("fail-closed: sans Upstash, sans clé dédiée ou sans compte dédié, aucun service", () => {
+test("fail-closed: sans Upstash, sans clé dédiée ou sans compte Wiki-AI autorisé, aucun service", () => {
   const base = {
     supabaseUrl: "https://wiki-test.supabase.co", publishableKey: "sb_publishable_test",
     encryptionKey: KEY, keyId: "v1", dedicatedAccountId: ACCOUNT, dedicatedEmail: EMAIL,
@@ -182,7 +182,7 @@ test("page /wiki/link: sans JS, CSP à empreinte, mot de passe jamais réaffich�
   assert.ok(!html.includes("<script"));
   assert.ok(html.includes('type="password"'));
   assert.ok(html.includes('method="post" action="/wiki/link"'));
-  assert.ok(html.includes("dédié au MCP"));
+  assert.ok(html.includes("configuré côté serveur"));
   assert.ok(!html.includes('"><script>'));
   const headers = wikiLinkPageHeaders();
   assert.equal(headers["cache-control"], "no-store");
@@ -471,7 +471,7 @@ test("handleHttp: GET page, POST même origine lié, origine étrangère et reje
     origin: "https://mcp.example.test", baseUrl: "https://mcp.example.test",
   });
   assert.equal(post.status, 200);
-  assert.ok(post.body.includes("Compte dédié lié"));
+  assert.ok(post.body.includes("Compte Wiki-AI lié"));
   assert.ok(!post.body.includes(PASSWORD));
   const replay = await service.handleHttp({
     method: "POST", path: "/wiki/link", subject: "op", form,

@@ -125,8 +125,10 @@ export function createApp(options = {}) {
     store, config: wikiLinkConfig, forbiddenSecrets: [secret, bridgeSecret],
   });
   async function verifyDedicatedAccount({ accessToken, accountId, supabaseUrl, publishableKey }) {
-    // Rôle exact "user" uniquement, lu sous la session du compte dédié
-    // (RLS: ses propres rôles). Toute autre réponse refuse la liaison.
+    // Rôles explicitement autorisés côté serveur (défaut: user seul ;
+    // moderator/admin seulement si QUANTUM_WIKI_LINK_ALLOWED_ROLES les nomme),
+    // lus sous la session du compte configuré (RLS: ses propres rôles).
+    // Toute autre réponse refuse la liaison.
     const url = `${supabaseUrl}/rest/v1/user_roles?select=role&user_id=eq.${encodeURIComponent(accountId)}`;
     const res = await fetchImpl(url, {
       headers: { apikey: publishableKey, authorization: `Bearer ${accessToken}` },
@@ -134,7 +136,9 @@ export function createApp(options = {}) {
     });
     if (!res.ok) return false;
     const rows = await res.json().catch(() => null);
-    return Array.isArray(rows) && rows.length === 1 && rows[0]?.role === "user";
+    const allowed = new Set(wikiInspection.normalized?.allowedRoles ?? ["user"]);
+    return Array.isArray(rows) && rows.length >= 1 &&
+      rows.every((r) => allowed.has(String(r?.role ?? "").toLowerCase()));
   }
   let wikiLink = options.wikiLinkService ?? null;
   if (!wikiLink && wikiInspection.configured) {
@@ -163,13 +167,13 @@ export function createApp(options = {}) {
     if (!wikiLink) {
       throw new WikiLinkError(
         "wiki_link_not_configured",
-        "liaison Wiki-AI non configurée côté serveur (fail-closed) : configurer Upstash, la clé dédiée et le compte Wiki dédié côté hébergeur, jamais dans le chat ni Git",
+        "liaison Wiki-AI non configurée côté serveur (fail-closed) : configurer Upstash, la clé dédiée et le compte Wiki-AI autorisé côté hébergeur, jamais dans le chat ni Git",
       );
     }
     if (!wikiOperatorAllowed(subject)) {
       throw new WikiLinkError(
         "wiki_link_operator_required",
-        "ce compte Quantum n'est pas l'opérateur autorisé pour lier/délier le compte Wiki dédié",
+        "ce compte Quantum n'est pas l'opérateur autorisé pour lier/délier le compte Wiki-AI autorisé",
       );
     }
     const current = await wikiLink.status();
@@ -189,8 +193,8 @@ export function createApp(options = {}) {
       link_url: `${base}/wiki/link?start=${encodeURIComponent(token)}`,
       expires_in_sec: 600,
       instructions: current.linked
-        ? "Ouvre ce lien à usage unique (10 min) pour vérifier ou délier le compte Wiki dédié. Ne le partage pas."
-        : "Ouvre ce lien à usage unique (10 min) et saisis toi-même l'e-mail et le mot de passe du compte Wiki dédié. Ne mets jamais ce mot de passe dans le chat.",
+        ? "Ouvre ce lien à usage unique (10 min) pour vérifier ou délier le compte Wiki-AI autorisé. Ne le partage pas."
+        : "Ouvre ce lien à usage unique (10 min) et saisis toi-même l'e-mail et le mot de passe du compte Wiki-AI autorisé. Ne mets jamais ce mot de passe dans le chat.",
     };
   }
 
@@ -1053,7 +1057,7 @@ export function createApp(options = {}) {
         return withCors(await revoke(base, data));
       }
 
-      // ---- Liaison compte Wiki dédié (opérateur uniquement) ----------------
+      // ---- Liaison compte Wiki-AI autorisé (opérateur uniquement) ----------------
       // Entrée: wiki.link_start (MCP, approuvé) -> lien signé usage unique
       // -> cookie HttpOnly -> page /wiki/link sans JavaScript. Aucun accès
       // public direct à la page de mot de passe.

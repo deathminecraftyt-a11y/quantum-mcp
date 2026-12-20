@@ -28,7 +28,7 @@ function signLikeChat(payload) {
   return `${body}.${b64url(createHmac("sha256", BRIDGE_SECRET).update(body).digest())}`;
 }
 
-function makeApp({ role = "user" } = {}) {
+function makeApp({ role = "user", allowedRoles = "" } = {}) {
   const store = new FakeUpstashStore();
   const calls = [];
   let seq = 0;
@@ -73,7 +73,7 @@ function makeApp({ role = "user" } = {}) {
       publishableKey: "sb_publishable_test",
       encryptionKey: randomBytes(32).toString("base64url"),
       keyId: "v1", previousKeys: {},
-      dedicatedAccountId: "", dedicatedEmail: EMAIL, disabled: "",
+      dedicatedAccountId: "", dedicatedEmail: EMAIL, disabled: "", allowedRoles,
     },
   });
   return { app, store, calls };
@@ -187,7 +187,7 @@ test("wiki.link_start -> page opérateur -> liaison chiffrée -> déliaison", as
 
   const linked = await postForm(app, "/wiki/link", form, { cookie, origin: BASE });
   assert.equal(linked.status, 200, linked.body);
-  assert.match(linked.body, /Compte dédié lié/);
+  assert.match(linked.body, /Compte Wiki-AI lié/);
   assert.ok(!linked.body.includes(PASSWORD));
   const record = await store.get("wiki-link:v1:record");
   assert.equal(record.status, "linked");
@@ -210,7 +210,7 @@ test("wiki.link_start -> page opérateur -> liaison chiffrée -> déliaison", as
   assert.equal(tombstone.ciphertext, null);
 });
 
-test("rôle Wiki non simple (admin) : liaison refusée, rien stocké", async () => {
+test("rôle Wiki admin sans autorisation serveur : liaison refusée, rien stocké", async () => {
   const { app, store } = makeApp({ role: "admin" });
   const token = await tokenFor(app);
   const started = await callTool(app, token, "wiki.link_start", { approved: true });
@@ -224,7 +224,7 @@ test("rôle Wiki non simple (admin) : liaison refusée, rien stocké", async () 
     email: EMAIL, password: PASSWORD,
   }, { cookie, origin: BASE });
   assert.equal(res.status, 400, res.body);
-  assert.match(res.body, /rôle du compte dédié non confirmé/);
+  assert.match(res.body, /rôle du compte Wiki-AI non confirmé/);
   assert.equal(await store.get("wiki-link:v1:record"), null);
 });
 
@@ -239,4 +239,42 @@ test("sans configuration Wiki : health honnête et page fail-closed", async () =
   const page = await get(app, "/wiki/link");
   assert.equal(page.status, 503);
   assert.ok(!page.body.includes('type="password"'));
+});
+
+test("rôles admin et moderator explicitement autorisés : liaison acceptée", async () => {
+  for (const role of ["admin", "moderator"]) {
+    const { app, store } = makeApp({ role, allowedRoles: "user,moderator,admin" });
+    const token = await tokenFor(app);
+    const started = await callTool(app, token, "wiki.link_start", { approved: true });
+    const startUrl = new URL(started.structuredContent.link_url);
+    const opened = await get(app, `${startUrl.pathname}${startUrl.search}`);
+    const cookie = opened.headers["set-cookie"].split(";")[0];
+    const page = await get(app, "/wiki/link", { cookie });
+    assert.ok(page.body.includes(`value="${EMAIL}"`), "e-mail autorisé prérempli");
+    const res = await postForm(app, "/wiki/link", {
+      csrf_token: hidden(page.body, "csrf_token"),
+      signed_state: hidden(page.body, "signed_state"),
+      email: EMAIL, password: PASSWORD,
+    }, { cookie, origin: BASE });
+    assert.equal(res.status, 200, `${role}: ${res.body}`);
+    assert.match(res.body, /Compte Wiki-AI lié/);
+    assert.equal((await store.get("wiki-link:v1:record")).status, "linked");
+  }
+});
+
+test("rôle service_role toujours refusé même si admin autorisé", async () => {
+  const { app, store } = makeApp({ role: "service_role", allowedRoles: "user,moderator,admin" });
+  const token = await tokenFor(app);
+  const started = await callTool(app, token, "wiki.link_start", { approved: true });
+  const startUrl = new URL(started.structuredContent.link_url);
+  const opened = await get(app, `${startUrl.pathname}${startUrl.search}`);
+  const cookie = opened.headers["set-cookie"].split(";")[0];
+  const page = await get(app, "/wiki/link", { cookie });
+  const res = await postForm(app, "/wiki/link", {
+    csrf_token: hidden(page.body, "csrf_token"),
+    signed_state: hidden(page.body, "signed_state"),
+    email: EMAIL, password: PASSWORD,
+  }, { cookie, origin: BASE });
+  assert.equal(res.status, 400, res.body);
+  assert.equal(await store.get("wiki-link:v1:record"), null);
 });
