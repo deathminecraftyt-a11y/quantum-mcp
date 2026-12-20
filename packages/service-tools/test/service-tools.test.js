@@ -1,0 +1,240 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import { createServiceTools, registerServiceTools, SCOPES } from "../src/index.js";
+import { createGatewayServer } from "../../gateway/src/index.js";
+
+const ALL_SCOPES = Object.values(SCOPES);
+const ctx = (scopes = ALL_SCOPES, subject = "nlox") => ({ subject, scopes });
+
+function fakeResponse(body, { status = 200, url = "", contentType = "application/json" } = {}) {
+  const buf = Buffer.from(typeof body === "string" ? body : JSON.stringify(body));
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    url,
+    headers: { get: (k) => (k === "content-length" ? String(buf.length) : contentType) },
+    arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+  };
+}
+
+function fakeFetch(routes, calls = []) {
+  return async (url) => {
+    calls.push(String(url));
+    for (const [needle, reply] of routes) {
+      if (String(url).includes(needle)) {
+        return typeof reply === "function" ? reply(String(url)) : fakeResponse(reply.body, { ...reply, url: String(url) });
+      }
+    }
+    return fakeResponse({ message: "not found" }, { status: 404, url: String(url) });
+  };
+}
+
+async function hubFixture() {
+  const dir = await mkdtemp(path.join(tmpdir(), "quantum-hub-"));
+  await mkdir(path.join(dir, "skills", "demo"), { recursive: true });
+  await mkdir(path.join(dir, "agents"), { recursive: true });
+  await mkdir(path.join(dir, "commands"), { recursive: true });
+  await writeFile(path.join(dir, "skills", "demo", "SKILL.md"),
+    "---\nname: demo-skill\ndescription: Skill de démonstration\n---\n# Demo\nContenu.\n");
+  await writeFile(path.join(dir, "agents", "revue.md"), "---\nname: revue\ndescription: Agent revue\n---\n");
+  await writeFile(path.join(dir, "commands", "go.md"), "# go\n");
+  await writeFile(path.join(dir, "secret.txt"), "ne doit jamais sortir");
+  return dir;
+}
+
+const RELEASE = {
+  tag_name: "v1.2.3", name: "Quantum 1.2.3", published_at: "2026-12-20T00:00:00Z",
+  prerelease: false, draft: false,
+  html_url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases/releases/tag/v1.2.3",
+  assets: [{ name: "Quantum-1.2.3.apk", size: 123, download_count: 4, digest: "sha256:abc",
+    browser_download_url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases/releases/download/v1.2.3/Quantum-1.2.3.apk" }],
+};
+
+function routes() {
+  return [
+    ["/releases/latest", { body: RELEASE }],
+    ["/releases?per_page=", { body: [RELEASE, { ...RELEASE, tag_name: "draft", draft: true }] }],
+    ["quantum-chat-8wlu.onrender.com/api/config", { body: { appTitle: "Quantum", registrationEnabled: false, emailLoginEnabled: true, turnstileSiteKey: "NE-PAS-EXPOSER" } }],
+    ["quantum-chat-8wlu.onrender.com/api/models", { body: { message: "No auth token" }, status: 401 }],
+    ["wiki-ai.lovable.app/sitemap.xml", { body: `<?xml version="1.0"?><urlset><url><loc>https://wiki-ai.lovable.app/</loc></url><url><loc>https://wiki-ai.lovable.app/wiki/fr</loc></url><url><loc>https://evil.example/x</loc></url></urlset>` }],
+    ["wiki-ai.lovable.app/wiki/fr", { body: `<html><head><title>Wiki FR</title><meta name="description" content="Encyclopédie"></head><body><script>alert(1)</script><p>Bonjour &amp; bienvenue</p></body></html>` }],
+    ["wiki-ai.lovable.app/", { body: `<html><head><title>Wiki AI</title></head><body>Accueil</body></html>` }],
+  ];
+}
+
+async function makeTools(extra = {}) {
+  const journal = [];
+  const calls = [];
+  const tools = await createServiceTools({
+    hubDir: await hubFixture(),
+    fetchImpl: fakeFetch(routes(), calls),
+    journal: { record: (e) => journal.push(e) },
+    ...extra,
+  });
+  return { tools, journal, calls, byName: Object.fromEntries(tools.map((t) => [t.name, t])) };
+}
+
+test("outils namespacés lecture seule avec scopes par service", async () => {
+  const { tools } = await makeTools();
+  assert.deepEqual(tools.map((t) => t.name).sort(), [
+    "chat.models_list", "chat.status",
+    "hub.agents_list", "hub.commands_list", "hub.skill_read", "hub.skills_search",
+    "releases.download_link", "releases.latest", "releases.list",
+    "wiki.page_read", "wiki.search", "wiki.status",
+  ]);
+  for (const tool of tools) {
+    assert.equal(tool.annotations.readOnlyHint, true);
+    assert.equal(tool.annotations.destructiveHint, false);
+    assert.equal(tool.metadata.risk, "read");
+    assert.deepEqual(tool.requiredScopes, [SCOPES[tool.name.split(".")[0]]]);
+  }
+  // Sans compte lié : pas d'outils conversations exposés.
+  assert.ok(!tools.some((t) => t.name.startsWith("chat.conversations")));
+});
+
+test("hub : recherche, agents, commandes, lecture + anti-traversée", async () => {
+  const { byName } = await makeTools();
+  const found = await byName["hub.skills_search"].handler({ query: "demo" }, ctx());
+  assert.equal(found.total, 1);
+  assert.equal(found.skills[0].name, "demo-skill");
+  assert.equal((await byName["hub.agents_list"].handler({}, ctx())).total, 1);
+  assert.equal((await byName["hub.commands_list"].handler({}, ctx())).total, 1);
+  const read = await byName["hub.skill_read"].handler({ path: "demo-skill" }, ctx());
+  assert.match(read.content, /Contenu/);
+  assert.equal(read.untrustedContent, true);
+  await assert.rejects(byName["hub.skill_read"].handler({ path: "../secret.txt" }, ctx()),
+    (e) => e.code === "INVALID_ARGUMENT");
+  await assert.rejects(byName["hub.skill_read"].handler({ path: "secret.txt" }, ctx()),
+    (e) => e.code === "INVALID_ARGUMENT");
+});
+
+test("releases : liste sans brouillons, latest, lien asset validé", async () => {
+  const { byName } = await makeTools();
+  const list = await byName["releases.list"].handler({ limit: 5 }, ctx());
+  assert.equal(list.releases.length, 1);
+  assert.equal(list.releases[0].tag, "v1.2.3");
+  const link = await byName["releases.download_link"].handler({ asset: ".apk" }, ctx());
+  assert.match(link.downloadUrl, /^https:\/\/github\.com\/.+\/releases\/download\//);
+  await assert.rejects(byName["releases.download_link"].handler({ asset: "absent.exe" }, ctx()),
+    (e) => e.code === "NOT_FOUND" && e.details.available.length === 1);
+});
+
+test("chat : status assaini, modèles AUTH_REQUIRED sans compte lié", async () => {
+  const { byName } = await makeTools();
+  const status = await byName["chat.status"].handler({}, ctx());
+  assert.equal(status.config.registrationEnabled, false);
+  assert.ok(!JSON.stringify(status).includes("NE-PAS-EXPOSER"));
+  await assert.rejects(byName["chat.models_list"].handler({}, ctx()), (e) => e.code === "AUTH_REQUIRED");
+});
+
+test("chat compte lié : conversations via fetcher hôte, aucun secret ici", async () => {
+  const seen = [];
+  const { byName } = await makeTools({
+    chatAuthenticatedFetch: async (p) => {
+      seen.push(p);
+      if (p.startsWith("/api/convos?")) return { conversations: [{ conversationId: "c1", title: "Salut", model: "zenith", user: "secret-user" }] };
+      if (p === "/api/convos/c1") return { conversationId: "c1", title: "Salut", model: "zenith" };
+      if (p === "/api/messages/c1") return [{ isCreatedByUser: true, text: "Bonjour" }];
+      if (p === "/api/models") return { openrouter: ["modele-a"] };
+      throw new Error("unexpected " + p);
+    },
+  });
+  assert.ok(byName["chat.conversations_list"]);
+  const list = await byName["chat.conversations_list"].handler({}, ctx());
+  assert.equal(list.conversations[0].id, "c1");
+  assert.ok(!JSON.stringify(list).includes("secret-user"));
+  const read = await byName["chat.conversation_read"].handler({ id: "c1" }, ctx());
+  assert.equal(read.messages[0].text, "Bonjour");
+  assert.equal(read.untrustedContent, true);
+  assert.equal((await byName["chat.models_list"].handler({}, ctx())).total, 1);
+  await assert.rejects(byName["chat.conversation_read"].handler({ id: "../etc" }, ctx()),
+    (e) => e.code === "INVALID_ARGUMENT");
+});
+
+test("wiki : sitemap même origine, recherche, page assainie", async () => {
+  const { byName } = await makeTools();
+  const search = await byName["wiki.search"].handler({ query: "wiki fr" }, ctx());
+  assert.deepEqual(search.pages.map((p) => p.path), ["/wiki/fr"]);
+  const page = await byName["wiki.page_read"].handler({ path: "/wiki/fr" }, ctx());
+  assert.equal(page.title, "Wiki FR");
+  assert.match(page.text, /Bonjour & bienvenue/);
+  assert.ok(!page.text.includes("alert"));
+  await assert.rejects(byName["wiki.page_read"].handler({ path: "//evil.example/x" }, ctx()),
+    (e) => e.code === "INVALID_ARGUMENT" || e.code === "UPSTREAM_ERROR");
+  await assert.rejects(byName["wiki.page_read"].handler({ path: "/../secret" }, ctx()),
+    (e) => e.code === "INVALID_ARGUMENT");
+});
+
+test("scope refusé, journal sans arguments, rate-limit", async () => {
+  const { byName, journal } = await makeTools({ rateLimit: { windowMs: 60_000, max: 2 } });
+  await assert.rejects(byName["hub.skills_search"].handler({ query: "requete-privee" }, ctx([])),
+    (e) => e.code === "FORBIDDEN_SCOPE");
+  await byName["wiki.status"].handler({}, ctx());
+  await byName["wiki.status"].handler({}, ctx());
+  await assert.rejects(byName["wiki.status"].handler({}, ctx()), (e) => e.code === "RATE_LIMITED");
+  assert.ok(journal.length >= 4);
+  assert.ok(!JSON.stringify(journal).includes("requete-privee"));
+  assert.deepEqual(journal.map((j) => j.outcome), ["forbidden", "ok", "ok", "rate_limited"]);
+});
+
+test("wildcard quantum:hub:* accepté, autre service refusé", async () => {
+  const { byName } = await makeTools();
+  assert.ok(await byName["hub.agents_list"].handler({}, ctx(["quantum:hub:*"])));
+  await assert.rejects(byName["wiki.status"].handler({}, ctx(["quantum:hub:*"])),
+    (e) => e.code === "FORBIDDEN_SCOPE");
+});
+
+test("sources invalides refusées : http public, secret dans URL", async () => {
+  await assert.rejects(createServiceTools({ hubDir: false, chatBaseUrl: "http://example.com" }),
+    (e) => e.code === "INVALID_ARGUMENT");
+  await assert.rejects(createServiceTools({ hubDir: false, wikiBaseUrl: "https://example.com/?token=abc" }),
+    (e) => e.code === "INVALID_ARGUMENT");
+});
+
+test("intégration passerelle : tools/list filtré par scope + tools/call réel", async () => {
+  const journal = [];
+  const tools = await createServiceTools({
+    hubDir: await hubFixture(),
+    fetchImpl: fakeFetch(routes()),
+    journal: { record: (e) => journal.push(e) },
+  });
+  const gateway = createGatewayServer({
+    tools,
+    tokens: { "jeton-test": { subject: "nlox", scopes: ["quantum:releases:read"] } },
+  });
+  const address = await gateway.listen(0, "127.0.0.1");
+  try {
+    const call = async (method, params) => {
+      const res = await fetch(`http://127.0.0.1:${address.port}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer jeton-test" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      });
+      return res.json();
+    };
+    const listed = await call("tools/list", {});
+    assert.deepEqual(listed.result.tools.map((t) => t.name).sort(),
+      ["releases.download_link", "releases.latest", "releases.list"]);
+    const result = await call("tools/call", { name: "releases.latest", arguments: {} });
+    assert.equal(result.result.structuredContent.release.tag, "v1.2.3");
+    const denied = await call("tools/call", { name: "wiki.status", arguments: {} });
+    assert.equal(denied.error.code, -32003);
+    assert.ok(journal.some((j) => j.tool === "releases.latest" && j.outcome === "ok"));
+  } finally {
+    await gateway.close();
+  }
+});
+
+test("registerServiceTools branche dans un registre simple", async () => {
+  const registered = [];
+  const names = await registerServiceTools(
+    { register: (t) => registered.push(t) },
+    { hubDir: false, chatBaseUrl: false, wikiBaseUrl: false, fetchImpl: fakeFetch(routes()) },
+  );
+  assert.deepEqual(names.sort(), ["releases.download_link", "releases.latest", "releases.list"]);
+  assert.equal(registered.length, 3);
+});

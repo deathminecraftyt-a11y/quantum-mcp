@@ -1,0 +1,17 @@
+{
+  "name": "@quantum-mcp/protocol",
+  "version": "2.0.0",
+  "description": "Quantum MCP protocol: semver negotiation, tool schemas, dynamic registry, migrations. Zero dependencies.",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

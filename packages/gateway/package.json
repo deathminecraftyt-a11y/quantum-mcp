@@ -1,0 +1,1 @@
+{"bin":{"quantum-mcp-gateway":"./src/main.js"},"description":"Dependency-free HTTP JSON-RPC (MCP-style) gateway for Quantum MCP","engines":{"node":">=20"},"exports":{".":"./src/index.js"},"license":"UNLICENSED","main":"./src/index.js","name":"@quantum-mcp/gateway","private":true,"scripts":{"start":"node ./src/main.js","test":"node --test"},"type":"module","version":"0.1.0"}

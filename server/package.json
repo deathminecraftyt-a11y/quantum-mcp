@@ -1,0 +1,1 @@
+{"description":"Quantum MCP — OAuth 2.1 stateless + MCP JSON-RPC, zéro dépendance, déployable Vercel","engines":{"node":">=18"},"name":"quantum-mcp-server","private":true,"scripts":{"start":"node local.js","test":"node --test"},"type":"module","version":"1.0.0"}

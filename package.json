@@ -1,0 +1,1 @@
+{"description":"MCP Quantum unique, module séparé versionné, robuste aux updates Quantum-Search","engines":{"node":">=20"},"name":"quantum-mcp","private":true,"scripts":{"start":"node packages/gateway/src/main.js","test":"node --test packages/*/test/*.test.js packages/*/tests/*.test.mjs tests/*.test.mjs 2>/dev/null || node --test"},"type":"module","version":"1.0.0"}
