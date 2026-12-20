@@ -229,6 +229,20 @@ test("intégration passerelle : tools/list filtré par scope + tools/call réel"
   }
 });
 
+test("registre protocole : requiredScopes préservés à l'enregistrement", async () => {
+  const proto = await import("../../protocol/src/index.js");
+  const registry = proto.createRegistry();
+  await registerServiceTools(registry, {
+    hubDir: false, chatBaseUrl: false, wikiBaseUrl: false, fetchImpl: fakeFetch(routes()),
+  });
+  const listed = Object.fromEntries(registry.list().map((t) => [t.name, t]));
+  assert.deepEqual(listed["releases.latest"].requiredScopes, ["quantum:releases:read"]);
+  const result = await registry.call("releases.latest", {}, ctx(["quantum:releases:read"]));
+  assert.equal(result.release.tag, "v1.2.3");
+  await assert.rejects(registry.call("releases.latest", {}, ctx([])),
+    (e) => e.code === "FORBIDDEN_SCOPE");
+});
+
 test("registerServiceTools branche dans un registre simple", async () => {
   const registered = [];
   const names = await registerServiceTools(

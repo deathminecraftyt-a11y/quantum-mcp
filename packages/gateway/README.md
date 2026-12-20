@@ -15,6 +15,14 @@ Variables d'environnement du CLI : `PORT`, `HOST`,
 `QUANTUM_GATEWAY_TOKEN` (jeton Bearer unique ; jamais journalisé),
 `QUANTUM_GATEWAY_SCOPES` (scopes séparés par des virgules),
 `QUANTUM_GATEWAY_RATE_MAX` (requêtes/minute/appelant, défaut 120).
+Parsing dans `src/config.js` : en production (`NODE_ENV=production` ou
+`RENDER=true`) le jeton est **obligatoire** (≥ 16 caractères), sinon le
+processus refuse de démarrer — jamais de `/mcp` anonyme public par oubli.
+Sur Render, `HOST` vaut `0.0.0.0` par défaut. Déploiement :
+[`../../render.yaml`](../../render.yaml) + runbook
+[`../../docs/07-deploiement-render.md`](../../docs/07-deploiement-render.md).
+Le CLI enregistre aussi l'outil intégré `gateway.status` (lecture seule,
+aucun scope) pour prouver le chemin complet dès le déploiement.
 
 ## Endpoints (un seul serveur HTTP)
 

@@ -366,6 +366,12 @@ export async function createServiceTools(options = {}) {
 /** Branche les outils dans un registre compatible passerelle/protocole. */
 export async function registerServiceTools(registry, options = {}) {
   const tools = await createServiceTools(options);
-  for (const tool of tools) registry.register(tool);
+  for (const tool of tools) {
+    // Registre protocole : register(définition, handler). Passer la
+    // définition complète préserve requiredScopes (sinon tools/list de la
+    // passerelle exposerait les noms sans le filtre de scope).
+    if (registry.register.length >= 2) registry.register(tool, tool.handler);
+    else registry.register(tool);
+  }
   return tools.map((t) => t.name);
 }

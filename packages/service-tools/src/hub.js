@@ -56,16 +56,14 @@ async function exists(dir) {
  */
 export async function resolveHubDir(explicit) {
   const candidates = [
-    explicit,
-    process.env.QUANTUM_HUB_DIR,
-    path.join(homedir(), "workspace", "custom-skills"),
-  ].filter(Boolean);
+    { dir: explicit, kind: "hub-checkout" },
+    { dir: process.env.QUANTUM_HUB_DIR, kind: "hub-checkout" },
+    { dir: path.join(homedir(), "workspace", "nlox-ai-hub"), kind: "hub-checkout" },
+    { dir: path.join(homedir(), "workspace", "custom-skills"), kind: "local-skills-fallback" },
+  ].filter((c) => c.dir);
   for (const candidate of candidates) {
-    if (await exists(candidate)) {
-      return {
-        dir: path.resolve(candidate),
-        kind: explicit || process.env.QUANTUM_HUB_DIR ? "hub-checkout" : "local-skills-fallback",
-      };
+    if (await exists(candidate.dir)) {
+      return { dir: path.resolve(candidate.dir), kind: candidate.kind };
     }
   }
   return null;
@@ -87,7 +85,7 @@ export function createHubSource({ dir, kind }) {
       const base = path.basename(file);
       const isSkill = base === "SKILL.md";
       const isAgent = /(^|\/)(agents|\.claude\/agents)\//.test(rel);
-      const isCommand = /(^|\/)(commands|\.claude\/commands)\//.test(rel);
+      const isCommand = /(^|\/)(commands|commandes|ecc-commandes|\.claude\/commands)\//.test(rel);
       if (!isSkill && !isAgent && !isCommand) continue;
       let head = "";
       try {
@@ -102,8 +100,8 @@ export function createHubSource({ dir, kind }) {
         path: rel,
       };
       if (isSkill) skills.push(entry);
-      else if (isAgent) agents.push(entry);
-      else commands.push(entry);
+      else if (isCommand) commands.push(entry);
+      else agents.push(entry);
     }
     indexCache = { skills, agents, commands };
     indexAt = Date.now();
@@ -131,6 +129,12 @@ export function createHubSource({ dir, kind }) {
     async skillRead(requested) {
       const wanted = String(requested ?? "").trim();
       if (!wanted) throw new ServiceToolError(ErrorCodes.INVALID_ARGUMENT, "path ou nom de skill requis");
+      if (wanted.split(/[\\/]/).includes("..") || path.isAbsolute(wanted)) {
+        throw new ServiceToolError(ErrorCodes.INVALID_ARGUMENT, "Chemin hors du hub refusé");
+      }
+      if (/\.[a-z0-9]+$/i.test(wanted) && !wanted.endsWith(".md")) {
+        throw new ServiceToolError(ErrorCodes.INVALID_ARGUMENT, "Seuls les fichiers .md du hub sont lisibles");
+      }
       let rel = wanted;
       if (!wanted.endsWith(".md")) {
         const { skills } = await index();
