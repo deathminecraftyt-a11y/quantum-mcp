@@ -42,7 +42,20 @@ export function wikiSpacesList() {
   return { base_url: WIKI_BASE, total: WIKI_SPACES.length, spaces: WIKI_SPACES.map((s) => ({ ...s, url: WIKI_BASE + s.route })) };
 }
 
-export async function wikiSpaceRead(fetchImpl, spaceId) {
+
+// Cache par instance (latence bench 2026-12-20), clé par fetchImpl.
+const ecoCaches = new WeakMap();
+async function cachedEco(fetchImpl, key, ttlMs, fn) {
+  let cache = ecoCaches.get(fetchImpl);
+  if (!cache) { cache = new Map(); ecoCaches.set(fetchImpl, cache); }
+  const hit = cache.get(key);
+  if (hit && hit.exp > Date.now()) return hit.value;
+  const value = await fn();
+  if (cache.size < 128) cache.set(key, { value, exp: Date.now() + ttlMs });
+  return value;
+}
+
+async function wikiSpaceReadUncached(fetchImpl, spaceId) {
   const space = WIKI_SPACES.find((s) => s.id === spaceId);
   if (!space) throw new Error(`space inconnu: ${spaceId} (parmi: ${WIKI_SPACES.map((s) => s.id).join(", ")})`);
   const url = WIKI_BASE + space.route;
@@ -60,7 +73,7 @@ export function ecosystemServices() {
   return { total: ECOSYSTEM_SERVICES.length, services: ECOSYSTEM_SERVICES };
 }
 
-export async function ecosystemStatus(fetchImpl, now) {
+async function ecosystemStatusUncached(fetchImpl, now) {
   const targets = ECOSYSTEM_SERVICES.filter((s) => s.url && !s.url.endsWith("/mcp"));
   const checks = await Promise.allSettled(targets.map(async (s) => {
     const started = now();
@@ -73,6 +86,13 @@ export async function ecosystemStatus(fetchImpl, now) {
   }));
   return { checked_at: new Date(now()).toISOString(), services: checks.map((c) => c.value) };
 }
+
+
+export const wikiSpaceRead = (fetchImpl, spaceId) =>
+  cachedEco(fetchImpl, `space:${spaceId}`, 60_000, () => wikiSpaceReadUncached(fetchImpl, spaceId));
+// Statut écosystème : 30 s de cache, les checks amont sont le coût.
+export const ecosystemStatus = (fetchImpl, now) =>
+  cachedEco(fetchImpl, "ecosystem-status", 30_000, () => ecosystemStatusUncached(fetchImpl, now));
 
 export function searchStatus() {
   return {

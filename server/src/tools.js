@@ -756,7 +756,24 @@ function searchSkills(index, query, limit) {
   };
 }
 
-async function latestReleases(fetchImpl, limit) {
+
+// Cache upstream par instance (latence bench 2026-12-20) : releases
+// GitHub et santé Chat étaient re-fetchés à chaque appel. Clé par
+// fetchImpl (WeakMap) pour ne jamais mélanger prod et tests/mocks.
+const upstreamCaches = new WeakMap();
+async function cachedUpstream(fetchImpl, key, ttlMs, fn) {
+  let cache = upstreamCaches.get(fetchImpl);
+  if (!cache) { cache = new Map(); upstreamCaches.set(fetchImpl, cache); }
+  const hit = cache.get(key);
+  if (hit && hit.exp > Date.now()) return hit.value;
+  const value = await fn();
+  if (value?.__noCache !== true && cache.size < 128) {
+    cache.set(key, { value, exp: Date.now() + ttlMs });
+  }
+  return value;
+}
+
+async function latestReleasesUncached(fetchImpl, limit) {
   const url = `https://api.github.com/repos/deathminecraftyt-a11y/Quantum-Releases/releases?per_page=${limit}`;
   const res = await fetchImpl(url, {
     headers: { accept: "application/vnd.github+json", "user-agent": "quantum-mcp/1.0" },
@@ -781,7 +798,7 @@ async function latestReleases(fetchImpl, limit) {
   };
 }
 
-async function chatStatus(fetchImpl, chatBase, now) {
+async function chatStatusUncached(fetchImpl, chatBase, now) {
   const url = `${chatBase}/health`;
   const started = now();
   try {
@@ -807,6 +824,21 @@ async function chatStatus(fetchImpl, chatBase, now) {
       error: err?.name ?? "fetch_failed",
     };
   }
+}
+
+
+const latestReleases = (fetchImpl, limit) =>
+  cachedUpstream(fetchImpl, `releases:${limit}`, 60_000, () => latestReleasesUncached(fetchImpl, limit));
+// Santé Chat : cache court (15 s succès, le wake Render reste visible
+// vite) ; un échec/timeout n'est jamais mis en cache.
+async function chatStatus(fetchImpl, chatBase, now) {
+  const result = await cachedUpstream(fetchImpl, `chat-status:${chatBase}`, 15_000,
+    async () => {
+      const fresh = await chatStatusUncached(fetchImpl, chatBase, now);
+      return fresh.ok ? fresh : { ...fresh, __noCache: true };
+    });
+  const { __noCache, ...clean } = result;
+  return clean;
 }
 
 /**

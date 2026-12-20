@@ -121,6 +121,7 @@ export function createApp(options = {}) {
     storeConfigError = err instanceof StoreError ? err.message : "store configuration error";
   }
   const limiter = new RateLimiter({ store, now });
+  const toolsListCache = new Map();
   // Relais Quantum Search (appairage + navigation directe). baseUrl résolu
   // par requête pour le QR : le service est créé paresseusement avec le base.
   const searchDeviceFor = (base) => store ? createSearchDeviceService({ store, now, baseUrl: base }) : null;
@@ -804,8 +805,15 @@ export function createApp(options = {}) {
     if (!claims || !claims.fid || !claims.jti) return unauthorized();
     let family;
     try {
-      if (await store.get(accessRevokedKey(claims.jti))) return unauthorized();
-      family = await store.get(familyKey(claims.fid));
+      // Latence (bench 2026-12-20) : les 2 lectures store sont
+      // indépendantes, les sérialiser doublait l'overhead Upstash de
+      // chaque requête MCP. Même sémantique fail-closed.
+      const [revoked, fam] = await Promise.all([
+        store.get(accessRevokedKey(claims.jti)),
+        store.get(familyKey(claims.fid)),
+      ]);
+      if (revoked) return unauthorized();
+      family = fam;
     } catch {
       return storeUnavailable(base);
     }
@@ -836,16 +844,17 @@ export function createApp(options = {}) {
     const toolCalls = messages.filter((m) => isPlainObject(m) && m.method === "tools/call" && m.id !== undefined).length;
     const notifications = messages.filter((m) => isPlainObject(m) && m.id === undefined).length;
     try {
-      const overall = await rateCheck(`mcp:${actorKey}`, rateLimits.mcp, messages.length);
+      // Compteurs indépendants : hits en parallèle (latence), verdicts
+      // vérifiés dans le même ordre qu'avant. Un refus compte quand même
+      // dans les autres compteurs (pas de probing gratuit).
+      const [overall, calls, notifs] = await Promise.all([
+        rateCheck(`mcp:${actorKey}`, rateLimits.mcp, messages.length),
+        toolCalls ? rateCheck(`mcp-tools:${actorKey}`, rateLimits.mcpToolCall, toolCalls) : null,
+        notifications ? rateCheck(`mcp-notif:${actorKey}`, rateLimits.mcpNotification, notifications) : null,
+      ]);
       if (!overall.allowed) return tooMany(base, overall.retryAfterSec);
-      if (toolCalls) {
-        const calls = await rateCheck(`mcp-tools:${actorKey}`, rateLimits.mcpToolCall, toolCalls);
-        if (!calls.allowed) return tooMany(base, calls.retryAfterSec);
-      }
-      if (notifications) {
-        const notifs = await rateCheck(`mcp-notif:${actorKey}`, rateLimits.mcpNotification, notifications);
-        if (!notifs.allowed) return tooMany(base, notifs.retryAfterSec);
-      }
+      if (calls && !calls.allowed) return tooMany(base, calls.retryAfterSec);
+      if (notifs && !notifs.allowed) return tooMany(base, notifs.retryAfterSec);
     } catch {
       return storeUnavailable(base);
     }
@@ -878,13 +887,20 @@ export function createApp(options = {}) {
         }
         case "ping":
           return result({});
-        case "tools/list":
-          return result({
-            tools: TOOLS.filter((t) => hasScope(grantedScopes, t.scope)).map(({ scope, ...tool }) => ({
+        case "tools/list": {
+          // Catalogue statique par jeu de scopes : précalculé une fois
+          // par instance au lieu de re-filtrer/re-mapper 58 outils.
+          const key = grantedScopes.join(" ");
+          let tools = toolsListCache.get(key);
+          if (!tools) {
+            tools = TOOLS.filter((t) => hasScope(grantedScopes, t.scope)).map(({ scope, ...tool }) => ({
               ...tool,
               outputSchema: tool.outputSchema ?? { type: "object", additionalProperties: true },
-            })),
-          });
+            }));
+            if (toolsListCache.size < 64) toolsListCache.set(key, tools);
+          }
+          return result({ tools });
+        }
         case "resources/list":
           return result({ resources: [
             { uri: "quantum://guide-ia", name: "Guide obligatoire IA", title: "Dossier obligatoire IA Quantum", description: "À lire avant tout autre outil: commandes, fonctionnalités, sécurité, interdits.", mimeType: "text/markdown" },
