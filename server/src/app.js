@@ -85,10 +85,12 @@ export function createApp(options = {}) {
   const maxBatch = options.maxBatch ?? MAX_BATCH;
   const rateLimits = { ...DEFAULT_RATE_LIMITS, ...(options.rateLimits ?? {}) };
   const trustProxy = options.trustProxy ?? process.env.QUANTUM_MCP_TRUST_PROXY === "1";
-  const corsOrigins = new Set(
-    options.corsOrigins ??
-      (process.env.QUANTUM_MCP_CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
-  );
+  const corsOrigins = new Set([
+    // Muse's OAuth/MCP client origin (exact, never wildcard).
+    "https://agent.meta.ai",
+    ...(options.corsOrigins ??
+      (process.env.QUANTUM_MCP_CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean)),
+  ]);
 
   let store = null;
   let storeConfigError = null;
@@ -157,7 +159,11 @@ export function createApp(options = {}) {
       vary: "Origin",
     };
   }
-  const originAllowed = (origin) => !origin || corsOrigins.has(origin) || isLoopbackOrigin(origin);
+  const originAllowed = (origin, path = null) => {
+    const ok = !origin || corsOrigins.has(origin) || isLoopbackOrigin(origin);
+    if (!ok) console.warn(JSON.stringify({ event: "origin_rejected", path, origin }));
+    return ok;
+  };
 
   function clientIp(headers, remoteAddress) {
     if (trustProxy) {
@@ -814,7 +820,7 @@ export function createApp(options = {}) {
       json(base, 405, { error: "method_not_allowed" }, { allow });
 
     if (method === "OPTIONS") {
-      if (!originAllowed(origin)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
+      if (!originAllowed(origin, path)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
       return { status: 204, headers: { ...securityHeaders(base), ...(cors ?? {}) }, body: "" };
     }
     if (path === "/" || path === "/healthz") {
@@ -840,7 +846,7 @@ export function createApp(options = {}) {
       }
       if (path === "/register") {
         if (method !== "POST") return methodNotAllowed("POST");
-        if (!originAllowed(origin)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
+        if (!originAllowed(origin, path)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
         const limit = await rateCheck(`register:${ipKey(ip)}`, rateLimits.register);
         if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
         const { data, error } = parseBody(lower, body, ["application/json"]);
@@ -857,9 +863,11 @@ export function createApp(options = {}) {
       if (path === "/bridge/callback") {
         if (method !== "POST") return methodNotAllowed("POST");
         // The assertion arrives as a cross-site form POST from Quantum
-        // Chat: its HMAC signature is the authentication, so no Origin
-        // allowlist here (an Origin, when present, must be the Chat origin).
-        if (origin && origin !== new URL(chatBase).origin) {
+        // Chat: its HMAC signature is the authentication. Mobile in-app
+        // browsers send Origin: null for this navigation; accept absent/
+        // null/Chat origins, reject any concrete foreign origin.
+        if (origin && origin !== "null" && origin !== new URL(chatBase).origin) {
+          console.warn(JSON.stringify({ event: "origin_rejected", path, origin }));
           return oauthError(base, 403, "forbidden", "Origin non autorisée");
         }
         const limit = await rateCheck(`bridge-callback:${ipKey(ip)}`, rateLimits.bridgeCallback);
@@ -871,7 +879,7 @@ export function createApp(options = {}) {
       }
       if (path === "/token") {
         if (method !== "POST") return methodNotAllowed("POST");
-        if (!originAllowed(origin)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
+        if (!originAllowed(origin, path)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
         const limit = await rateCheck(`token:${ipKey(ip)}`, rateLimits.token);
         if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
         const failures = await limiter.peek(`token-fail:${ipKey(ip)}`, rateLimits.tokenFailure);
@@ -883,7 +891,7 @@ export function createApp(options = {}) {
       }
       if (path === "/revoke") {
         if (method !== "POST") return methodNotAllowed("POST");
-        if (!originAllowed(origin)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
+        if (!originAllowed(origin, path)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
         const limit = await rateCheck(`revoke:${ipKey(ip)}`, rateLimits.revoke);
         if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
         const { data, error } = parseBody(lower, body, ["application/x-www-form-urlencoded", "application/json"]);
@@ -893,7 +901,7 @@ export function createApp(options = {}) {
       }
       if (path === "/mcp") {
         if (method !== "POST") return methodNotAllowed("POST");
-        if (!originAllowed(origin)) {
+        if (!originAllowed(origin, path)) {
           return json(base, 403, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Origin non autorisée" } });
         }
         const { data, error } = parseBody(lower, body, ["application/json"]);

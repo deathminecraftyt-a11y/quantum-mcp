@@ -480,6 +480,13 @@ test("headers frame/HSTS/nosniff, CORS restreint, Origin validée", async () => 
   assert.equal((await postJson(app, "/register", { redirect_uris: [REDIRECT] }, { origin: "https://evil.example" })).status, 403);
   assert.equal((await postForm(app, "/token", { grant_type: "refresh_token" }, { origin: "https://evil.example" })).status, 403);
   assert.equal((await postForm(app, "/bridge/callback", { assertion: "x.y" }, { origin: "https://evil.example" })).status, 403);
+  // Mobile in-app browser: Origin null on the HMAC-signed bridge callback
+  // must reach assertion validation (400), not Origin rejection (403).
+  assert.equal((await postForm(app, "/bridge/callback", { assertion: "x.y" }, { origin: "null" })).status, 400);
+  // Muse client origin is allowlisted exactly for OAuth/MCP endpoints.
+  const muse = await mcpCall(app, flow.tokens.access_token, "ping", undefined, { origin: "https://agent.meta.ai" });
+  assert.equal(muse.status, 200);
+  assert.equal(muse.headers["access-control-allow-origin"], "https://agent.meta.ai");
 });
 
 test("arguments d'outils validés contre le schéma", async () => {
