@@ -1,4 +1,4 @@
-import { normalizeScopes, requiredScopesOf } from "./scopes.js";
+import { isPublicTool, normalizeScopes, requiredScopesOf } from "./scopes.js";
 
 /**
  * Local minimal tool registry.
@@ -59,9 +59,10 @@ export function describeTool(tool) {
   };
   const requiredScopes = requiredScopesOf(tool);
   if (requiredScopes.length > 0) descriptor.requiredScopes = requiredScopes;
+  if (isPublicTool(tool)) descriptor.public = true;
   // Pass through descriptive fields a foreign registry may carry
   // (../protocol definitions have namespace/version/outputSchema/metadata).
-  for (const field of ["namespace", "version", "outputSchema", "metadata"]) {
+  for (const field of ["title", "namespace", "version", "outputSchema", "metadata"]) {
     if (tool[field] !== undefined) descriptor[field] = tool[field];
   }
   if (tool.annotations && typeof tool.annotations === "object") {
@@ -185,6 +186,7 @@ export function adaptRegistry(foreign, source = "external") {
           metadata: {
             ...(tool.metadata ?? {}),
             ...(requiredScopes.length > 0 ? { requiredScopes } : {}),
+            ...(isPublicTool(tool) ? { public: true } : {}),
           },
         };
         if (tool.version !== undefined) definition.version = tool.version;

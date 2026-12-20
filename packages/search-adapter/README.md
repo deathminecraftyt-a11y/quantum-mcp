@@ -9,8 +9,24 @@ interface minimale et stable par-dessus n'importe quelle version du host.
 
 ## Interface host minimale
 
-Six capacités : `tabs.list`, `page.read`, `page.screenshot`,
-`page.navigate`, `page.click`, `page.type`.
+Capacités cœur (6) : `tabs.list`, `page.read`, `page.screenshot`,
+`page.navigate`, `page.click`, `page.type`. Capacités étendues (1.2.0,
+navigation directe) : `tabs.open`, `tabs.close`, `page.scroll`,
+`page.search`, `search.web`, `bookmarks.list/add/remove`, `history.list`
+— un host ancien sans elles n'est pas dégradé, seuls ces outils répondent
+`CAPABILITY_UNAVAILABLE`.
+
+## Appairage + vue live (1.2.0)
+
+- `PairingRegistry` : code QR/code à usage unique (10 min), jeton
+  d'appareil hashé, révocation immédiate, heartbeat/online.
+- `LiveSession` : état running/paused/stopped, journal séquencé
+  (narration, curseur IA, actions, approbations, blocages — jamais de
+  texte tapé), gate pause/arrêt avant chaque action, y compris après
+  approbation. `adapter.pause()/resume()/stop()`, `adapter.live`.
+- Blocages ajoutés : domaines sensibles (banque/mail/santé/compte/État),
+  cookies/captcha toujours utilisateur.
+- Contrat relais serveur + outils MCP : `docs/09-appairage-navigation-directe-search.md`.
 
 Deux formes reconnues (feature detection, voir `src/detect.js`) :
 

@@ -134,7 +134,7 @@ test('onglet privé : read/screenshot/navigate/click/type tous bloqués, host ja
     () => adapter.screenshot('tab-priv'),
     () => adapter.navigate('tab-priv', 'https://exemple.fr/'),
     () => adapter.click('tab-priv', '#x'),
-    () => adapter.type('tab-priv', '#q', 'bonjour'),
+    () => adapter.type('tab-priv', { selector: '#q', fieldType: 'text' }, 'bonjour'),
   ];
   for (const attempt of attempts) {
     await assert.rejects(attempt(), (err) => {
@@ -216,7 +216,7 @@ test('type : champ paiement et texte carte/IBAN bloqués', async () => {
     (err) => err.reason === 'payment-secret',
   );
   // Un nombre ordinaire non-Luhn passe.
-  const ok = await adapter.type('tab-1', '#q', 'commande 1234 5678');
+  const ok = await adapter.type('tab-1', { selector: '#q', fieldType: 'text' }, 'commande 1234 5678');
   assert.equal(ok.ok, true);
 });
 
@@ -257,7 +257,7 @@ test('actions mutantes sans approbateur : refusées par défaut, lecture libre',
   for (const attempt of [
     () => adapter.navigate('tab-1', 'https://exemple.fr/'),
     () => adapter.click('tab-1', '#x'),
-    () => adapter.type('tab-1', '#q', 'salut'),
+    () => adapter.type('tab-1', { selector: '#q', fieldType: 'text' }, 'salut'),
   ]) {
     await assert.rejects(attempt(), (err) => {
       assert.ok(err instanceof ApprovalError);
@@ -272,7 +272,7 @@ test('approbation refusée : action non exécutée ; demande sans texte tapé', 
   const host = makeHostV2();
   const approver = makeApprover({ approved: false, reason: 'non' });
   const adapter = createSearchAdapter(host, { approval: approver });
-  await assert.rejects(adapter.type('tab-1', '#q', 'texte confidentiel'), ApprovalError);
+  await assert.rejects(adapter.type('tab-1', { selector: '#q', fieldType: 'text' }, 'texte confidentiel'), ApprovalError);
   assert.equal(approver.requests.length, 1);
   const req = approver.requests[0];
   assert.equal(req.action, 'type');
@@ -287,7 +287,7 @@ test('approbation de session : une seule demande par action+origine', async () =
   await adapter.click('tab-1', '#a');
   await adapter.click('tab-1', '#b');
   assert.equal(approver.requests.length, 1);
-  await adapter.type('tab-1', '#q', 'salut'); // autre action => nouvelle demande
+  await adapter.type('tab-1', { selector: '#q', fieldType: 'text' }, 'salut'); // autre action => nouvelle demande
   assert.equal(approver.requests.length, 2);
 });
 

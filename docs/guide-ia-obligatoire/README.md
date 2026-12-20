@@ -1,17 +1,34 @@
-# Dossier obligatoire IA — Quantum MCP
+# Dossier obligatoire IA — Quantum MCP (skill)
 
 Toute IA connectée au MCP Quantum **doit lire ce dossier avant d'utiliser les outils**.
 Version machine (même contenu, servie par le MCP) : outil `ecosystem.guide`,
 ressource `quantum://guide-ia`, prompt `guide-ia-obligatoire`.
 Parité utilisateur complète : outil `ecosystem.parity`, ressource `quantum://parite-utilisateur`.
+Version du guide : **1.1.0** (doit rester égale à `GUIDE_VERSION` dans `server/src/guide.js`).
 
 Objectif (Nlox, 2026-12-20) : l'IA peut tout faire comme l'utilisateur dans tout
 l'écosystème Quantum — Quantum AI, Wiki-AI (15 spaces dont EduKids et Wiki),
 Quantum Search, hub skills, releases — selon les autorisations accordées
-(Tout accepter / Choisir / Tout refuser).
+(Tout accepter / Choisir / Tout refuser, révocable à tout moment).
+
+**État réel honnête** : lecture partout ; écriture Wiki-AI encadrée
+(`wiki.draft_post` en révision pending, `wiki.comment_post` approuvé,
+favoris, `wiki.draft_propose` qui n'envoie rien) ; Quantum AI
+conversations/message/image/vidéo via pont MCP (erreur
+`CHAT_BRIDGE_NOT_DEPLOYED` si pont non déployé) ; Quantum Search lecture
+seulement pour l'instant. Le reste de la parité
+est une cible, pas encore disponible : ne jamais le promettre.
+`tools/list` fait foi à chaque session : un outil absent n'existe pas pour l'IA.
 
 Fichiers :
-1. `01-demarrage-commandes.md` — ordre d'appel et toutes les commandes
+1. `01-demarrage-commandes.md` — ordre d'appel, découverte, toutes les commandes
 2. `02-fonctionnalites-parite.md` — fonctionnalités par projet, disponible vs cible
-3. `03-securite-interdits.md` — règles de sécurité et interdits absolus
-4. `04-erreurs-honnetete.md` — erreurs, retries, honnêteté des rapports
+3. `03-securite-interdits.md` — approbations, sécurité, interdits absolus
+4. `04-erreurs-honnetete.md` — erreurs exactes, retries, honnêteté des rapports
+5. `05-workflows-exemples.md` — workflows par projet + exemples d'appels
+6. `SKILL.md` — ce dossier au format skill (frontmatter), pour les IA qui chargent des skills
+
+**Mise à jour (mainteneurs)** : tout nouvel outil exige, dans le même commit,
+son entrée dans `GUIDE.commandes` + `PARITY.disponible_mcp` (+ exemple si
+arguments), ces docs, l'allowlist du connecteur Muse, bump `GUIDE_VERSION`,
+et `server/test/guide-parity.test.js` vert (anti-dérive guide ↔ outils réels).

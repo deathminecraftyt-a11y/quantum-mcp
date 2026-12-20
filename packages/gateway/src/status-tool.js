@@ -18,7 +18,9 @@ export function registerGatewayStatusTool(gateway) {
       "État de la passerelle MCP Quantum : version, versions de protocole " +
       "supportées, source du registre et nombre d'outils enregistrés.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
-    annotations: { readOnlyHint: true, destructiveHint: false },
+    public: true,
+    outputSchema: { type: "object", additionalProperties: true },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     handler: () => ({
       status: "ok",
       name: GATEWAY_NAME,

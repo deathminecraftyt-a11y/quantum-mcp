@@ -27,9 +27,9 @@ export const WIKI_SPACES = [
 ];
 
 export const ECOSYSTEM_SERVICES = [
-  { id: "quantum-ai", name: "Quantum AI / Quantum Chat", url: CHAT_BASE, kind: "chat", access: "compte Quantum (login + 2FA), inscriptions fermées", mcp: ["chat.status", "chat.models", "chat.models_list", "chat.features"] },
-  { id: "wiki-ai", name: "Wiki-AI + spaces", url: WIKI_BASE, kind: "wiki+spaces", access: "public en lecture, compte Supabase pour écrire (brouillons relus)", mcp: ["wiki.status", "wiki.search", "wiki.page_read", "wiki.spaces_list", "wiki.space_read", "wiki.draft_propose"] },
-  { id: "quantum-search", name: "Quantum Search (Android)", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "navigateur Android", access: "APK public, données locales, appareil à lier pour piloter", mcp: ["search.status", "search.capabilities"] },
+  { id: "quantum-ai", name: "Quantum AI / Quantum Chat", url: CHAT_BASE, kind: "chat", access: "compte Quantum (login + 2FA), inscriptions fermées", mcp: ["chat.status", "chat.models", "chat.models_list", "chat.features", "chat.conversations_list", "chat.conversations_search", "chat.conversation_read", "chat.conversation_create", "chat.conversation_rename", "chat.conversation_archive", "chat.message_draft", "chat.message_send", "chat.image_generate", "chat.video_generate"] },
+  { id: "wiki-ai", name: "Wiki-AI + spaces", url: WIKI_BASE, kind: "wiki+spaces", access: "public en lecture, compte Supabase pour écrire (brouillons relus)", mcp: ["wiki.status", "wiki.search", "wiki.page_read", "wiki.spaces_list", "wiki.space_read", "wiki.draft_propose", "wiki.draft_post", "wiki.draft_status", "wiki.comment_post", "wiki.favorite_add", "wiki.favorite_remove"] },
+  { id: "quantum-search", name: "Quantum Search (Android)", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "navigateur Android", access: "APK public, données locales, appareil à lier pour piloter", mcp: ["search.status", "search.capabilities", "search.device_status", "search.pairing_start", "search.tabs_list", "search.tab_read", "search.tab_open", "search.tab_navigate", "search.web_search", "search.page_click", "search.page_type", "search.live_events", "search.session_control"] },
   { id: "hub", name: "Hub skills Quantum", url: null, kind: "skills", access: "repo privé, index via MCP", mcp: ["hub.skills_search"] },
   { id: "releases", name: "Quantum Releases", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "releases", access: "public GitHub", mcp: ["releases.latest", "releases.list", "releases.download_link"] },
   { id: "quantum-mcp", name: "Quantum MCP", url: "https://quantum-mcp-nlox.vercel.app/mcp", kind: "mcp", access: "OAuth compte Quantum, Tout accepter/Choisir/Tout refuser", mcp: ["ecosystem.guide", "ecosystem.parity", "ecosystem.services", "ecosystem.status"] },
@@ -85,11 +85,14 @@ export function searchStatus() {
 
 export function searchCapabilities() {
   return {
-    adapter: "@quantum/search-adapter 1.1.0",
-    capabilities: ["tabs.list", "page.read", "page.screenshot", "page.navigate", "page.click", "page.type"],
-    planned_read: ["search.tabs_list", "search.tab_read", "search.tab_screenshot", "search.page_search", "search.history_search", "search.bookmarks_list", "search.shields_status", "search.downloads_list", "search.backup_status"],
-    planned_write: ["search.tab_open", "search.tab_navigate", "search.tab_close", "search.page_click", "search.page_type", "search.page_scroll", "search.web_search", "search.bookmark_add", "search.bookmark_remove"],
-    hard_blocks: ["onglets privés jamais listés/lus/pilotés", "mots de passe/OTP/paiement bloqués", "approbation par action pour navigate/click/type", "coffre/QSYNC1/cookies jamais exposés"],
+    adapter: "@quantum/search-adapter 1.2.0",
+    relay_protocol: "quantum-search-relay/1",
+    capabilities: ["tabs.list", "page.read", "page.screenshot", "page.navigate", "page.click", "page.type", "tabs.open", "tabs.close", "page.scroll", "page.search", "search.web", "bookmarks.list", "bookmarks.add", "bookmarks.remove", "history.list"],
+    tools_read: ["search.device_status", "search.tabs_list", "search.tab_read", "search.tab_screenshot", "search.page_search", "search.history_search", "search.bookmarks_list", "search.live_events", "search.command_status"],
+    tools_write: ["search.pairing_start", "search.device_revoke", "search.session_control", "search.tab_open", "search.tab_navigate", "search.tab_close", "search.page_click", "search.page_type", "search.page_scroll", "search.web_search", "search.bookmark_add", "search.bookmark_remove"],
+    planned: ["search.shields_status", "search.downloads_list", "search.backup_status"],
+    hard_blocks: ["onglets privés jamais listés/lus/pilotés", "mots de passe/OTP/paiement bloqués", "cookies/captcha toujours utilisateur", "domaines sensibles (banque/mail/santé/compte/État) bloqués", "approbation par action sur l'appareil + vue live Pause/Reprendre/Arrêter", "coffre/QSYNC1/cookies jamais exposés"],
+    pairing: "search.pairing_start -> QR/code 10 min -> confirmation dans l'app Quantum Search (Réglages > IA / MCP > Lier cet appareil). Sans appareil lié, les outils répondent device_not_linked.",
     device_linked: false,
   };
 }
@@ -101,7 +104,7 @@ export function chatFeatures() {
     models: ["Nano", "Zénith 4.2 (défaut)", "K3 Pro", "Ultra", "Astra"],
     efforts: ["Normal", "Ultra", "Max"],
     features: ["chat IA (OpenRouter gratuit, modèles différents par palier, fallback gratuit)", "compte unique Quantum + 2FA, inscriptions fermées", "photo Cloudflare FLUX + fallback Pollinations", "vidéo Agnes 720p", "consentement MCP Tout accepter/Choisir/Tout refuser", "fond personnalisé bleu royal"],
-    mcp_access: "lecture statut/modèles/fonctionnalités ; conversations privées non exposées au MCP",
+    mcp_access: "statut/modèles + conversations du compte lié (lire/créer/renommer/archiver), brouillon, envoi approuvé par hash, image/vidéo — via pont signé MCP->Chat ; erreur typée CHAT_BRIDGE_NOT_DEPLOYED tant que Chat n'a pas déployé /api/mcp-bridge/action",
   };
 }
 

@@ -178,6 +178,52 @@ export function isPaymentUrl(raw) {
   return PAYMENT_URL_PATTERNS.some((re) => re.test(target));
 }
 
+/**
+ * Hôte non public (SSRF navigateur) : loopback, LAN, link-local (dont
+ * métadonnées cloud 169.254.169.254), CGNAT, multicast, réservé,
+ * localhost/*.local/*.internal, IPv6 ULA/link-local/loopback/mapped.
+ * NB : un nom public qui résout vers une IP privée (DNS rebinding) ne
+ * peut pas être détecté ici (fonction synchrone) : le host DOIT
+ * revalider l'IP résolue avant connexion.
+ */
+export function isPrivateHost(hostname) {
+  if (typeof hostname !== 'string' || hostname === '') return true;
+  let host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (host === 'localhost' || host.endsWith('.localhost') ||
+      host.endsWith('.local') || host.endsWith('.internal') ||
+      host.endsWith('.home.arpa') || !host.includes('.') && !host.includes(':')) {
+    // Nom court sans domaine (intranet) : jamais une cible publique sûre.
+    if (!/^\d+$/.test(host)) return true;
+  }
+  // IPv4 (URL normalise déjà décimal/octal/hex en dotted-quad).
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if ([a, b, Number(v4[3]), Number(v4[4])].some((n) => n > 255)) return true;
+    return a === 0 || a === 10 || a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 0) || (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      a >= 224;
+  }
+  if (/^\d+$/.test(host)) return true; // entier IP obfusqué résiduel
+  if (host.includes(':')) {
+    // IPv6 : loopback, unspecified, ULA fc00::/7, link-local fe80::/10,
+    // multicast ff00::/8, IPv4-mapped ::ffff:a.b.c.d ou ::ffff:xxxx:xxxx.
+    if (host === '::1' || host === '::') return true;
+    const mapped = /::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(host);
+    if (mapped) return isPrivateHost(mapped[1]);
+    const first = host.split(':')[0];
+    const head = first === '' ? 0 : Number.parseInt(first, 16);
+    if (Number.isNaN(head)) return true;
+    return (head & 0xfe00) === 0xfc00 || (head & 0xffc0) === 0xfe80 ||
+      (head & 0xff00) === 0xff00;
+  }
+  return false;
+}
+
 /** Valide une URL de navigation. Lève PolicyBlockedError / ValidationError. */
 export function assertNavigableUrl(raw) {
   if (typeof raw !== 'string' || raw.trim() === '') {
@@ -200,6 +246,13 @@ export function assertNavigableUrl(raw) {
     throw new PolicyBlockedError(
       'url-credentials',
       'URL avec identifiants embarqués interdite.',
+      { origin: url.origin },
+    );
+  }
+  if (isPrivateHost(url.hostname)) {
+    throw new PolicyBlockedError(
+      'private-host',
+      'Navigation vers un hôte privé/local (loopback, LAN, métadonnées cloud) bloquée : SSRF navigateur interdite.',
       { origin: url.origin },
     );
   }
@@ -229,6 +282,21 @@ export function assertTypeTargetAllowed(target) {
     throw new PolicyBlockedError(
       'payment-field',
       'Saisie dans un champ de paiement (carte, CVV, IBAN…) bloquée.',
+    );
+  }
+  // Fail-closed : sans type réel vérifié par le host (inspection DOM),
+  // un sélecteur seul peut désigner un champ mot de passe/paiement.
+  // Le host doit fournir fieldType/inputType issu du vrai élément.
+  const SAFE_TYPES = ['text', 'search', 'email', 'url', 'tel', 'number',
+    'date', 'time', 'datetime-local', 'month', 'week', 'textarea',
+    'contenteditable'];
+  const verified = typeof target === 'object' && target !== null &&
+    (target.verifiedFieldType ?? target.fieldType ?? target.inputType);
+  const verifiedType = typeof verified === 'string' ? verified.toLowerCase() : '';
+  if (!SAFE_TYPES.includes(verifiedType)) {
+    throw new PolicyBlockedError(
+      'unknown-field-type',
+      'Saisie refusée : type réel du champ non vérifié par le host (fail-closed). Fournir fieldType issu de l’inspection DOM (text/search/email/textarea…).',
     );
   }
 }
@@ -328,4 +396,90 @@ export function scrubValue(value, depth = 0, seen = new WeakSet()) {
   const out = {};
   for (const [key, v] of Object.entries(value)) out[key] = scrubValue(v, depth + 1, seen);
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Domaines sensibles + cookies/captcha (lot appairage/navigation directe).
+// Banque, mail, santé, administration, compte/auth : l'IA ne lit pas, ne
+// clique pas, ne tape pas, ne capture pas. L'utilisateur reprend la main
+// (vue live : narration « je te laisse faire »), l'IA peut seulement
+// naviguer AILLEURS. Aucune approbation ne lève ces blocages.
+// ---------------------------------------------------------------------------
+
+const SENSITIVE_HOST_LABELS = [
+  // banque / finance
+  'banque', 'bank', 'banking', 'comptebancaire', 'bourse', 'broker',
+  // mail / messagerie privée
+  'mail', 'webmail', 'messagerie', 'inbox',
+  // santé
+  'sante', 'health', 'medical', 'mutuelle', 'ameli', 'doctolib', 'hopital',
+  // compte / auth / admin
+  'account', 'accounts', 'compte', 'login', 'signin', 'auth', 'sso',
+  'admin', 'administration', 'console', 'dashboard-admin',
+  // État / impôts / social
+  'gouv', 'gov', 'impots', 'tax', 'caf', 'urssaf', 'pole-emploi', 'francetravail',
+];
+
+const SENSITIVE_KNOWN_HOSTS = {
+  'gmail.com': 'mail', 'outlook.com': 'mail', 'outlook.live.com': 'mail',
+  'mail.google.com': 'mail', 'mail.yahoo.com': 'mail', 'proton.me': 'mail',
+  'protonmail.com': 'mail', 'accounts.google.com': 'compte',
+  'login.microsoftonline.com': 'compte', 'appleid.apple.com': 'compte',
+  'myaccount.google.com': 'compte', 'paypal.com': 'banque',
+};
+const SENSITIVE_HOST_SUFFIXES = ['.gouv.fr', '.gov', '.gov.uk', '.belgium.be', '.fgov.be'];
+
+/** Catégorie sensible d'une URL ('banque'|'mail'|'sante'|'compte'|'etat') ou null. */
+export function sensitiveCategory(raw) {
+  if (typeof raw !== 'string' || raw === '') return null;
+  let host;
+  try { host = new URL(raw).hostname.toLowerCase(); } catch { return null; }
+  for (const [known, cat] of Object.entries(SENSITIVE_KNOWN_HOSTS)) {
+    if (host === known || host.endsWith('.' + known)) return cat;
+  }
+  if (SENSITIVE_HOST_SUFFIXES.some((s) => host.endsWith(s))) return 'etat';
+  // Segments d'hôte (points + tirets) : « banque-exemple » matche, mais
+  // « author » ne matche pas auth et « cafe » ne matche pas caf.
+  const segments = host.split(/[.-]/).filter(Boolean);
+  const hit = SENSITIVE_HOST_LABELS.find((w) => segments.includes(w.replace(/-/g, '')) || segments.join('').includes(w.replace(/-/g, '')) && w.length >= 6);
+  if (!hit) return null;
+  if (['banque', 'bank', 'banking', 'comptebancaire', 'bourse', 'broker'].includes(hit)) return 'banque';
+  if (['mail', 'webmail', 'messagerie', 'inbox'].includes(hit)) return 'mail';
+  if (['sante', 'health', 'medical', 'mutuelle', 'ameli', 'doctolib', 'hopital'].includes(hit)) return 'sante';
+  if (['gouv', 'gov', 'impots', 'tax', 'caf', 'urssaf', 'pole-emploi', 'francetravail'].includes(hit)) return 'etat';
+  return 'compte';
+}
+
+export function isSensitiveUrl(raw) { return sensitiveCategory(raw) !== null; }
+
+/** Lève si l'URL cible est un domaine sensible (navigation IA interdite). */
+export function assertNotSensitiveUrl(raw) {
+  const category = sensitiveCategory(raw);
+  if (category) {
+    let origin = null;
+    try { origin = new URL(raw).origin; } catch { /* ignore */ }
+    throw new PolicyBlockedError(
+      'sensitive-domain',
+      `Domaine sensible (${category}) : l’IA ne navigue pas ici, l’utilisateur prend la main.`,
+      { category, origin },
+    );
+  }
+}
+
+// Cookies / captcha : toujours l'utilisateur, jamais l'IA (consentement et
+// preuve d'humanité ne se délèguent pas).
+const COOKIE_CAPTCHA_WORDS = [
+  'captcha', 'recaptcha', 'hcaptcha', 'turnstile', 'je nesuis pas un robot',
+  'acceptcookies', 'acceptallcookies', 'accepterlescookies', 'toutaccepter',
+  'cookieconsent', 'consentementcookies', 'gererlescookies',
+];
+
+export function assertNotCookieCaptcha(target) {
+  const hints = hintsOf(target);
+  if (containsAny(hints, COOKIE_CAPTCHA_WORDS.map((w) => w.replace(/[^a-z0-9]/g, '')))) {
+    throw new PolicyBlockedError(
+      'cookie-captcha',
+      'Cookies/captcha : seul l’utilisateur clique et tape, jamais l’IA.',
+    );
+  }
 }

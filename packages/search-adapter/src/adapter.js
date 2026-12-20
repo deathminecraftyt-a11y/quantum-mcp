@@ -38,15 +38,17 @@
  */
 import { ADAPTER_VERSION, detectCapabilities, isCapabilityGoneError, resolveCapability } from './detect.js';
 import {
-  assertClickTargetAllowed, assertNavigableUrl, assertTypeTargetAllowed,
+  assertClickTargetAllowed, assertNavigableUrl, assertNotCookieCaptcha,
+  assertNotSensitiveUrl, assertTypeTargetAllowed,
   assertTypedTextAllowed, isPaymentUrl, isPrivateTab, publicTab, redactUrl,
-  scrubValue,
+  scrubText, scrubValue, sensitiveCategory,
 } from './policy.js';
+import { LiveSession } from './live-session.js';
 import {
   ApprovalError, CapabilityUnavailableError, PolicyBlockedError, ValidationError,
 } from './errors.js';
 
-const MUTATING = ['navigate', 'click', 'type'];
+const MUTATING = ['navigate', 'click', 'type', 'openTab', 'closeTab', 'scroll', 'webSearch', 'bookmarkAdd', 'bookmarkRemove'];
 const ACTION_CAPABILITY = {
   tabs: 'tabs.list',
   read: 'page.read',
@@ -54,6 +56,15 @@ const ACTION_CAPABILITY = {
   navigate: 'page.navigate',
   click: 'page.click',
   type: 'page.type',
+  openTab: 'tabs.open',
+  closeTab: 'tabs.close',
+  scroll: 'page.scroll',
+  pageSearch: 'page.search',
+  webSearch: 'search.web',
+  bookmarks: 'bookmarks.list',
+  bookmarkAdd: 'bookmarks.add',
+  bookmarkRemove: 'bookmarks.remove',
+  history: 'history.list',
 };
 
 function assertTabId(tabId) {
@@ -83,6 +94,8 @@ export class QuantumSearchAdapter {
   #lost = new Set();
   /** Accords de session : clé `${action}@${origine}`. */
   #sessionApprovals = new Set();
+  /** Session live (vue directe) : gate pause/arrêt + journal/narration. */
+  #live;
 
   constructor(host, options = {}) {
     if (!host || (typeof host !== 'object' && typeof host !== 'function')) {
@@ -114,8 +127,17 @@ export class QuantumSearchAdapter {
     if (!Number.isInteger(this.#maxTypeLength) || this.#maxTypeLength < 0) {
       throw new ValidationError('maxTypeLength doit être un entier positif ou nul.');
     }
+    // Session live injectable (partagée avec l'UI app / le MCP) ; sinon
+    // l'adaptateur en crée une, consultable via adapter.live.
+    this.#live = options.live ?? new LiveSession();
     // Aucune capacité exigée à la construction : un host partiel dégrade, ne casse pas.
   }
+
+  /** Session de navigation en direct (état, journal, pause/reprendre/arrêter). */
+  get live() { return this.#live; }
+  pause() { return this.#live.pause(); }
+  resume() { return this.#live.resume(); }
+  stop() { this.#live.stop(); this.#sessionApprovals.clear(); return this.#live.snapshot(); }
 
   get adapterVersion() {
     return ADAPTER_VERSION;
@@ -140,6 +162,8 @@ export class QuantumSearchAdapter {
       hostSupported: probe.supported,
       available,
       missing: probe.missing,
+      missingExtended: probe.missingExtended,
+      live: this.#live.snapshot(),
       warnings: probe.warnings,
     };
   }
@@ -195,7 +219,7 @@ export class QuantumSearchAdapter {
    * Vérifie qu'un onglet existe et n'est pas privé, quand le host sait lister.
    * Retourne { privacyVerified, tab } ; lève PolicyBlockedError si privé/introuvable.
    */
-  async #guardTab(tabId, { blockPaymentPage = false } = {}) {
+  async #guardTab(tabId, { blockPaymentPage = false, blockSensitive = false } = {}) {
     const canList = !this.#lost.has('tabs.list') && resolveCapability(this.#host, 'tabs.list');
     if (!canList) {
       if (this.#strictPrivacy) {
@@ -232,6 +256,13 @@ export class QuantumSearchAdapter {
         'private-tab',
         'Onglet privé/incognito : lecture et pilotage interdits.',
         { tabId },
+      );
+    }
+    if (blockSensitive && sensitiveCategory(tab.url)) {
+      throw new PolicyBlockedError(
+        'sensitive-domain',
+        `Domaine sensible (${sensitiveCategory(tab.url)}) : l’IA ne lit ni ne pilote cette page, l’utilisateur prend la main.`,
+        { tabId, category: sensitiveCategory(tab.url) },
       );
     }
     if (blockPaymentPage && isPaymentUrl(tab.url)) {
@@ -275,6 +306,7 @@ export class QuantumSearchAdapter {
       );
     }
 
+    this.#live.approval(action, 'request', detail);
     const request = {
       action,
       capability: ACTION_CAPABILITY[action],
@@ -309,6 +341,9 @@ export class QuantumSearchAdapter {
     }
 
     const approved = result === true || result?.approved === true;
+    this.#live.approval(action, 'decision', { approved, scope: result?.scope ?? 'once' });
+    // L'utilisateur a pu mettre en pause / arrêter pendant l'attente.
+    this.#live.gate(action);
     if (!approved) {
       throw new ApprovalError(
         'denied',
@@ -319,26 +354,50 @@ export class QuantumSearchAdapter {
     if (result?.scope === 'session' && sessionKey) this.#sessionApprovals.add(sessionKey);
   }
 
+  /** Gate live + journal : toute action IA passe ici (pause/arrêt = refus typé). */
+  async #runLive(action, detail, narration, fn) {
+    try {
+      this.#live.gate(action);
+    } catch (err) {
+      this.#live.blocked(action, err.code ?? 'blocked');
+      throw err;
+    }
+    if (narration) this.#live.narrate(narration);
+    try {
+      const out = await fn();
+      this.#live.action(action, detail);
+      return out;
+    } catch (err) {
+      this.#live.blocked(action, err?.details?.reason ?? err?.code ?? 'error');
+      throw err;
+    }
+  }
+
   // ------------------------------------------------------------------- API
 
   /** Liste les onglets publics (les privés sont filtrés, URL nettoyées). */
   async listTabs() {
+    return this.#runLive('tabs', {}, 'Je regarde les onglets ouverts', async () => {
     await this.#requestApproval('tabs', {});
     const tabs = await this.#rawTabs();
     const visible = tabs.filter((t) => !isPrivateTab(t)).map(publicTab).filter(Boolean);
     return this.#envelope('tabs', visible, {
       privateTabsHidden: tabs.length - visible.length,
     });
+    });
   }
 
   /** Lit le contenu d'un onglet public. Les numéros de carte sont masqués. */
   async read(tabId) {
     assertTabId(tabId);
-    await this.#guardTab(tabId);
+    this.#live.gate('read');
+    this.#live.narrate('Je lis la page');
+    await this.#guardTab(tabId, { blockSensitive: true });
     await this.#requestApproval('read', { tabId });
     // Re-vérification après approbation : l'onglet a pu devenir privé
     // pendant l'attente de l'utilisateur (TOCTOU).
-    const { privacyVerified } = await this.#guardTab(tabId);
+    const { privacyVerified, tab } = await this.#guardTab(tabId, { blockSensitive: true });
+    this.#live.page(tab);
     const data = await this.#call('page.read', [tabId]);
     return this.#envelope('read', scrubValue(data), { privacyVerified });
   }
@@ -346,9 +405,10 @@ export class QuantumSearchAdapter {
   /** Capture d'écran d'un onglet public (données host transmises telles quelles). */
   async screenshot(tabId) {
     assertTabId(tabId);
-    await this.#guardTab(tabId, { blockPaymentPage: true });
+    this.#live.gate('screenshot');
+    await this.#guardTab(tabId, { blockPaymentPage: true, blockSensitive: true });
     await this.#requestApproval('screenshot', { tabId });
-    const { privacyVerified } = await this.#guardTab(tabId, { blockPaymentPage: true });
+    const { privacyVerified } = await this.#guardTab(tabId, { blockPaymentPage: true, blockSensitive: true });
     const data = await this.#call('page.screenshot', [tabId]);
     return this.#envelope('screenshot', data, { privacyVerified });
   }
@@ -356,7 +416,10 @@ export class QuantumSearchAdapter {
   /** Navigue un onglet public vers une URL http(s) hors paiement. Approbation requise. */
   async navigate(tabId, url) {
     assertTabId(tabId);
+    this.#live.gate('navigate');
     const parsed = assertNavigableUrl(url);
+    assertNotSensitiveUrl(parsed.toString());
+    this.#live.narrate(`Je navigue vers ${parsed.hostname}`);
     await this.#guardTab(tabId);
     await this.#requestApproval('navigate', {
       tabId, url: redactUrl(parsed.toString()), origin: parsed.origin,
@@ -373,16 +436,19 @@ export class QuantumSearchAdapter {
   /** Clique une cible non-paiement d'un onglet public. Approbation requise. */
   async click(tabId, target) {
     assertTabId(tabId);
+    this.#live.gate('click');
     const normalized = normalizeTarget(target);
     assertClickTargetAllowed(normalized);
-    const { tab } = await this.#guardTab(tabId, { blockPaymentPage: true });
+    assertNotCookieCaptcha(normalized);
+    const { tab } = await this.#guardTab(tabId, { blockPaymentPage: true, blockSensitive: true });
     await this.#requestApproval('click', {
       tabId,
       selector: normalized.selector,
       label: normalized.label ?? normalized.text ?? null,
       origin: tab?.url ? safeOrigin(tab.url) : null,
     });
-    const { privacyVerified } = await this.#guardTab(tabId, { blockPaymentPage: true });
+    const { privacyVerified } = await this.#guardTab(tabId, { blockPaymentPage: true, blockSensitive: true });
+    this.#live.narrate(`Je clique ${normalized.label ?? normalized.text ?? normalized.selector}`);
     const data = await this.#call('page.click', [tabId, normalized]);
     return this.#envelope(
       'click',
@@ -398,14 +464,16 @@ export class QuantumSearchAdapter {
    */
   async type(tabId, target, text) {
     assertTabId(tabId);
+    this.#live.gate('type');
     const normalized = normalizeTarget(target);
     if (typeof text !== 'string') throw new ValidationError('Texte à taper non textuel.');
     if (text.length > this.#maxTypeLength) {
       throw new ValidationError(`Texte trop long (${text.length} > ${this.#maxTypeLength}).`);
     }
-    assertTypeTargetAllowed(normalized);
+    assertNotCookieCaptcha(normalized);
     assertTypedTextAllowed(text);
-    const { tab } = await this.#guardTab(tabId, { blockPaymentPage: true });
+    assertTypeTargetAllowed(normalized);
+    const { tab } = await this.#guardTab(tabId, { blockPaymentPage: true, blockSensitive: true });
     await this.#requestApproval('type', {
       tabId,
       selector: normalized.selector,
@@ -413,7 +481,8 @@ export class QuantumSearchAdapter {
       textLength: text.length,
       origin: tab?.url ? safeOrigin(tab.url) : null,
     });
-    const { privacyVerified } = await this.#guardTab(tabId, { blockPaymentPage: true });
+    const { privacyVerified } = await this.#guardTab(tabId, { blockPaymentPage: true, blockSensitive: true });
+    this.#live.narrate('Je tape du texte (jamais journalisé)');
     const data = await this.#call('page.type', [tabId, normalized, text]);
     return this.#envelope(
       'type',
@@ -421,6 +490,136 @@ export class QuantumSearchAdapter {
       { privacyVerified },
     );
   }
+  // ------------------------------------------- navigation directe (1.2.0)
+
+  /** Ouvre un nouvel onglet public (jamais privé, jamais domaine sensible/paiement). */
+  async openTab(url) {
+    this.#live.gate('openTab');
+    const parsed = url ? assertNavigableUrl(url) : null;
+    if (parsed) assertNotSensitiveUrl(parsed.toString());
+    await this.#requestApproval('openTab', { url: parsed ? redactUrl(parsed.toString()) : null, origin: parsed?.origin ?? null });
+    this.#live.gate('openTab');
+    this.#live.narrate(parsed ? `J’ouvre un onglet sur ${parsed.hostname}` : 'J’ouvre un nouvel onglet');
+    const data = await this.#call('tabs.open', [parsed ? { url: parsed.toString(), private: false } : { private: false }]);
+    const out = scrubValue(data ?? { url: parsed?.toString() ?? null });
+    this.#live.action('openTab', { url: parsed?.toString() });
+    return this.#envelope('openTab', out, {});
+  }
+
+  /** Ferme un onglet public (un onglet privé n'est jamais touché). */
+  async closeTab(tabId) {
+    assertTabId(tabId);
+    this.#live.gate('closeTab');
+    const { tab } = await this.#guardTab(tabId);
+    await this.#requestApproval('closeTab', { tabId, origin: tab?.url ? safeOrigin(tab.url) : null });
+    await this.#guardTab(tabId);
+    this.#live.narrate('Je ferme l’onglet');
+    const data = await this.#call('tabs.close', [tabId]);
+    this.#live.action('closeTab', { tabId });
+    return this.#envelope('closeTab', scrubValue(data ?? { tabId, closed: true }), {});
+  }
+
+  /** Défile dans la page (direction + quantité bornée). */
+  async scroll(tabId, { direction = 'down', amount = 600 } = {}) {
+    assertTabId(tabId);
+    this.#live.gate('scroll');
+    if (!['down', 'up', 'top', 'bottom'].includes(direction)) {
+      throw new ValidationError(`Direction de défilement inconnue : ${direction}`);
+    }
+    const bounded = Math.min(10000, Math.max(0, Number(amount) || 0));
+    const { tab } = await this.#guardTab(tabId, { blockSensitive: true });
+    await this.#requestApproval('scroll', { tabId, origin: tab?.url ? safeOrigin(tab.url) : null });
+    await this.#guardTab(tabId, { blockSensitive: true });
+    this.#live.narrate(direction === 'up' ? 'Je remonte dans la page' : 'Je descends dans la page');
+    const data = await this.#call('page.scroll', [tabId, { direction, amount: bounded }]);
+    this.#live.action('scroll', { tabId });
+    return this.#envelope('scroll', scrubValue(data ?? { tabId, direction, amount: bounded }), {});
+  }
+
+  /** Cherche un texte dans la page (lecture seule, contenu non fiable). */
+  async pageSearch(tabId, query) {
+    assertTabId(tabId);
+    this.#live.gate('pageSearch');
+    if (typeof query !== 'string' || query.trim() === '' || query.length > 500) {
+      throw new ValidationError('Recherche dans la page : requête de 1 à 500 caractères.');
+    }
+    await this.#guardTab(tabId, { blockSensitive: true });
+    await this.#requestApproval('pageSearch', { tabId, queryLength: query.length });
+    await this.#guardTab(tabId, { blockSensitive: true });
+    this.#live.narrate('Je cherche dans la page');
+    const data = await this.#call('page.search', [tabId, query]);
+    return this.#envelope('pageSearch', scrubValue(data), { untrustedContent: true });
+  }
+
+  /** Recherche web via le moteur choisi dans l'app (le host décide du moteur). */
+  async webSearch(query, { engine = null, tabId = null } = {}) {
+    this.#live.gate('webSearch');
+    if (typeof query !== 'string' || query.trim() === '' || query.length > 500) {
+      throw new ValidationError('Recherche web : requête de 1 à 500 caractères.');
+    }
+    assertTypedTextAllowed(query);
+    if (tabId != null) await this.#guardTab(tabId);
+    await this.#requestApproval('webSearch', { tabId, queryLength: query.length, label: engine });
+    this.#live.gate('webSearch');
+    this.#live.narrate('Je lance une recherche web');
+    const data = await this.#call('search.web', [{ query, engine, tabId }]);
+    this.#live.action('webSearch', { queryLength: query.length });
+    return this.#envelope('webSearch', scrubValue(data), { untrustedContent: true });
+  }
+
+  /** Favoris (lecture) : URL expurgées, jamais de dossier privé/coffre. */
+  async listBookmarks() {
+    this.#live.gate('bookmarks');
+    await this.#requestApproval('bookmarks', {});
+    const data = await this.#call('bookmarks.list', []);
+    return this.#envelope('bookmarks', scrubValue(normalizeList(data)), {});
+  }
+
+  async addBookmark(url, title = null) {
+    this.#live.gate('bookmarkAdd');
+    const parsed = assertNavigableUrl(url);
+    await this.#requestApproval('bookmarkAdd', { url: redactUrl(parsed.toString()), origin: parsed.origin });
+    this.#live.gate('bookmarkAdd');
+    const data = await this.#call('bookmarks.add', [{ url: parsed.toString(), title: title ? String(title).slice(0, 200) : null }]);
+    this.#live.action('bookmarkAdd', { url: parsed.toString() });
+    return this.#envelope('bookmarkAdd', scrubValue(data ?? { url: parsed.toString() }), {});
+  }
+
+  async removeBookmark(id) {
+    this.#live.gate('bookmarkRemove');
+    if ((typeof id !== 'string' || id.trim() === '') && typeof id !== 'number') {
+      throw new ValidationError('bookmarkRemove : id requis.');
+    }
+    await this.#requestApproval('bookmarkRemove', { label: String(id) });
+    this.#live.gate('bookmarkRemove');
+    const data = await this.#call('bookmarks.remove', [id]);
+    this.#live.action('bookmarkRemove', { label: String(id) });
+    return this.#envelope('bookmarkRemove', scrubValue(data ?? { id, removed: true }), {});
+  }
+
+  /**
+   * Historique (lecture, requête optionnelle). Les entrées de domaines
+   * sensibles/paiement et les URL à paramètres secrets sont filtrées ici,
+   * même si le host les renvoie.
+   */
+  async listHistory(query = null, limit = 50) {
+    this.#live.gate('history');
+    const bounded = Math.min(200, Math.max(1, Number(limit) || 50));
+    await this.#requestApproval('history', { queryLength: query ? String(query).length : 0 });
+    const data = await this.#call('history.list', [{ query: query ? String(query).slice(0, 200) : null, limit: bounded }]);
+    const entries = normalizeList(data)
+      .filter((e) => e && typeof e === 'object' && !isPrivateTab(e)
+        && !sensitiveCategory(e.url) && !isPaymentUrl(e.url))
+      .slice(0, bounded)
+      .map((e) => ({ url: redactUrl(e.url ?? null), title: e.title ? scrubText(String(e.title)).slice(0, 200) : null, visitedAt: e.visitedAt ?? e.time ?? null }));
+    return this.#envelope('history', entries, {});
+  }
+
+}
+
+function normalizeList(data) {
+  const list = Array.isArray(data) ? data : data?.items ?? data?.results ?? data?.bookmarks ?? data?.history;
+  return Array.isArray(list) ? list.filter((e) => e && typeof e === 'object') : [];
 }
 
 function safeOrigin(url) {

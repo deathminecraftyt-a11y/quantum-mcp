@@ -17,8 +17,8 @@ import { makeHostV2, makeHostFutureV3, makeApprover } from './fake-hosts.js';
 
 const approveAll = () => makeApprover(true);
 
-test('version adaptateur 1.1.0 (compat ascendante, API inchangée)', () => {
-  assert.equal(ADAPTER_VERSION, '1.1.0');
+test('version adaptateur 1.2.0 (compat ascendante, ajouts seulement)', () => {
+  assert.equal(ADAPTER_VERSION, '1.2.0');
 });
 
 test('privé : les drapeaux se combinent en OU (ancien false + nouveau true = privé)', () => {
@@ -105,7 +105,7 @@ test('page de paiement courante : click/type/screenshot bloqués, lecture expurg
   host.tabs.list = async () => [{ id: 'tab-1', url: 'https://boutique.fr/checkout', title: 'Paiement' }];
   const adapter = createSearchAdapter(host, { approval: approveAll() });
   await assert.rejects(adapter.click('tab-1', '#menu'), (e) => e.reason === 'payment-page');
-  await assert.rejects(adapter.type('tab-1', '#q', 'bonjour'), (e) => e.reason === 'payment-page');
+  await assert.rejects(adapter.type('tab-1', { selector: '#q', fieldType: 'text' }, 'bonjour'), (e) => e.reason === 'payment-page');
   await assert.rejects(adapter.screenshot('tab-1'), (e) => e.reason === 'payment-page');
   assert.equal((await adapter.read('tab-1')).ok, true);
   assert.equal((await adapter.navigate('tab-1', 'https://exemple.fr/')).ok, true);

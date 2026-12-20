@@ -5,6 +5,7 @@ import { createGatewayServer, ErrorCodes } from "../src/index.js";
 
 const echoTool = {
   name: "echo",
+  public: true,
   description: "Echo a message",
   inputSchema: {
     type: "object",
@@ -24,6 +25,7 @@ const secretTool = {
 
 const failingTool = {
   name: "boom",
+  public: true,
   description: "Always fails",
   handler: () => {
     throw new Error("kaboom");
@@ -139,7 +141,8 @@ test("a failing tool is an isError result, not a protocol error", async (t) => {
   assert.equal(response.status, 200);
   assert.equal(json.error, undefined);
   assert.equal(json.result.isError, true);
-  assert.match(json.result.content[0].text, /kaboom/);
+  assert.ok(!json.result.content[0].text.includes("kaboom"), "détail interne fuité");
+  assert.match(json.result.content[0].text, /failed/);
 });
 
 test("scope enforcement: denied without, allowed with (incl. wildcard)", async (t) => {
@@ -288,6 +291,7 @@ test("GET /journal requires the journal:read scope", async (t) => {
 test("tools/list pagination via cursor", async (t) => {
   const tools = Array.from({ length: 5 }, (_, i) => ({
     name: `tool-${i}`,
+    public: true,
     handler: () => i,
   }));
   const { base } = await start(t, { tools, pageSize: 2 });

@@ -14,9 +14,11 @@
 // Both the bridge request and the assertion are single-use via the store.
 import { sign, verify, pkceMatches, isValidCodeChallenge, newId, hashId } from "./tokens.js";
 import { SCOPES, SCOPE_LABELS, TOOLS, toolByName, runTool, loadSkillsIndex, validateToolArguments, hasScope } from "./tools.js";
+import { wikiWriteConfigFromEnv } from "./wiki-write.js";
 import { createStore, StoreError } from "./store.js";
 import { GUIDE_MARKDOWN, PARITY } from "./guide.js";
 import { RateLimiter, DEFAULT_RATE_LIMITS, MAX_BATCH } from "./rate-limit.js";
+import { createSearchDeviceService, SearchDeviceError } from "./search-device.js";
 
 const MAX_BODY = 256 * 1024;
 const MAX_REDIRECT_URIS = 10;
@@ -67,6 +69,7 @@ export function createApp(options = {}) {
   const secret = options.secret ?? process.env.QUANTUM_MCP_SECRET ?? "";
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const chatBase = (options.chatBase ?? process.env.QUANTUM_CHAT_URL ?? "https://quantum-chat-8wlu.onrender.com").replace(/\/$/, "");
+  const wikiWrite = options.wikiWrite ?? wikiWriteConfigFromEnv();
   const now = options.now ?? (() => Date.now());
   const skillsIndex = options.skillsIndex ?? loadSkillsIndex(options.skillsIndexPath);
   const nowSec = () => Math.floor(now() / 1000);
@@ -101,6 +104,9 @@ export function createApp(options = {}) {
     storeConfigError = err instanceof StoreError ? err.message : "store configuration error";
   }
   const limiter = new RateLimiter({ store, now });
+  // Relais Quantum Search (appairage + navigation directe). baseUrl résolu
+  // par requête pour le QR : le service est créé paresseusement avec le base.
+  const searchDeviceFor = (base) => store ? createSearchDeviceService({ store, now, baseUrl: base }) : null;
 
   const configuredBase = options.baseUrl ?? process.env.QUANTUM_MCP_BASE_URL ?? null;
   function baseUrl(headers) {
@@ -768,7 +774,7 @@ export function createApp(options = {}) {
             protocolVersion: supported.includes(requested) ? requested : "2025-06-18",
             capabilities: { tools: {}, resources: {}, prompts: {} },
             serverInfo: { name: "quantum-mcp", title: "Quantum MCP", version: "1.0.0" },
-            instructions: "OBLIGATOIRE: lis d'abord ecosystem.guide (ou la ressource quantum://guide-ia) avant tout autre outil. Tu peux utiliser tout l'écosystème Quantum comme l'utilisateur, selon les scopes accordés (lecture, écriture, accès complet).",
+            instructions: "OBLIGATOIRE: lis d'abord ecosystem.guide (ou la ressource quantum://guide-ia) avant tout autre outil. tools/list fait foi: n'utilise que les outils exposés, selon les scopes accordés; la parité cible d'ecosystem.parity n'est pas encore disponible, ne la promets jamais. Écriture = approbation explicite avant l'appel.",
           });
         }
         case "ping":
@@ -783,7 +789,7 @@ export function createApp(options = {}) {
         case "resources/list":
           return result({ resources: [
             { uri: "quantum://guide-ia", name: "Guide obligatoire IA", title: "Dossier obligatoire IA Quantum", description: "À lire avant tout autre outil: commandes, fonctionnalités, sécurité, interdits.", mimeType: "text/markdown" },
-            { uri: "quantum://parite-utilisateur", name: "Parité utilisateur", title: "Parité utilisateur Quantum", description: "Tout ce que l'IA peut faire comme l'utilisateur, projet par projet.", mimeType: "application/json" },
+            { uri: "quantum://parite-utilisateur", name: "Parité utilisateur", title: "Parité utilisateur Quantum", description: "Disponible maintenant vs parité cible vs interdit, projet par projet (ne pas promettre la cible).", mimeType: "application/json" },
           ] });
         case "resources/read": {
           const uri = msg.params?.uri;
@@ -810,7 +816,7 @@ export function createApp(options = {}) {
           if (argsError) return rpcError(msg.id, -32602, `Invalid arguments: ${argsError}`);
           try {
             const data = await runTool(tool.name, msg.params.arguments ?? {}, {
-              fetchImpl, skillsIndex, chatBase, now,
+              fetchImpl, skillsIndex, chatBase, now, wikiWrite, searchDevice: searchDeviceFor(base),
               subject: claims.sub, scopes: grantedScopes,
             });
             return result({
@@ -818,8 +824,16 @@ export function createApp(options = {}) {
               structuredContent: data,
               isError: false,
             });
-          } catch {
-            // Generic message: upstream/internal details stay server-side.
+          } catch (err) {
+            // Typed safe errors (e.g. wiki_not_linked) carry an actionable
+            // code for the AI; everything else stays generic server-side.
+            if (err?.safe === true && typeof err.code === "string") {
+              return result({
+                content: [{ type: "text", text: JSON.stringify({ error: { code: err.code, message: err.message, retryable: Boolean(err.retryable) } }) }],
+                structuredContent: { error: { code: err.code, message: err.message, retryable: Boolean(err.retryable) } },
+                isError: true,
+              });
+            }
             return result({
               content: [{ type: "text", text: `Erreur ${tool.name}: échec de la source amont` }],
               isError: true,
@@ -934,6 +948,54 @@ export function createApp(options = {}) {
         if (error === "content_type") return oauthError(base, 415, "invalid_request", "Content-Type form ou JSON requis");
         if (error) return oauthError(base, 400, "invalid_request", "corps invalide");
         return withCors(await revoke(base, data));
+      }
+
+      // ---- Relais Quantum Search (appairage + appareil) -------------------
+      // Sortant uniquement côté app; jeton d'appareil en Bearer, hashé serveur.
+      if (path === "/search/pair/claim" || path.startsWith("/search/device/")) {
+        if (method !== "POST") return methodNotAllowed("POST");
+        const svc = searchDeviceFor(base);
+        if (!svc) return storeUnavailable(base);
+        const limit = await rateCheck(`search-relay:${ipKey(ip)}`, rateLimits.mcpToolCall);
+        if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+        const { data, error } = parseBody(lower, body, ["application/json"]);
+        if (error) return oauthError(base, 400, "invalid_request", "JSON invalide");
+        try {
+          if (path === "/search/pair/claim") {
+            if (!boundedString(data.code, 32)) return oauthError(base, 400, "invalid_request", "code requis");
+            return json(base, 200, await svc.pairingClaim(data.code, {
+              deviceName: data.device_name, appVersion: data.app_version, capabilities: data.capabilities }));
+          }
+          const auth = lower.authorization ?? "";
+          const token = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
+          const device = await svc.authenticateDevice(data.device_id, token);
+          if (!device) return oauthError(base, 401, "invalid_token", "Appareil inconnu, révoqué ou jeton invalide");
+          if (path === "/search/device/heartbeat") {
+            return json(base, 200, await svc.heartbeat(device, { capabilities: data.capabilities, appVersion: data.app_version }));
+          }
+          if (path === "/search/device/poll") return json(base, 200, await svc.poll(device));
+          if (path === "/search/device/result") {
+            if (!boundedString(data.command_id, 100)) return oauthError(base, 400, "invalid_request", "command_id requis");
+            return json(base, 200, await svc.reportResult(device, data.command_id, {
+              ok: data.ok === true, data: data.data, error: data.error, events: data.events }));
+          }
+          if (path === "/search/device/events") {
+            const seq = await svc.appendJournal(device.deviceId, Array.isArray(data.events) ? data.events : []);
+            return json(base, 200, { ok: true, last_seq: seq, session_state: await svc.sessionState(device.deviceId) });
+          }
+          if (path === "/search/device/session") {
+            // Boutons Pause/Reprendre/Arrêter DANS l'app: même état que le MCP.
+            const control = data.control;
+            if (!["pause", "resume", "stop", "start"].includes(control)) {
+              return oauthError(base, 400, "invalid_request", "control: pause|resume|stop|start");
+            }
+            return json(base, 200, await svc.sessionControl(device.subject, control, device.deviceId));
+          }
+          return json(base, 404, { error: "not_found" });
+        } catch (err) {
+          if (err instanceof SearchDeviceError) return oauthError(base, 400, err.code, err.message);
+          throw err;
+        }
       }
       if (path === "/mcp") {
         if (method !== "POST") return methodNotAllowed("POST");

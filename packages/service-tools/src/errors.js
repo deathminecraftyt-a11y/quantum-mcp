@@ -4,6 +4,7 @@ export class ServiceToolError extends Error {
     super(message);
     this.name = "ServiceToolError";
     this.code = code;
+    this.expose = true; // message conçu sûr (aucun secret) : affichable au client MCP
     if (details !== undefined) this.details = details;
   }
 }

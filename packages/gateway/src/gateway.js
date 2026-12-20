@@ -5,7 +5,7 @@ import { Journal } from "./journal.js";
 import { loadProtocolRegistry } from "./protocol-loader.js";
 import { RateLimiter } from "./rate-limit.js";
 import { ToolRegistry, adaptRegistry } from "./registry.js";
-import { hasAllScopes, normalizeScopes, requiredScopesOf } from "./scopes.js";
+import { hasAllScopes, isPublicTool, normalizeScopes, requiredScopesOf } from "./scopes.js";
 
 export const GATEWAY_NAME = "quantum-mcp-gateway";
 export const GATEWAY_VERSION = "0.1.0";
@@ -261,6 +261,22 @@ export function createGatewayServer(options = {}) {
   const defaultScopes = normalizeScopes(options.defaultScopes ?? []);
   const trustScopeHeader = options.trustScopeHeader === true;
   const exposeUnauthorizedTools = options.exposeUnauthorizedTools === true;
+  const allowedOrigins = new Set(
+    (Array.isArray(options.allowedOrigins) ? options.allowedOrigins : [])
+      .filter((o) => typeof o === "string")
+      .map((o) => o.replace(/\/+$/, "")),
+  );
+  // MCP Streamable HTTP: validate Origin when present (anti DNS-rebinding).
+  // Absent Origin (non-browser clients) is allowed; loopback browser origins
+  // and explicitly configured origins are allowed; everything else 403.
+  function originAllowed(origin) {
+    if (origin == null || origin === "") return true;
+    if (allowedOrigins.has(String(origin).replace(/\/+$/, ""))) return true;
+    try {
+      const u = new URL(origin);
+      return ["localhost", "127.0.0.1", "::1", "[::1]"].includes(u.hostname);
+    } catch { return false; }
+  }
   const maxBodyBytes = options.maxBodyBytes ?? 1024 * 1024;
   if (!Number.isInteger(maxBodyBytes) || maxBodyBytes < 1) {
     throw new TypeError("maxBodyBytes must be a positive integer");
@@ -341,7 +357,9 @@ export function createGatewayServer(options = {}) {
           .filter(
             (tool) =>
               exposeUnauthorizedTools ||
-              hasAllScopes(caller.scopes, requiredScopesOf(tool)),
+              isPublicTool(tool) ||
+              (requiredScopesOf(tool).length > 0 &&
+                hasAllScopes(caller.scopes, requiredScopesOf(tool))),
           );
         const page = visible.slice(offset, offset + pageSize);
         const result = { tools: page };
@@ -376,6 +394,16 @@ export function createGatewayServer(options = {}) {
           );
         }
         const required = requiredScopesOf(tool);
+        if (!isPublicTool(tool) && required.length === 0) {
+          // Fail-closed: a tool that declares neither scopes nor an
+          // explicit `public: true` opt-in is never callable.
+          throw new RpcError(
+            ErrorCodes.FORBIDDEN_SCOPE,
+            `tool "${params.name}" declares no requiredScopes and is not public: refused (fail-closed)`,
+            403,
+            { requiredScopes: [] },
+          );
+        }
         if (!hasAllScopes(caller.scopes, required)) {
           throw new RpcError(
             ErrorCodes.FORBIDDEN_SCOPE,
@@ -414,13 +442,17 @@ export function createGatewayServer(options = {}) {
           }
           // Per MCP convention a failing tool is a result with isError,
           // not a JSON-RPC protocol error.
+          // Never leak internal error details (hosts, DSNs, paths) to the
+          // client. Only errors explicitly marked `expose: true` by a
+          // tool (safe, user-facing message) are surfaced verbatim.
+          const safeText =
+            error && typeof error === "object" && error.expose === true &&
+            typeof error.message === "string" && error.message.length <= 500
+              ? error.message
+              : `tool "${params.name}" failed`;
+          console.error(`[quantum-mcp-gateway] tool ${params.name} failed:`, error);
           return {
-            content: [
-              {
-                type: "text",
-                text: error instanceof Error ? error.message : String(error),
-              },
-            ],
+            content: [{ type: "text", text: safeText }],
             isError: true,
           };
         }
@@ -585,6 +617,16 @@ export function createGatewayServer(options = {}) {
         return sendJson(res, 405, { error: "method not allowed" }, { allow: "GET" });
       }
 
+      if (!originAllowed(req.headers.origin)) {
+        record({
+          kind: path === "/mcp" ? "mcp" : "journal",
+          method: null, tool: null, subject: "unauthenticated",
+          remoteAddress: req.socket.remoteAddress ?? null,
+          outcome: "origin_rejected", errorCode: ErrorCodes.FORBIDDEN_SCOPE, durationMs: 0,
+        });
+        return sendRpcError(res, null,
+          new RpcError(ErrorCodes.FORBIDDEN_SCOPE, "origin not allowed", 403));
+      }
       const caller = authenticate(req, {
         tokenIdentities,
         defaultScopes,

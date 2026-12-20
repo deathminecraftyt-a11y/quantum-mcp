@@ -50,6 +50,14 @@ export function hasAllScopes(granted, required) {
   );
 }
 
+/** Explicit opt-in public tool (no scope needed). Absence = fail-closed. */
+export function isPublicTool(tool) {
+  if (!tool || typeof tool !== "object") return false;
+  if (tool.public === true) return true;
+  const m = tool.metadata;
+  return Boolean(m && typeof m === "object" && m.public === true);
+}
+
 /** The required scopes a tool declares, accepting common aliases. */
 export function requiredScopesOf(tool) {
   if (!tool || typeof tool !== "object") return [];

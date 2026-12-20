@@ -111,6 +111,7 @@ test("protocol loader: imports ../protocol by relative path when it exists", asy
       const registry = createRegistry();
       registry.register({
         name: "from-protocol",
+        public: true,
         description: "Seeded by the protocol package",
         handler: () => "protocol-result",
       });

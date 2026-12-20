@@ -17,10 +17,11 @@
  *                    getters qui jettent, manifeste async (ignoré proprement).
  */
 
-export const ADAPTER_VERSION = '1.1.0';
+export const ADAPTER_VERSION = '1.2.0';
 export const SUPPORTED_HOST_MAJORS = Object.freeze([1, 2]);
 
-export const CAPABILITIES = Object.freeze([
+/** Capacités cœur (contrat historique) : leur absence dégrade l'adaptateur. */
+export const CORE_CAPABILITIES = Object.freeze([
   'tabs.list',
   'page.read',
   'page.screenshot',
@@ -28,6 +29,26 @@ export const CAPABILITIES = Object.freeze([
   'page.click',
   'page.type',
 ]);
+
+/**
+ * Capacités étendues (lot navigation directe 1.2.0) : un host ancien qui ne
+ * les a pas n'est PAS dégradé — seuls ces outils répondent indisponible.
+ * C'est ce qui permet à l'app de se mettre à jour sans casser le MCP, et
+ * inversement.
+ */
+export const EXTENDED_CAPABILITIES = Object.freeze([
+  'tabs.open',
+  'tabs.close',
+  'page.scroll',
+  'page.search',
+  'search.web',
+  'bookmarks.list',
+  'bookmarks.add',
+  'bookmarks.remove',
+  'history.list',
+]);
+
+export const CAPABILITIES = Object.freeze([...CORE_CAPABILITIES, ...EXTENDED_CAPABILITIES]);
 
 /** Chemins candidats (par ordre de préférence) pour chaque capacité. */
 const CANDIDATES = {
@@ -37,6 +58,15 @@ const CANDIDATES = {
   'page.navigate': [['page', 'navigate'], ['navigate'], ['loadUrl']],
   'page.click': [['page', 'click'], ['click'], ['tap']],
   'page.type': [['page', 'type'], ['typeText'], ['type'], ['inputText']],
+  'tabs.open': [['tabs', 'open'], ['openTab'], ['newTab']],
+  'tabs.close': [['tabs', 'close'], ['closeTab']],
+  'page.scroll': [['page', 'scroll'], ['scrollPage'], ['scroll']],
+  'page.search': [['page', 'search'], ['page', 'find'], ['findInPage'], ['searchInPage']],
+  'search.web': [['search', 'web'], ['webSearch'], ['searchWeb']],
+  'bookmarks.list': [['bookmarks', 'list'], ['listBookmarks'], ['getBookmarks']],
+  'bookmarks.add': [['bookmarks', 'add'], ['addBookmark']],
+  'bookmarks.remove': [['bookmarks', 'remove'], ['removeBookmark'], ['deleteBookmark']],
+  'history.list': [['history', 'list'], ['history', 'search'], ['listHistory'], ['searchHistory']],
 };
 
 /** Lecture de propriété qui ne jette jamais (getter hostile d'un host futur). */
@@ -165,6 +195,7 @@ export function detectCapabilities(host, { lost = new Set() } = {}) {
 
   const capabilities = {};
   const missing = [];
+  const missingExtended = [];
   for (const capability of CAPABILITIES) {
     const hit = resolveCapability(host, capability);
     const isLost = lost.has(capability);
@@ -176,7 +207,7 @@ export function detectCapabilities(host, { lost = new Set() } = {}) {
       declared: isDeclared,
     };
     if (!available) {
-      missing.push(capability);
+      (CORE_CAPABILITIES.includes(capability) ? missing : missingExtended).push(capability);
       if (isDeclared && !hit) {
         warnings.push(`Capacité « ${capability} » déclarée par le host mais fonction absente (mise à jour ?) : traitée comme indisponible.`);
       }
@@ -196,6 +227,7 @@ export function detectCapabilities(host, { lost = new Set() } = {}) {
     degraded: missing.length > 0 || !supported,
     capabilities,
     missing,
+    missingExtended,
     warnings,
   };
 }
