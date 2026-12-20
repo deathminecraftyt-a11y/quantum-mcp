@@ -875,7 +875,15 @@ export function createApp(options = {}) {
     }
     if (path === "/" || path === "/healthz") {
       if (method !== "GET") return methodNotAllowed("GET");
-      return json(base, 200, { ok: true, service: "quantum-mcp", version: "1.0.0", mcp: `${base}/mcp` });
+      // Honest health: a missing secret or a refused/misconfigured store
+      // (e.g. ephemeral store in production) is 503, never a fake ok.
+      // `store` exposes only the backend kind (upstash|file|memory) so
+      // persistence can be verified without any secret.
+      const healthy = secretOk && !storeConfigError;
+      return json(base, healthy ? 200 : 503, {
+        ok: healthy, service: "quantum-mcp", version: "1.0.0", mcp: `${base}/mcp`,
+        store: store?.kind ?? null,
+      });
     }
     if (!secretOk || storeConfigError) {
       return oauthError(base, 500, "server_error",

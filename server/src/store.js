@@ -7,10 +7,17 @@
 //      UPSTASH_REDIS_REST_TOKEN, or the Vercel KV aliases KV_REST_API_URL +
 //      KV_REST_API_TOKEN) — the right choice on serverless/multi-instance,
 //   3. a JSON file (QUANTUM_MCP_STORE_FILE, default server/data/oauth-store.json;
-//      /tmp on Vercel, where the filesystem is ephemeral — configure Upstash
-//      there for real persistence),
+//      /tmp on Vercel preview, where the filesystem is ephemeral),
 //   4. in-memory only when explicitly requested (QUANTUM_MCP_STORE=memory),
 //      for tests/dev: revocation then dies with the process.
+//
+// Fail-closed guards (revocation must survive redeploys and be consistent
+// across instances): a half-configured Upstash (URL without token or the
+// reverse) is an error, never a silent /tmp fallback; on Vercel production
+// and on Render without an explicit store file, Upstash is mandatory;
+// memory and /tmp files are refused when NODE_ENV=production. The explicit
+// escape hatch QUANTUM_MCP_ALLOW_EPHEMERAL_STORE=1 lifts those guards for
+// throwaway deployments that accept per-instance revocation.
 //
 // Every backend exposes the same async KV interface with atomic consume and
 // atomic refresh-family rotation. Values are small JSON objects; keys are
@@ -370,15 +377,28 @@ const DEFAULT_FILE = join(dirname(fileURLToPath(import.meta.url)), "..", "data",
  * Pick the store backend from options/env. Throws StoreError on an explicit
  * but invalid configuration (fail closed); the app surfaces it as 500.
  */
-export function createStore(options = {}, env = process.env) {
+export function createStore(options = {}, envArg = process.env) {
   if (options.store) return options.store;
+  const env = options.env ?? envArg;
   const now = options.now ?? (() => Date.now());
   const mode = options.storeMode ?? env.QUANTUM_MCP_STORE ?? null;
   if (mode && !["file", "upstash", "memory"].includes(mode)) {
     throw new StoreError(`QUANTUM_MCP_STORE inconnu: ${mode} (file|upstash|memory)`);
   }
-  const upstashUrl = options.upstash?.url ?? env.UPSTASH_REDIS_REST_URL ?? env.KV_REST_API_URL;
-  const upstashToken = options.upstash?.token ?? env.UPSTASH_REDIS_REST_TOKEN ?? env.KV_REST_API_TOKEN;
+  const clean = (v) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  const upstashUrl = options.upstash?.url ?? clean(env.UPSTASH_REDIS_REST_URL) ?? clean(env.KV_REST_API_URL);
+  const upstashToken = options.upstash?.token ?? clean(env.UPSTASH_REDIS_REST_TOKEN) ?? clean(env.KV_REST_API_TOKEN);
+  // Half-configured Upstash (e.g. URL set on Vercel preview, token only on
+  // production) must never silently degrade to an ephemeral /tmp file:
+  // revocation would then hold per instance only. An explicit file/memory
+  // mode is the operator opting out, stray Upstash vars are then ignored.
+  if (mode === null && Boolean(upstashUrl) !== Boolean(upstashToken)) {
+    throw new StoreError(
+      "Upstash à moitié configuré: UPSTASH_REDIS_REST_URL et UPSTASH_REDIS_REST_TOKEN " +
+      "(ou KV_REST_API_URL/KV_REST_API_TOKEN) doivent être posés ensemble, sinon le store " +
+      "retomberait sur un fichier éphémère par instance",
+    );
+  }
   if (mode === "upstash" || options.upstash || (mode === null && upstashUrl && upstashToken)) {
     if (!upstashUrl || !upstashToken) {
       throw new StoreError("Upstash demandé mais UPSTASH_REDIS_REST_URL/TOKEN manquants");
@@ -390,9 +410,33 @@ export function createStore(options = {}, env = process.env) {
       prefix: options.storePrefix ?? env.QUANTUM_MCP_STORE_PREFIX ?? "qmcp:",
     });
   }
-  if (mode === "memory") return new MemoryStore(now);
+  const allowEphemeral = options.allowEphemeralStore ?? env.QUANTUM_MCP_ALLOW_EPHEMERAL_STORE === "1";
+  const ephemeralRefused = (why) => {
+    if (!allowEphemeral) {
+      throw new StoreError(
+        `Store éphémère refusé en production (${why}): configure Upstash ` +
+        "(UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN) pour que révocation et " +
+        "usage unique survivent aux redéploiements, ou pose " +
+        "QUANTUM_MCP_ALLOW_EPHEMERAL_STORE=1 en connaissance de cause",
+      );
+    }
+  };
+  // Serverless production has no persistent disk: /tmp is per instance, so
+  // a revoke landing on one instance would not hold on another.
+  if (env.VERCEL_ENV === "production") ephemeralRefused("Vercel production sans Upstash");
+  if (mode === "memory") {
+    if (env.NODE_ENV === "production") ephemeralRefused("QUANTUM_MCP_STORE=memory");
+    return new MemoryStore(now);
+  }
   if (!options.storeFile && options.storeMemory) return new MemoryStore(now);
-  const file = options.storeFile ?? env.QUANTUM_MCP_STORE_FILE ?? (env.VERCEL ? "/tmp/quantum-mcp-store.json" : DEFAULT_FILE);
+  const explicitFile = options.storeFile ?? clean(env.QUANTUM_MCP_STORE_FILE);
+  // Render's default disk is wiped on redeploy; an explicit store file is
+  // trusted as a mounted persistent disk, the default path is not.
+  if (env.RENDER && !explicitFile) ephemeralRefused("Render sans Upstash ni QUANTUM_MCP_STORE_FILE persistant");
+  const file = explicitFile ?? (env.VERCEL ? "/tmp/quantum-mcp-store.json" : DEFAULT_FILE);
+  if (env.NODE_ENV === "production" && (file === "/tmp" || file.startsWith("/tmp/"))) {
+    ephemeralRefused(`fichier store dans /tmp: ${file}`);
+  }
   return new FileStore(file, now);
 }
 

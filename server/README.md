@@ -32,9 +32,10 @@ cycle de vie (usage unique, rotation, révocation) est appliqué par un
      du pont en dérive et doit matcher l'allowlist Chat au caractère près).
      Optionnel : `QUANTUM_CHAT_URL` (défaut
      `https://quantum-chat-8wlu.onrender.com`).
-   - **Sur Vercel/serverless : configurer Upstash** (`UPSTASH_REDIS_REST_URL`
-     + `UPSTASH_REDIS_REST_TOKEN`, ou alias `KV_REST_API_URL`/`KV_REST_API_TOKEN`)
-     — le fichier par défaut y tombe dans `/tmp`, éphémère et par instance.
+   - **Sur Vercel production : Upstash obligatoire** (`UPSTASH_REDIS_REST_URL`
+     + `UPSTASH_REDIS_REST_TOKEN`, ou alias `KV_REST_API_URL`/`KV_REST_API_TOKEN`,
+     posés ensemble dans l'environnement Production) — sans lui le serveur
+     refuse de servir (fail-closed) au lieu de retomber sur `/tmp` éphémère.
    - Optionnel : `QUANTUM_MCP_CORS_ORIGINS` (origines navigateur autorisées,
      séparées par des virgules ; loopback toujours autorisé pour
      l'Inspector), `QUANTUM_MCP_TRUST_PROXY=1` (ne l'activer que derrière un
@@ -92,8 +93,20 @@ chaque appel, et la redirection de code porte `iss` (RFC 9207).
 |---|---|
 | `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (ou `KV_REST_API_*`) | Upstash Redis REST — recommandé serverless/multi-instance ; rotation et compteurs en scripts Lua atomiques |
 | `QUANTUM_MCP_STORE_FILE=/chemin/store.json` | Fichier JSON à ce chemin (mono-hôte, écriture atomique, mode 0600, lockfile) |
-| (rien) | Fichier `server/data/oauth-store.json` (`/tmp/…` sur Vercel : éphémère, configurer Upstash) |
+| (rien) | Fichier `server/data/oauth-store.json` (`/tmp/…` sur Vercel preview : éphémère) |
 | `QUANTUM_MCP_STORE=memory` | Mémoire seule — tests/dev uniquement, la révocation meurt avec le processus |
+
+**Garde-fous fail-closed** (la révocation doit survivre aux redéploiements
+et valoir sur toutes les instances) : Upstash à moitié configuré (URL sans
+token ou l'inverse, alias KV compris) = erreur de démarrage du store,
+jamais de repli silencieux sur `/tmp` ; sur **Vercel production**, Upstash
+est obligatoire ; sur **Render** sans `QUANTUM_MCP_STORE_FILE` explicite
+(disque persistant monté), Upstash est obligatoire ; `memory` et un fichier
+dans `/tmp` sont refusés quand `NODE_ENV=production`. Échappatoire
+explicite pour déploiement jetable : `QUANTUM_MCP_ALLOW_EPHEMERAL_STORE=1`
+(révocation alors par instance seulement, assumé). `GET /healthz` expose
+le backend (`"store":"upstash"|"file"|"memory"`) et répond **503** si le
+secret manque ou si le store est refusé — vérifiable sans aucun secret.
 
 Le store ne contient que des **hashes** d'identifiants (codes, familles de
 refresh, assertions, denylist d'access) : ni jeton brut, ni mot de passe, ni
@@ -151,8 +164,11 @@ l'`inputSchema` de chaque outil (types exacts sans coercition, bornes,
 ## Limites honnêtes
 
 - Le store fichier est **mono-hôte** : sur serverless/multi-instance sans
-  Upstash, usage unique et révocation ne valent que par instance (et `/tmp`
-  Vercel est éphémère). Production = Upstash ou disque persistant mono-instance.
+  Upstash, usage unique et révocation ne valent que par instance. C'est
+  pourquoi la production Vercel/Render sans Upstash (ou disque persistant
+  explicite) est désormais **refusée au démarrage** plutôt que dégradée en
+  silence ; il ne reste d'éphémère que le preview et l'échappatoire
+  `QUANTUM_MCP_ALLOW_EPHEMERAL_STORE=1`.
 - Les rate limits sans Upstash sont par instance ; derrière un proxy,
   `QUANTUM_MCP_TRUST_PROXY=1` est requis pour limiter par vraie IP cliente
   (sinon tout le monde partage le seau de l'IP du proxy).
