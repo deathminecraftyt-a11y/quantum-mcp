@@ -146,13 +146,13 @@ test('onglet privé : read/screenshot/navigate/click/type tous bloqués, host ja
   assert.ok(host.calls.every(([name]) => name === 'tabs.list'));
 });
 
-test('onglet introuvable bloqué ; sans tabs.list, strictPrivacy refuse, sinon meta signale non vérifié', async () => {
+test('onglet introuvable bloqué ; sans tabs.list, strict par défaut refuse, opt-out explicite signale non vérifié', async () => {
   const adapter = createSearchAdapter(makeHostV2(), { approval: approveAll() });
   await assert.rejects(adapter.read('tab-inexistant'), (err) => err.reason === 'tab-not-found');
 
   const noTabs = makeHostV2();
   delete noTabs.tabs;
-  const lax = createSearchAdapter(noTabs, { approval: approveAll() });
+  const lax = createSearchAdapter(noTabs, { approval: approveAll(), strictPrivacy: false });
   const res = await lax.read('tab-1');
   assert.equal(res.meta.privacyVerified, false);
 
@@ -170,7 +170,7 @@ test('tabs.list retirée à l’exécution : read dégrade (non vérifié), stri
     };
     return host;
   };
-  const lax = createSearchAdapter(makeBroken(), { approval: approveAll() });
+  const lax = createSearchAdapter(makeBroken(), { approval: approveAll(), strictPrivacy: false });
   const res = await lax.read('tab-1');
   assert.equal(res.ok, true);
   assert.equal(res.meta.privacyVerified, false);

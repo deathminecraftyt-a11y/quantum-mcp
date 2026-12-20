@@ -32,7 +32,7 @@ export const ECOSYSTEM_SERVICES = [
   { id: "quantum-search", name: "Quantum Search (Android)", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "navigateur Android", access: "APK public, données locales, appareil à lier pour piloter", mcp: ["search.status", "search.capabilities"] },
   { id: "hub", name: "Hub skills Quantum", url: null, kind: "skills", access: "repo privé, index via MCP", mcp: ["hub.skills_search"] },
   { id: "releases", name: "Quantum Releases", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "releases", access: "public GitHub", mcp: ["releases.latest", "releases.list", "releases.download_link"] },
-  { id: "quantum-mcp", name: "Quantum MCP", url: "https://quantum-mcp-nlox.vercel.app/mcp", kind: "mcp", access: "OAuth compte Quantum, Tout accepter/Choisir/Tout refuser", mcp: ["ecosystem.services", "ecosystem.status"] },
+  { id: "quantum-mcp", name: "Quantum MCP", url: "https://quantum-mcp-nlox.vercel.app/mcp", kind: "mcp", access: "OAuth compte Quantum, Tout accepter/Choisir/Tout refuser", mcp: ["ecosystem.guide", "ecosystem.parity", "ecosystem.services", "ecosystem.status"] },
   { id: "quantum-optimus", name: "Quantum AI (Lovable)", url: "https://quantum-optimus.lovable.app", kind: "web", access: "public (ancienne version servie, publication Lovable en échec)", mcp: [] },
   { id: "trustpilot", name: "Trustpilot Quantum", url: "https://www.trustpilot.com/review/quantum-chat-8wlu.onrender.com", kind: "présence", access: "public", mcp: [] },
 ];
@@ -105,22 +105,25 @@ export function chatFeatures() {
   };
 }
 
-const SECRET_LIKE = /(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
+const SECRET_LIKE = /(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|Bearer\s+[A-Za-z0-9._-]{20,}|password\s*[:=]\s*\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
+export const WIKI_WRITE_FORBIDDEN = ["admin", "settings", "signature", "approvals", "chat", "browser"];
 export function wikiDraftPropose({ title, body, space }) {
   const target = space ?? "wiki";
   if (!WIKI_SPACES.some((s) => s.id === target)) throw new Error(`space inconnu: ${target}`);
+  if (WIKI_WRITE_FORBIDDEN.includes(target)) throw new Error(`écriture interdite dans le space ${target}`);
   if (SECRET_LIKE.test(title) || SECRET_LIKE.test(body)) throw new Error("contenu refusé: motif de secret détecté");
   const hash = createHash("sha256").update(`${target}\n${title}\n${body}`).digest("hex");
   const issueTitle = encodeURIComponent(`[Brouillon ${target}] ${title}`.slice(0, 200));
-  const issueBody = encodeURIComponent(`${body.slice(0, 6000)}\n\n---\nBrouillon proposé via Quantum MCP (hash ${hash.slice(0, 16)}). À relire avant publication.`);
+  // Corps hors URL (historique/logs/referrer) : seul le titre voyage.
   return {
     status: "draft_proposed",
     published: false,
+    sent: false,
     space: target,
     title,
     body_chars: body.length,
     hash,
-    submit_url: `https://github.com/deathminecraftyt-a11y/wiki-ai/issues/new?title=${issueTitle}&body=${issueBody}`,
-    note: "Brouillon non publié : ouvre submit_url pour le soumettre à relecture, ou crée-le dans Wiki-AI connecté (révision en attente, jamais publication directe).",
+    submit_url: `https://github.com/deathminecraftyt-a11y/wiki-ai/issues/new?title=${issueTitle}`,
+    note: "Lien de proposition, rien n'est envoyé ni publié : colle le corps du brouillon dans le formulaire ouvert par submit_url pour le soumettre à relecture, ou crée-le dans Wiki-AI connecté (révision en attente, jamais publication directe).",
   };
 }

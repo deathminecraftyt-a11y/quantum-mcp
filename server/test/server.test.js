@@ -245,7 +245,7 @@ test("flux complet délégué: consentement Chat (mock), code 60s, PKCE, tokens,
   const ping = JSON.parse((await mcpCall(app, tokens.access_token, "ping")).body);
   assert.deepEqual(ping.result, {});
   const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
-  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "releases.latest", "chat.status", "chat.models", "releases.list", "releases.download_link", "chat.models_list", "wiki.status", "wiki.search", "wiki.page_read", "chat.features", "wiki.spaces_list", "wiki.space_read", "wiki.draft_propose", "search.status", "search.capabilities", "ecosystem.services", "ecosystem.status"]);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "releases.latest", "chat.status", "chat.models", "releases.list", "releases.download_link", "chat.models_list", "wiki.status", "wiki.search", "wiki.page_read", "chat.features", "wiki.spaces_list", "wiki.space_read", "wiki.draft_propose", "search.status", "search.capabilities", "ecosystem.services", "ecosystem.guide", "ecosystem.parity", "ecosystem.status"]);
 
   const search = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "hub.skills_search", arguments: { query: "design" } })).body);
   assert.equal(search.result.structuredContent.total, 1);
@@ -404,7 +404,7 @@ test("secrets manquants/courts: fail-closed; index skills absent: recherche vide
 test("JSON-RPC: méthode inconnue, notification 202, GET /mcp 405", async () => {
   const { app } = makeApp();
   const { tokens } = await fullFlow(app);
-  const unknown = JSON.parse((await mcpCall(app, tokens.access_token, "resources/list")).body);
+  const unknown = JSON.parse((await mcpCall(app, tokens.access_token, "methode/inconnue")).body);
   assert.equal(unknown.error.code, -32601);
   const notif = await postJson(app, "/mcp", { jsonrpc: "2.0", method: "notifications/initialized" }, { authorization: `Bearer ${tokens.access_token}` });
   assert.equal(notif.status, 202);
@@ -439,7 +439,7 @@ test("quantum:full implique tous les outils lecture de tous les services", async
   const { tokens } = await fullFlow(app, { scope: "quantum:hub:read", scopes: "quantum:full" });
   assert.equal(tokens.scope, "quantum:full");
   const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
-  assert.equal(list.result.tools.length, 18);
+  assert.equal(list.result.tools.length, 20);
   const wiki = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "wiki.status", arguments: {} })).body);
   assert.equal(wiki.result.structuredContent.reachable, true);
   const releases = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "releases.list", arguments: {} })).body);

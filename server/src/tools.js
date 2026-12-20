@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { ecosystemGuide, ecosystemParity } from "./guide.js";
 import { wikiSpacesList, wikiSpaceRead, ecosystemServices, ecosystemStatus, searchStatus, searchCapabilities, chatFeatures, wikiDraftPropose, WIKI_SPACES } from "./ecosystem.js";
 
 export const SCOPES = [
@@ -123,6 +124,8 @@ export const TOOLS = [
   {name:"search.status",title:"État Quantum Search",description:"Quantum Search version and device link status. Read-only.",scope:"quantum:search:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"search.capabilities",title:"Capacités Quantum Search MCP",description:"Quantum Search MCP capabilities, planned tools, hard blocks. Read-only.",scope:"quantum:search:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"ecosystem.services",title:"Écosystème Quantum",description:"All Quantum services catalogue with URLs and MCP tools. Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
+  {name:"ecosystem.guide",title:"Guide obligatoire IA",description:"OBLIGATOIRE: read first. Full guide to use the whole Quantum ecosystem (commands, scopes, security, forbidden actions). Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
+  {name:"ecosystem.parity",title:"Parité utilisateur Quantum",description:"Everything the AI can do like the user in Quantum AI, Wiki-AI spaces and Quantum Search: available now, parity target, forbidden. Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"ecosystem.status",title:"État écosystème Quantum",description:"Live status check of all public Quantum services. Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
 ];
 
@@ -312,6 +315,8 @@ export async function runTool(name, args = {}, ctx) {
     case "wiki.draft_propose": return wikiDraftPropose(args);
     case "search.status": return searchStatus();
     case "search.capabilities": return searchCapabilities();
+    case "ecosystem.guide": return ecosystemGuide();
+    case "ecosystem.parity": return ecosystemParity();
     case "ecosystem.services": return ecosystemServices();
     case "ecosystem.status": return ecosystemStatus(ctx.fetchImpl, ctx.now);
     default:

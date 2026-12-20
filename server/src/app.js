@@ -15,6 +15,7 @@
 import { sign, verify, pkceMatches, isValidCodeChallenge, newId, hashId } from "./tokens.js";
 import { SCOPES, SCOPE_LABELS, TOOLS, toolByName, runTool, loadSkillsIndex, validateToolArguments, hasScope } from "./tools.js";
 import { createStore, StoreError } from "./store.js";
+import { GUIDE_MARKDOWN, PARITY } from "./guide.js";
 import { RateLimiter, DEFAULT_RATE_LIMITS, MAX_BATCH } from "./rate-limit.js";
 
 const MAX_BODY = 256 * 1024;
@@ -765,17 +766,37 @@ export function createApp(options = {}) {
           const supported = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
           return result({
             protocolVersion: supported.includes(requested) ? requested : "2025-06-18",
-            capabilities: { tools: {} },
+            capabilities: { tools: {}, resources: {}, prompts: {} },
             serverInfo: { name: "quantum-mcp", title: "Quantum MCP", version: "1.0.0" },
-            instructions: "Outils Quantum selon les scopes accordés par l'utilisateur (lecture, écriture, accès complet).",
+            instructions: "OBLIGATOIRE: lis d'abord ecosystem.guide (ou la ressource quantum://guide-ia) avant tout autre outil. Tu peux utiliser tout l'écosystème Quantum comme l'utilisateur, selon les scopes accordés (lecture, écriture, accès complet).",
           });
         }
         case "ping":
           return result({});
         case "tools/list":
           return result({
-            tools: TOOLS.filter((t) => hasScope(grantedScopes, t.scope)).map(({ scope, ...tool }) => tool),
+            tools: TOOLS.filter((t) => hasScope(grantedScopes, t.scope)).map(({ scope, ...tool }) => ({
+              ...tool,
+              outputSchema: tool.outputSchema ?? { type: "object", additionalProperties: true },
+            })),
           });
+        case "resources/list":
+          return result({ resources: [
+            { uri: "quantum://guide-ia", name: "Guide obligatoire IA", title: "Dossier obligatoire IA Quantum", description: "À lire avant tout autre outil: commandes, fonctionnalités, sécurité, interdits.", mimeType: "text/markdown" },
+            { uri: "quantum://parite-utilisateur", name: "Parité utilisateur", title: "Parité utilisateur Quantum", description: "Tout ce que l'IA peut faire comme l'utilisateur, projet par projet.", mimeType: "application/json" },
+          ] });
+        case "resources/read": {
+          const uri = msg.params?.uri;
+          if (uri === "quantum://guide-ia") return result({ contents: [{ uri, mimeType: "text/markdown", text: GUIDE_MARKDOWN }] });
+          if (uri === "quantum://parite-utilisateur") return result({ contents: [{ uri, mimeType: "application/json", text: JSON.stringify(PARITY, null, 2) }] });
+          return rpcError(msg.id, -32602, "ressource inconnue: quantum://guide-ia ou quantum://parite-utilisateur");
+        }
+        case "prompts/list":
+          return result({ prompts: [{ name: "guide-ia-obligatoire", title: "Guide obligatoire IA Quantum", description: "Charge le dossier obligatoire avant d'utiliser l'écosystème Quantum." }] });
+        case "prompts/get": {
+          if (msg.params?.name !== "guide-ia-obligatoire") return rpcError(msg.id, -32602, "prompt inconnu");
+          return result({ description: "Dossier obligatoire IA Quantum", messages: [{ role: "user", content: { type: "text", text: GUIDE_MARKDOWN } }] });
+        }
         case "tools/call": {
           if (!isPlainObject(msg.params) || typeof msg.params.name !== "string") {
             return rpcError(msg.id, -32602, "Invalid params: name requis");

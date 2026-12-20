@@ -7,9 +7,9 @@ const ctx = {
   skillsIndex: [], chatBase: "https://quantum-chat-8wlu.onrender.com", now: () => Date.now(), subject: "test", scopes: ["quantum:full"],
 };
 
-test("catalogue écosystème: 12 scopes, 18 outils, search/ecosystem présents", () => {
+test("catalogue écosystème: 12 scopes, 20 outils, search/ecosystem présents", () => {
   assert.equal(SCOPES.length, 12);
-  assert.equal(TOOLS.length, 18);
+  assert.equal(TOOLS.length, 20);
   for (const n of ["chat.features","wiki.spaces_list","wiki.space_read","wiki.draft_propose","search.status","search.capabilities","ecosystem.services","ecosystem.status"])
     assert.ok(toolByName(n), n);
   assert.ok(hasScope(["quantum:search:write"], "quantum:search:read"));
@@ -46,4 +46,21 @@ test("search + ecosystem + chat.features", async () => {
   const st = await runTool("ecosystem.status", {}, ctx);
   assert.ok(st.services.length >= 5 && st.services.every((s) => s.ok));
   assert.ok((await runTool("chat.features", {}, ctx)).models.length === 5);
+});
+
+test("guide obligatoire IA + parité + brouillon durci", async () => {
+  const { ecosystemGuide, ecosystemParity, GUIDE_MARKDOWN } = await import("../src/guide.js");
+  const g = ecosystemGuide();
+  assert.equal(g.obligatoire, true);
+  assert.ok(g.demarrage[0].includes("ecosystem.guide"));
+  assert.ok(GUIDE_MARKDOWN.includes("OBLIGATOIRE") || GUIDE_MARKDOWN.includes("obligatoire"));
+  const par = ecosystemParity();
+  assert.deepEqual(par.projets.map(p=>p.id), ["quantum-ai","wiki-ai","quantum-search","hub-releases"]);
+  assert.ok(par.projets[1].spaces.includes("edukids"));
+  const { wikiDraftPropose } = await import("../src/ecosystem.js");
+  assert.throws(() => wikiDraftPropose({title:"Test titre", body:"corps assez long pour test", space:"admin"}), /interdite/);
+  assert.throws(() => wikiDraftPropose({title:"Test titre", body:"github_pat_1234567890abcdefghij corps", space:"wiki"}), /secret/);
+  const d = wikiDraftPropose({title:"Test titre", body:"corps secret du brouillon à ne pas mettre en URL", space:"edukids"});
+  assert.equal(d.published, false); assert.equal(d.sent, false);
+  assert.ok(!d.submit_url.includes("corps"));
 });

@@ -31,7 +31,7 @@
  * @property {string[]} [requireApprovalFor]    Actions soumises à approbation
  *   (défaut : navigate, click, type ; peut inclure read/screenshot/tabs).
  * @property {number} [approvalTimeoutMs=30000]
- * @property {boolean} [strictPrivacy=false]
+ * @property {boolean} [strictPrivacy=true]
  *   true : si les onglets ne sont pas listables, impossible de vérifier qu'un
  *   onglet n'est pas privé => lecture/pilotage refusés.
  * @property {number} [maxTypeLength=10000]
@@ -109,7 +109,7 @@ export class QuantumSearchAdapter {
     if (!Number.isFinite(this.#approvalTimeoutMs) || this.#approvalTimeoutMs <= 0) {
       throw new ValidationError('approvalTimeoutMs doit être un nombre positif.');
     }
-    this.#strictPrivacy = Boolean(options.strictPrivacy);
+    this.#strictPrivacy = options.strictPrivacy !== false; // strict par défaut: onglet privé non vérifiable = refus
     this.#maxTypeLength = options.maxTypeLength ?? 10_000;
     if (!Number.isInteger(this.#maxTypeLength) || this.#maxTypeLength < 0) {
       throw new ValidationError('maxTypeLength doit être un entier positif ou nul.');
