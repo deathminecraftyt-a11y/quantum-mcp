@@ -36,11 +36,20 @@ approvals, chat, edukids, wiki, settings, admin.
 Disponible : `wiki.status`, `wiki.search`, `wiki.page_read`,
 `wiki.spaces_list`, `wiki.space_read`, `wiki.draft_propose`,
 `wiki.article_publish`, `wiki.draft_post`, `wiki.draft_status`, `wiki.comment_post`,
-`wiki.favorite_add`, `wiki.favorite_remove`, `wiki.link_start`.
-Cible restante : médias approuvés (upload binaire + modération, aucun
-outil d'upload média Wiki), commentaires restants (lire/répondre/éditer/
-supprimer — seul `wiki.comment_post` existe), éditer/supprimer un article
-publié, lister ses favoris, quiz/flashcards EduKids.
+`wiki.favorite_add`, `wiki.favorite_remove`, `wiki.link_start`,
+`wiki.article_read`, `wiki.categories_list`, `wiki.comments_list`, `wiki.favorites_list`, `wiki.quiz_get`, `wiki.quiz_submit`, `wiki.article_history`, `wiki.media_list`, `wiki.profile_read`.
+Cible restante : upload/suppression de médias, commentaires restants
+(répondre/éditer/supprimer — lire via `wiki.comments_list`, poster via
+`wiki.comment_post`), éditer/supprimer un article publié, flashcards
+EduKids, signalement/modération, profil en écriture.
+Lecture structurée (compte Wiki lié comme transport RLS, sinon
+`wiki_not_linked`, repli public `wiki.page_read`) : `wiki.article_read`
+(article publié id ou slug+lang), `wiki.categories_list`,
+`wiki.article_history` (métadonnées, jamais `reviewed_at`),
+`wiki.media_list` (jamais owner/storage_path), `wiki.profile_read`
+(jamais e-mail/banned), `wiki.quiz_get` (sans bonnes réponses) +
+`wiki.quiz_submit` approuvé (points première tentative),
+`wiki.favorites_list` (scope write, lecture seule).
 Écriture interdite : admin, settings, signature, approvals, chat, browser.
 Données locales (localStorage) non synchronisées : ne jamais prétendre les lire.
 `wiki.article_publish` publie côté serveur immédiatement et publiquement

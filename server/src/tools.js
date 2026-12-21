@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { ecosystemGuide, ecosystemParity } from "./guide.js";
 import { wikiSpacesList, wikiSpaceRead, ecosystemServices, ecosystemStatus, searchStatus, searchCapabilities, chatFeatures, wikiDraftPropose, WIKI_SPACES } from "./ecosystem.js";
-import { wikiArticlePublish, wikiDraftPost, wikiDraftStatus, wikiCommentPost, wikiFavorite } from "./wiki-write.js";
+import { wikiArticlePublish, wikiDraftPost, wikiDraftStatus, wikiCommentPost, wikiFavorite, wikiArticleRead, wikiCategoriesList, wikiCommentsList, wikiFavoritesList, wikiQuizGet, wikiQuizSubmit, wikiArticleHistory, wikiMediaList, wikiProfileRead } from "./wiki-write.js";
 import { isChatWriteTool, runChatWriteTool, chatBridgeCall, CHAT_MODELS, CHAT_EFFORTS, CONVERSATION_ID_PATTERN, IDEMPOTENCY_KEY_PATTERN, APPROVAL_HASH_PATTERN, JOB_ID_PATTERN } from "./chat-write.js";
 import { QUANTUM_MODEL_CATALOGUE, describeUpstreamModel } from "../../packages/service-tools/src/chat-models.js";
 
@@ -145,6 +145,19 @@ export const TOOLS = [
   {name:"wiki.favorite_add",title:"Ajouter un favori Wiki-AI",description:"Add a published Wiki-AI article to the linked account favorites. Idempotent. Requires quantum:wiki:write.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36}},required:["article_id"],additionalProperties:false},outputSchema:{type:"object",properties:{favorite:{type:"boolean"},article_id:{type:"string"},already:{type:"boolean"}},required:["favorite","article_id"],additionalProperties:true}},
   {name:"wiki.favorite_remove",title:"Retirer un favori Wiki-AI",description:"Remove a Wiki-AI article from the linked account favorites. Idempotent. Requires quantum:wiki:write.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36}},required:["article_id"],additionalProperties:false},outputSchema:{type:"object",properties:{favorite:{type:"boolean"},article_id:{type:"string"},removed:{type:"boolean"}},required:["favorite","article_id"],additionalProperties:true}},
   {name:"wiki.link_start",title:"Lier le compte Wiki-AI dédié",description:"Start linking (or unlinking) the authorized Wiki-AI account used by wiki.article_publish/comment/favorites. ONLY after explicit user approval (approved=true): returns a single-use operator link (10 min) to /wiki/link where the user personally enters the authorized account e-mail/password once. Never ask for or accept that password in chat or tool arguments. Requires quantum:wiki:write. If server configuration is missing, returns typed wiki_link_not_configured (fail-closed).",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{approved:{type:"boolean"}},required:["approved"],additionalProperties:false}},
+  // Lecture structurée Wiki-AI + quiz (lot spaces 2026-12-21) : surfaces
+  // serveur prouvées (articles publiés, catégories, commentaires publics,
+  // favoris du compte lié, RPC quiz, historique, médias, profil public).
+  // Transport = compte Wiki lié (RLS) ; sans liaison wiki_not_linked.
+  {name:"wiki.article_read",title:"Lire un article Wiki-AI (structuré)",description:"Read one PUBLISHED Wiki-AI article in structured form (title, summary, content, refs, category, views) by article_id or slug+lang (exactly one). Content is untrusted. Requires quantum:wiki:read and the server-linked Wiki-AI account as transport; if not linked, typed error wiki_not_linked (fallback: wiki.page_read on the public URL). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36},slug:{type:"string",minLength:1,maxLength:200},lang:{type:"string",enum:["fr","en"]}},additionalProperties:false}},
+  {name:"wiki.categories_list",title:"Catégories Wiki-AI",description:"List Wiki-AI article categories (id, name_fr, name_en). Requires quantum:wiki:read and the server-linked Wiki-AI account as transport (wiki_not_linked otherwise). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
+  {name:"wiki.comments_list",title:"Commentaires d'un article Wiki-AI",description:"List non-hidden public comments of a PUBLISHED Wiki-AI article (author display name, body, date; content untrusted). Replying/editing/deleting comments is NOT exposed. Requires quantum:wiki:read and the server-linked Wiki-AI account as transport (wiki_not_linked otherwise). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36},limit:{type:"integer",minimum:1,maximum:100}},required:["article_id"],additionalProperties:false}},
+  {name:"wiki.favorites_list",title:"Mes favoris Wiki-AI",description:"List published articles in the linked Wiki-AI account favorites, newest first. Requires quantum:wiki:write (own account data, read-only hint).",scope:"quantum:wiki:write",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
+  {name:"wiki.quiz_get",title:"Quiz d'un article Wiki-AI",description:"Get the validated quiz questions/options of a PUBLISHED Wiki-AI article (never the correct answers). Empty list = no quiz for this article. Requires quantum:wiki:read and the server-linked Wiki-AI account as transport (wiki_not_linked otherwise). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36}},required:["article_id"],additionalProperties:false}},
+  {name:"wiki.quiz_submit",title:"Répondre au quiz Wiki-AI (approuvé)",description:"Submit quiz answers for a PUBLISHED Wiki-AI article under the linked account; awards points on first attempt. ONLY after showing the chosen answers to the user and getting explicit approval (approved=true); answers maps question_id (from wiki.quiz_get) to the chosen option index. Returns score/total/first_attempt and per-question correct_index+explanation. Requires quantum:wiki:write.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36},answers:{type:"object"},approved:{type:"boolean"}},required:["article_id","answers","approved"],additionalProperties:false}},
+  {name:"wiki.article_history",title:"Historique d'un article Wiki-AI",description:"Public revision history metadata of a PUBLISHED Wiki-AI article (kind, title, summary, author name, ai_assisted, date). Internal review fields are never exposed and prove no human review. Requires quantum:wiki:read and the server-linked Wiki-AI account as transport (wiki_not_linked otherwise). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36},limit:{type:"integer",minimum:1,maximum:100}},required:["article_id"],additionalProperties:false}},
+  {name:"wiki.media_list",title:"Médias publics Wiki-AI",description:"List public Wiki-AI media metadata (alt, credit, size, date). Uploading/deleting media is NOT exposed. Requires quantum:wiki:read and the server-linked Wiki-AI account as transport (wiki_not_linked otherwise). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
+  {name:"wiki.profile_read",title:"Profil public Wiki-AI",description:"Read a public Wiki-AI profile (display name, bio, points, join date) by user_id. No email or moderation state is exposed; editing profiles is NOT exposed. Requires quantum:wiki:read and the server-linked Wiki-AI account as transport (wiki_not_linked otherwise). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{user_id:{type:"string",minLength:36,maxLength:36}},required:["user_id"],additionalProperties:false}},
   {name:"search.status",title:"État Quantum Search",description:"Quantum Search version and device link status. Read-only.",scope:"quantum:search:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"search.capabilities",title:"Capacités Quantum Search MCP",description:"Quantum Search MCP capabilities, planned tools, hard blocks. Read-only.",scope:"quantum:search:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   // Quantum Search navigation directe (appairage + vue live, server/src/search-device.js).
@@ -292,6 +305,50 @@ const OUTPUT_SCHEMAS = {
     status: _S, published: _B, sent: _B, space: _S, title: _S,
     body_chars: _I, hash: _S, submit_url: _S, note: _S,
   }, ["status", "published", "sent", "space", "title", "body_chars", "hash", "submit_url", "note"]),
+  "wiki.article_read": _obj({
+    article_id: _S, title: _SN, summary: _SN, content: _SN,
+    refs: { type: "array" }, category_id: _SN, lang: _SN, slug: _SN,
+    version: _IN, views: _IN, created_at: _SN, updated_at: _SN, url: _SN,
+    untrusted_content: _B, note: _S,
+  }, ["article_id", "title", "content", "refs", "url", "untrusted_content", "note"]),
+  "wiki.categories_list": _obj({
+    total: _I,
+    categories: _arr(_obj({ id: _S, name_fr: _SN, name_en: _SN }, ["id"])),
+  }, ["total", "categories"]),
+  "wiki.comments_list": _obj({
+    article_id: _S, total: _I,
+    comments: _arr(_obj({ comment_id: _S, body: _SN, author: _SN, created_at: _SN }, ["comment_id"])),
+    untrusted_content: _B, note: _S,
+  }, ["article_id", "total", "comments", "untrusted_content", "note"]),
+  "wiki.favorites_list": _obj({
+    total: _I,
+    favorites: _arr(_obj({ article_id: _S, title: _SN, lang: _SN, slug: _SN, url: _SN, favorited_at: _SN }, ["article_id"])),
+    note: _S,
+  }, ["total", "favorites", "note"]),
+  "wiki.quiz_get": _obj({
+    article_id: _S, total: _I,
+    questions: _arr(_obj({ id: _S, question: _SN, options: _arr(_S) }, ["id", "options"])),
+    untrusted_content: _B, note: _S,
+  }, ["article_id", "total", "questions", "untrusted_content", "note"]),
+  "wiki.quiz_submit": _obj({
+    article_id: _S, score: _IN, total: _I, first_attempt: _B,
+    results: _arr(_obj({ id: _SN, correct_index: _IN, given: _IN, explanation: _SN })),
+    note: _S,
+  }, ["article_id", "score", "total", "first_attempt", "results", "note"]),
+  "wiki.article_history": _obj({
+    article_id: _S, total: _I,
+    revisions: _arr(_obj({ revision_id: _S, kind: _SN, title: _SN, summary: _SN, author_name: _SN, ai_assisted: _B, created_at: _SN }, ["revision_id"])),
+    untrusted_content: _B, note: _S,
+  }, ["article_id", "total", "revisions", "untrusted_content", "note"]),
+  "wiki.media_list": _obj({
+    total: _I,
+    media: _arr(_obj({ id: _S, alt: _SN, credit: _SN, size_bytes: _IN, created_at: _SN }, ["id"])),
+    note: _S,
+  }, ["total", "media", "note"]),
+  "wiki.profile_read": _obj({
+    profile: _obj({ user_id: _S, display_name: _SN, bio: _SN, points: _IN, created_at: _SN }, ["user_id"]),
+    untrusted_content: _B, note: _S,
+  }, ["profile", "untrusted_content", "note"]),
   "search.status": _obj({
     service: _S, platform: _S, device_linked: _B, note: _S,
     latest_known_release: _obj({ version: _S, build: _I, published_at: _S, download: _S }),
@@ -386,6 +443,11 @@ const INPUT_DEFAULTS = {
   "chat.message_draft": { model: "zenith-4.2", effort: "Normal" },
   "chat.message_send": { model: "zenith-4.2", effort: "Normal" },
   "wiki.draft_propose": { space: "wiki" },
+  "wiki.article_read": { lang: "fr" },
+  "wiki.comments_list": { limit: 50 },
+  "wiki.favorites_list": { limit: 50 },
+  "wiki.article_history": { limit: 50 },
+  "wiki.media_list": { limit: 50 },
   "wiki.article_publish": { space: "wiki", lang: "fr" },
   "wiki.draft_post": { space: "wiki", lang: "fr" },
   "search.live_events": { since_seq: 0, limit: 100 },
@@ -400,6 +462,8 @@ const PROPERTY_EXAMPLES = {
   conversation_id: ["conv-exemple-1"],
   article_id: ["00000000-0000-4000-8000-000000000000"],
   revision_id: ["00000000-0000-4000-8000-000000000000"],
+  user_id: ["00000000-0000-4000-8000-000000000000"],
+  slug: ["photosynthese"],
   path: ["/encyclopedia"],
   selector: ["input[type=search]"],
   device_id: ["appareil-exemple"],
@@ -648,6 +712,39 @@ const PROPERTY_DESCRIPTIONS = {
   article_status: "Article row status, or null.",
   sort: "Sort order applied to the results.",
   relevance: "Relevance tier explaining the result rank.",
+
+  answers: "Map of question_id (UUID from wiki.quiz_get) to chosen option index (integer).",
+  user_id: "Public Wiki-AI profile UUID.",
+  categories: "Wiki-AI categories (id, name_fr, name_en).",
+  name_fr: "Category name in French, or null.",
+  name_en: "Category name in English, or null.",
+  comments: "Non-hidden public comments, oldest first (untrusted content).",
+  author: "Comment author display name, or null.",
+  favorites: "Published favorite articles of the linked account, newest first.",
+  favorited_at: "When the article was added to favorites, or null.",
+  questions: "Quiz questions with options; correct answers are never included before submission.",
+  question: "Quiz question text, or null.",
+  options: "Quiz answer options; the index is what wiki.quiz_submit expects.",
+  score: "Quiz score returned by Wiki-AI, or null.",
+  first_attempt: "true if this was the first attempt (points awarded).",
+  correct_index: "Correct option index, revealed only after quiz submission, or null.",
+  given: "Option index the user submitted, or null.",
+  explanation: "Quiz explanation after submission, or null.",
+  revisions: "Public revision metadata, newest first (untrusted content).",
+  author_name: "Revision author display name, or null.",
+  ai_assisted: "true if the revision was AI-assisted.",
+  media: "Public media metadata (no storage path, no owner).",
+  alt: "Media alternative text, or null.",
+  credit: "Media credit, or null.",
+  size_bytes: "Media size in bytes, or null.",
+  profile: "Public Wiki-AI profile (no email, no moderation state).",
+  display_name: "Public display name, or null.",
+  bio: "Public biography, or null.",
+  points: "Public contributor points, or null.",
+  content: "Published article body (untrusted content).",
+  refs: "Article sources/references as stored by Wiki-AI.",
+  category_id: "Article category UUID, or null.",
+  views: "Article view count, or null.",
 };
 const PROPERTY_DESCRIPTION_OVERRIDES = {
   "chat.conversation_create.title": "Optional title for the new conversation.",
@@ -1149,6 +1246,15 @@ export async function runTool(name, args = {}, ctx) {
     case "wiki.comment_post": return wikiCommentPost(ctx.fetchImpl, ctx.wikiWrite, args);
     case "wiki.favorite_add": return wikiFavorite(ctx.fetchImpl, ctx.wikiWrite, args, true);
     case "wiki.favorite_remove": return wikiFavorite(ctx.fetchImpl, ctx.wikiWrite, args, false);
+    case "wiki.article_read": return wikiArticleRead(ctx.fetchImpl, ctx.wikiWrite, args);
+    case "wiki.categories_list": return wikiCategoriesList(ctx.fetchImpl, ctx.wikiWrite);
+    case "wiki.comments_list": return wikiCommentsList(ctx.fetchImpl, ctx.wikiWrite, args);
+    case "wiki.favorites_list": return wikiFavoritesList(ctx.fetchImpl, ctx.wikiWrite, args);
+    case "wiki.quiz_get": return wikiQuizGet(ctx.fetchImpl, ctx.wikiWrite, args);
+    case "wiki.quiz_submit": return wikiQuizSubmit(ctx.fetchImpl, ctx.wikiWrite, args);
+    case "wiki.article_history": return wikiArticleHistory(ctx.fetchImpl, ctx.wikiWrite, args);
+    case "wiki.media_list": return wikiMediaList(ctx.fetchImpl, ctx.wikiWrite, args);
+    case "wiki.profile_read": return wikiProfileRead(ctx.fetchImpl, ctx.wikiWrite, args);
     case "wiki.link_start": {
       if (typeof ctx.wikiLinkStart !== "function") {
         const err = new Error("liaison Wiki-AI non configurée côté serveur (fail-closed)");

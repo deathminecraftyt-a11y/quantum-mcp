@@ -51,7 +51,14 @@
   (`published:false, sent:false`, rien envoyé). Jamais dans
   admin/settings/signature/approvals/chat/browser.
 - Commenter/favori (article publié) : `wiki.comment_post {"article_id":"<uuid>","body":"texte exact approuvé","approved":true}`
-  visible immédiatement ; `wiki.favorite_add` / `wiki.favorite_remove {"article_id":"<uuid>"}` idempotents.
+  visible immédiatement ; `wiki.comments_list {"article_id":"<uuid>"}` lit les
+  commentaires publics non masqués ; `wiki.favorite_add` / `wiki.favorite_remove {"article_id":"<uuid>"}` idempotents,
+  `wiki.favorites_list {}` liste les favoris du compte lié.
+- Lire en structuré (compte lié requis) : `wiki.article_read {"slug":"…","lang":"fr"}`,
+  `wiki.categories_list {}`, `wiki.article_history {"article_id":"<uuid>"}`,
+  `wiki.media_list {}`, `wiki.profile_read {"user_id":"<uuid>"}`.
+- Quiz : `wiki.quiz_get {"article_id":"<uuid>"}` (sans réponses) → approbation des
+  réponses choisies → `wiki.quiz_submit {"article_id":"<uuid>","answers":{"<question_id>":0},"approved":true}`.
 - Commentaires/médias restants : lire/répondre/éditer/supprimer un
   commentaire, lister ses favoris, uploader un média Wiki : pas encore
   disponibles, ne pas les promettre.

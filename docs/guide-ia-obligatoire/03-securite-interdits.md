@@ -3,7 +3,7 @@
 Approbations :
 - Lecture (`readOnlyHint=true`) dans le scope accordé : sans redemander.
 - Écriture (`readOnlyHint=false` : `wiki.draft_propose`, `wiki.article_publish`, `wiki.draft_post`,
-  `wiki.comment_post`, `wiki.favorite_add`, `wiki.favorite_remove`, `wiki.link_start`, `wiki.link_start`,
+  `wiki.comment_post`, `wiki.favorite_add`, `wiki.favorite_remove`, `wiki.link_start`, `wiki.quiz_submit`,
   `chat.conversation_create`, `chat.conversation_rename`,
   `chat.conversation_archive`, `chat.message_send`, `chat.image_generate`,
   `chat.video_generate`, `search.pairing_start`, `search.device_revoke`,
@@ -19,7 +19,7 @@ Approbations :
   arrêt immédiat + rapport de ce qui a déjà été fait.
 - Après une écriture : rapporter le résultat réel (statuts, hash, lien),
   jamais « c'est publié » si l'outil dit `published:false`.
-  `wiki.article_publish`/`wiki.draft_post` et `wiki.comment_post` exigent
+  `wiki.article_publish`/`wiki.draft_post`, `wiki.comment_post` et `wiki.quiz_submit` exigent
   `approved=true`, visibles immédiatement et publiquement (article : un
   admin peut le supprimer ensuite, ce n'est pas une approbation).
 
