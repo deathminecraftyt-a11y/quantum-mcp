@@ -160,10 +160,13 @@ test("défauts réels déclarés: chaque limit, model/effort, scroll, since_seq"
   assert.equal(def("wiki.article_publish", "space"), "wiki");
   assert.equal(def("wiki.article_publish", "lang"), "fr");
   // Aucune pagination inventée : pas d'offset/cursor/page non honoré.
+  // Exception honorée par son handler : hub.skills_list offset (catalogue).
   for (const t of TOOLS)
-    for (const prop of ["offset", "cursor", "page", "per_page"])
+    for (const prop of ["offset", "cursor", "page", "per_page"]) {
+      if (t.name === "hub.skills_list" && prop === "offset") continue;
       assert.ok(!(prop in (t.inputSchema?.properties ?? {})),
         `${t.name}.${prop}: pagination déclarée mais non honorée par le handler`);
+    }
 });
 
 test("exemples de propriétés piégeuses présents et au format réel", () => {
@@ -238,8 +241,8 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
   }
 });
 
-test("guide v1.15.0: Wiki structuré/quiz + polling média/whoami/tri + page_snapshot documentés", () => {
-  assert.equal(GUIDE_VERSION, "1.15.0");
+test("guide v1.16.0: Wiki structuré/quiz + polling média/whoami/tri + page_snapshot documentés", () => {
+  assert.equal(GUIDE_VERSION, "1.16.0");
   assert.ok(GUIDE.commandes.quantum_search.includes("search.page_snapshot"));
   assert.ok(GUIDE.exemples.some((e) => e.outil === "search.page_snapshot" && e.arguments.tab_id));
   assert.match(JSON.stringify(GUIDE.workflows.quantum_search), /search\.page_snapshot/);

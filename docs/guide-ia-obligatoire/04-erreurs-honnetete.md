@@ -46,3 +46,5 @@ Honnêteté :
   appareil non lié. Distinguer disponible réel et parité cible.
 - Si guide et `tools/list` se contredisent : croire `tools/list` pour
   l'existence, appliquer la règle la plus prudente, signaler l'écart.
+
+- `skill_not_found` : nom exact inconnu, suggestions fournies ; `approval_required` : `hub.skills_install` sans `approved=true`, rien fourni.

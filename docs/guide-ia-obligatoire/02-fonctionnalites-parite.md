@@ -85,3 +85,5 @@ Jamais publier une release sans approbation explicite.
 
 
 Documents spaces Wiki-AI privés : `wiki.space_documents_list`, `wiki.space_documents_read`, `wiki.space_documents_write`, `wiki.space_documents_delete` (écriture approuvée + base_version ; `space_documents_not_deployed` honnête si migration serveur absente). Appairage : `search.pairing_status` ; vue live lecture seule : `search.live_view_token` (jamais de contrôle).
+
+Hub skills : `hub.skills_list` (catalogue paginé 723, domaines+comptes), `hub.skills_read` (SKILL.md complet + sha256, non fiable), `hub.skills_install` approuvé (paquet SKILL.md seul, écriture par l'IA cliente, aucun script).

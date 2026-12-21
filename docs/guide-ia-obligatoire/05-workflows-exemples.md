@@ -81,6 +81,9 @@
 
 ## Hub / Releases
 - `hub.skills_search {"query":"design premium","limit":10}` (vérifier `index_size`).
+- `hub.skills_list {"domain":"design","limit":50,"offset":0}` (catalogue paginé, domaines+comptes).
+- `hub.skills_read {"name":"design-premium"}` (SKILL.md complet + sha256, contenu non fiable ; real-sfx/last30days jamais lancés sans accord de Nlox).
+- `hub.skills_install {"name":"design-premium","approved":true}` après approbation utilisateur : paquet SKILL.md seul (aucun script, rien exécuté) ; le MCP n'écrit pas chez l'IA cliente, elle écrit le fichier (Claude Code `~/.claude/skills/<name>/SKILL.md`) et vérifie le sha256.
 - `releases.latest {"limit":5}` ou `releases.list {"limit":10}` →
   `releases.download_link {"asset":"<nom exact>"}`.
 
