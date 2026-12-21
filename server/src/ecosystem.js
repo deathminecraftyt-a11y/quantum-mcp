@@ -4,6 +4,7 @@
 // publiquement (wiki.article_publish, décision Nlox 2026-12-20, admin peut
 // supprimer), wiki.draft_propose reste le repli hors-ligne qui n'envoie rien.
 import { createHash } from "node:crypto";
+import { GUIDE_VERSION } from "./guide.js";
 
 export const WIKI_BASE = "https://wiki-ai.lovable.app";
 export const CHAT_BASE = "https://quantum-chat-8wlu.onrender.com";
@@ -28,14 +29,23 @@ export const WIKI_SPACES = [
 ];
 
 export const ECOSYSTEM_SERVICES = [
-  { id: "quantum-ai", name: "Quantum AI / Quantum Chat", url: CHAT_BASE, kind: "chat", access: "compte Quantum (login + 2FA), inscriptions fermées", mcp: ["chat.status", "chat.models", "chat.models_list", "chat.features", "chat.conversations_list", "chat.conversations_search", "chat.conversation_read", "chat.conversation_create", "chat.conversation_rename", "chat.conversation_archive", "chat.message_draft", "chat.message_send", "chat.image_generate", "chat.video_generate"] },
+  { id: "quantum-ai", name: "Quantum AI / Quantum Chat", url: CHAT_BASE, kind: "chat", access: "compte Quantum (login + 2FA), inscriptions fermées", mcp: ["chat.status", "chat.models", "chat.models_list", "chat.features", "chat.conversations_list", "chat.conversations_search", "chat.conversation_read", "chat.conversation_create", "chat.conversation_rename", "chat.conversation_archive", "chat.message_draft", "chat.message_send", "chat.image_generate", "chat.video_generate", "chat.image_status", "chat.video_status"] },
   { id: "wiki-ai", name: "Wiki-AI + spaces", url: WIKI_BASE, kind: "wiki+spaces", access: "public en lecture, compte Wiki-AI autorisé lié via wiki.link_start pour publier directement et publiquement (admin peut supprimer)", mcp: ["wiki.status", "wiki.search", "wiki.page_read", "wiki.spaces_list", "wiki.space_read", "wiki.draft_propose", "wiki.article_publish", "wiki.draft_post", "wiki.draft_status", "wiki.comment_post", "wiki.favorite_add", "wiki.favorite_remove", "wiki.link_start"] },
   { id: "quantum-search", name: "Quantum Search (Android)", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "navigateur Android", access: "APK public, données locales, appareil à lier pour piloter", mcp: ["search.status", "search.capabilities", "search.device_status", "search.pairing_start", "search.device_revoke", "search.session_control", "search.live_events", "search.command_status", "search.tabs_list", "search.tab_read", "search.tab_screenshot", "search.page_search", "search.history_search", "search.bookmarks_list", "search.tab_open", "search.tab_navigate", "search.tab_close", "search.web_search", "search.page_click", "search.page_type", "search.page_scroll", "search.bookmark_add", "search.bookmark_remove"] },
   { id: "hub", name: "Hub skills Quantum", url: null, kind: "skills", access: "repo privé, index via MCP", mcp: ["hub.skills_search"] },
   { id: "releases", name: "Quantum Releases", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "releases", access: "public GitHub", mcp: ["releases.latest", "releases.list", "releases.download_link"] },
   { id: "quantum-mcp", name: "Quantum MCP", url: "https://quantum-mcp-nlox.vercel.app/mcp", kind: "mcp", access: "OAuth compte Quantum, Tout accepter/Choisir/Tout refuser", mcp: ["ecosystem.guide", "ecosystem.parity", "ecosystem.services", "ecosystem.status"] },
-  { id: "quantum-optimus", name: "Quantum AI (Lovable)", url: "https://quantum-optimus.lovable.app", kind: "web", access: "public (ancienne version servie, publication Lovable en échec)", mcp: [] },
-  { id: "trustpilot", name: "Trustpilot Quantum", url: "https://www.trustpilot.com/review/quantum-chat-8wlu.onrender.com", kind: "présence", access: "public", mcp: [] },
+  // Vérifié en lecture publique le 2026-12-21 : l'URL répond et sert la
+  // vitrine Quantum (landing + téléchargement desktop), pas l'app
+  // Quantum Chat actuelle (service quantum-ai sur Render). L'ancien texte
+  // « publication Lovable en échec » n'est pas prouvé : ne pas l'affirmer,
+  // et ne pas promettre la dernière version du code sur cette URL tant
+  // qu'une publication Lovable n'a pas été prouvée bout-en-bout.
+  { id: "quantum-optimus", name: "Quantum AI (Lovable)", url: "https://quantum-optimus.lovable.app", kind: "web", access: "public, vitrine Quantum joignable (vérifié 2026-12-21) ; ce n'est pas l'app Quantum Chat actuelle (voir quantum-ai) ; publication Lovable de la dernière version du code non vérifiée", mcp: [] },
+  // Fiche publique vérifiée en lecture navigateur le 2026-12-21 (Quantum,
+  // 0 avis) ; la surveillance serveur reçoit un 403 anti-bot Trustpilot :
+  // attendu, pas une panne Quantum (voir EXPECTED_BLOCKED ci-dessous).
+  { id: "trustpilot", name: "Trustpilot Quantum", url: "https://www.trustpilot.com/review/quantum-chat-8wlu.onrender.com", kind: "présence", access: "public (fiche vérifiée 2026-12-21, 0 avis) ; 403 anti-bot attendu côté surveillance serveur, pas une panne Quantum", mcp: [] },
 ];
 
 export function wikiSpacesList() {
@@ -73,18 +83,38 @@ export function ecosystemServices() {
   return { total: ECOSYSTEM_SERVICES.length, services: ECOSYSTEM_SERVICES };
 }
 
+// Statuts HTTP attendus et non-erreur par service : Trustpilot bloque
+// les requêtes serveur (403 anti-bot) alors que la fiche publique est
+// joignable en navigateur (vérifié 2026-12-21). Un tel statut donne
+// status "expected_blocked" et ok:true (pas une panne Quantum) ; tout
+// autre statut non-2xx (404, 5xx...) reste une vraie erreur signalée.
+const EXPECTED_BLOCKED = {
+  trustpilot: { statuses: [403], note: "403 anti-bot Trustpilot attendu côté serveur ; fiche publique vérifiée en navigateur, pas une panne Quantum." },
+};
+
 async function ecosystemStatusUncached(fetchImpl, now) {
   const targets = ECOSYSTEM_SERVICES.filter((s) => s.url && !s.url.endsWith("/mcp"));
   const checks = await Promise.allSettled(targets.map(async (s) => {
     const started = now();
     try {
       const res = await fetchImpl(s.url, { signal: AbortSignal.timeout(8000) });
-      return { id: s.id, name: s.name, url: s.url, ok: res.ok, http_status: res.status, latency_ms: Math.max(0, now() - started) };
+      const base = { id: s.id, name: s.name, url: s.url, http_status: res.status, latency_ms: Math.max(0, now() - started) };
+      if (res.ok) return { ...base, ok: true, status: "ok" };
+      const expected = EXPECTED_BLOCKED[s.id];
+      if (expected?.statuses.includes(res.status))
+        return { ...base, ok: true, status: "expected_blocked", note: expected.note };
+      return { ...base, ok: false, status: "error" };
     } catch (err) {
-      return { id: s.id, name: s.name, url: s.url, ok: false, http_status: null, latency_ms: Math.max(0, now() - started), error: err?.name ?? "fetch_failed" };
+      return { id: s.id, name: s.name, url: s.url, ok: false, status: "error", http_status: null, latency_ms: Math.max(0, now() - started), error: err?.name ?? "fetch_failed" };
     }
   }));
-  return { checked_at: new Date(now()).toISOString(), services: checks.map((c) => c.value) };
+  // Donnée structurée uniquement : aucun texte impératif ici. La
+  // directive « lis d'abord ecosystem.guide » vit dans les instructions
+  // d'initialisation du serveur (SERVER_INSTRUCTIONS, guide.js) ; dans
+  // un résultat d'outil, elle serait perçue comme une injection.
+  // guide_version permet au client de savoir quelle version du guide
+  // est en vigueur sans qu'on lui ordonne quoi que ce soit.
+  return { checked_at: new Date(now()).toISOString(), guide_version: GUIDE_VERSION, services: checks.map((c) => c.value) };
 }
 
 

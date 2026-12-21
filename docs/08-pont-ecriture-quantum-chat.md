@@ -20,6 +20,8 @@ et rien n'est envoyé ni modifié. Ne jamais prétendre le contraire.
 | `chat.message_send` | `quantum:chat:write` | `message.send` |
 | `chat.image_generate` | `quantum:chat:write` | `image.generate` |
 | `chat.video_generate` | `quantum:chat:write` | `video.generate` |
+| `chat.image_status` | `quantum:chat:read` | `image.status` |
+| `chat.video_status` | `quantum:chat:read` | `video.status` |
 
 `quantum:full` couvre tout ; `quantum:chat:write` inclut la lecture chat.
 Envoi : `chat.message_draft` produit `approval_hash` (SHA-256 du payload
@@ -46,7 +48,9 @@ Vérifications obligatoires côté Chat, dans l'ordre, fail-closed :
 2. `jti` usage unique (store partagé Mongo/Redis, TTL ≥ 2 min) sinon 401.
 3. `args_hash` recalculé sur les args reçus, égalité temps constant.
 4. Scope requis présent dans `scopes` (`quantum:chat:read` pour
-   list/search/read, `quantum:chat:write` ou `quantum:full` pour le reste)
+   list/search/read et `image.status`/`video.status`,
+   `quantum:chat:write` ou `quantum:full` pour le reste ; write/full
+   incluent read)
    sinon 403. Le MCP a déjà filtré, Chat revérifie (défense en profondeur).
 5. `sub` = utilisateur existant et actif ; toutes les requêtes DB scopées
    à cet utilisateur (jamais d'id d'un autre compte : introuvable = erreur
@@ -70,6 +74,16 @@ Mapping actions → API interne Quantum Chat (LibreChat) :
 - `image.generate {prompt, conversation_id}` → photo Cloudflare/Pollinations,
   réponse `{url https, status}` ou `{job_id, status:pending}`.
 - `video.generate {prompt, conversation_id}` → vidéo Agnes 720p, idem.
+- `image.status {job_id}` / `video.status {job_id}` → statut du job média
+  **du compte `sub` uniquement** (job d'un autre compte ou inconnu =
+  erreur typée `NOT_FOUND`, sans fuite d'existence), réponse
+  `{job_id, status, url https|null, progress 0-100|null, error|null,
+  conversationId?, messageId?}` avec `status` ∈
+  `pending|running|ready|failed|error|cancelled` (le MCP minuscule et
+  whitelist ; `url` non-https = réponse invalide refusée). Lecture seule :
+  aucune idempotency_key, ne régénère rien. Tant que Chat n'implémente pas
+  ces actions, le MCP rend l'erreur typée du pont — jamais un faux statut,
+  et l'IA rapporte `pending + job_id` sans relancer la génération.
 
 Réponses : JSON borné, champs whitelistés côté MCP (le MCP assainit et
 tronque ; contenu marqué non fiable). Erreur métier : HTTP 200 ou 4xx avec

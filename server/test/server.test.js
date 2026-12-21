@@ -242,10 +242,15 @@ test("flux complet délégué: consentement Chat (mock), code 60s, PKCE, tokens,
 
   const init = JSON.parse((await mcpCall(app, tokens.access_token, "initialize", { protocolVersion: "2025-06-18" })).body);
   assert.equal(init.result.serverInfo.name, "quantum-mcp");
+  // La directive serveur voyage dans initialize.instructions (canal
+  // prévu par MCP), jamais dans un résultat d'outil.
+  assert.equal(typeof init.result.instructions, "string");
+  assert.match(init.result.instructions, /ecosystem\.guide/);
+  assert.match(init.result.instructions, /avant tout autre outil/);
   const ping = JSON.parse((await mcpCall(app, tokens.access_token, "ping")).body);
   assert.deepEqual(ping.result, {});
   const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
-  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "releases.latest", "chat.status", "chat.models", "releases.list", "releases.download_link", "chat.models_list", "wiki.status", "wiki.search", "wiki.page_read", "chat.features", "chat.conversations_list", "chat.conversations_search", "chat.conversation_read", "chat.conversation_create", "chat.conversation_rename", "chat.conversation_archive", "chat.message_draft", "chat.message_send", "chat.image_generate", "chat.video_generate", "wiki.spaces_list", "wiki.space_read", "wiki.draft_propose", "wiki.article_publish", "wiki.draft_post", "wiki.draft_status", "wiki.comment_post", "wiki.favorite_add", "wiki.favorite_remove", "wiki.link_start", "search.status", "search.capabilities", "search.device_status", "search.pairing_start", "search.device_revoke", "search.session_control", "search.live_events", "search.command_status", "search.tabs_list", "search.tab_read", "search.tab_screenshot", "search.page_search", "search.history_search", "search.bookmarks_list", "search.tab_open", "search.tab_navigate", "search.tab_close", "search.web_search", "search.page_click", "search.page_type", "search.page_scroll", "search.bookmark_add", "search.bookmark_remove", "ecosystem.services", "ecosystem.guide", "ecosystem.parity", "ecosystem.status"]);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "releases.latest", "chat.status", "chat.models", "releases.list", "releases.download_link", "chat.models_list", "wiki.status", "wiki.search", "wiki.page_read", "chat.features", "chat.conversations_list", "chat.conversations_search", "chat.conversation_read", "chat.conversation_create", "chat.conversation_rename", "chat.conversation_archive", "chat.message_draft", "chat.message_send", "chat.image_generate", "chat.video_generate", "chat.image_status", "chat.video_status", "wiki.spaces_list", "wiki.space_read", "wiki.draft_propose", "wiki.article_publish", "wiki.draft_post", "wiki.draft_status", "wiki.comment_post", "wiki.favorite_add", "wiki.favorite_remove", "wiki.link_start", "search.status", "search.capabilities", "search.device_status", "search.pairing_start", "search.device_revoke", "search.session_control", "search.live_events", "search.command_status", "search.tabs_list", "search.tab_read", "search.tab_screenshot", "search.page_search", "search.history_search", "search.bookmarks_list", "search.tab_open", "search.tab_navigate", "search.tab_close", "search.web_search", "search.page_click", "search.page_type", "search.page_scroll", "search.bookmark_add", "search.bookmark_remove", "ecosystem.services", "ecosystem.guide", "ecosystem.parity", "ecosystem.status"]);
 
   const search = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "hub.skills_search", arguments: { query: "design" } })).body);
   assert.equal(search.result.structuredContent.total, 1);
@@ -255,6 +260,12 @@ test("flux complet délégué: consentement Chat (mock), code 60s, PKCE, tokens,
   assert.equal(status.result.structuredContent.ok, true);
   const models = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "chat.models", arguments: {} })).body);
   assert.ok(models.result.structuredContent.models.some((m) => m.name === "Zénith 4.2" && m.default));
+  // ecosystem.status sur le fil : donnée structurée seulement, aucun
+  // texte impératif (perçu comme injection), guide_version présent.
+  const ecoStatus = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "ecosystem.status", arguments: {} })).body);
+  assert.equal(typeof ecoStatus.result.structuredContent.guide_version, "string");
+  assert.ok(Array.isArray(ecoStatus.result.structuredContent.services));
+  assert.doesNotMatch(JSON.stringify(ecoStatus.result), /OBLIGATOIRE|lis d'abord|avant tout autre outil/i);
 });
 
 test("Tout refuser sur Chat: access_denied vers le client, aucun code", async () => {

@@ -123,12 +123,20 @@ test("releases : liste sans brouillons, latest, lien asset validé", async () =>
     (e) => e.code === "NOT_FOUND" && e.details.available.length === 1);
 });
 
-test("chat : status assaini, modèles AUTH_REQUIRED sans compte lié", async () => {
+test("chat : status assaini, modèles en repli catalogue honnête sur 401 amont", async () => {
   const { byName } = await makeTools();
   const status = await byName["chat.status"].handler({}, ctx());
   assert.equal(status.config.registrationEnabled, false);
   assert.ok(!JSON.stringify(status).includes("NE-PAS-EXPOSER"));
-  await assert.rejects(byName["chat.models_list"].handler({}, ctx()), (e) => e.code === "AUTH_REQUIRED");
+  // Bug 2026-12-21 : /api/models sans auth -> 401 « No auth token » en live.
+  // Plus d'erreur opaque : catalogue maison statique, explicitement signalé.
+  const models = await byName["chat.models_list"].handler({}, ctx());
+  assert.equal(models.source, "static_catalogue_fallback");
+  assert.equal(models.upstream_available, false);
+  assert.deepEqual(models.upstream_error, { code: "AUTH_REQUIRED", http_status: 401 });
+  assert.deepEqual(models.models.map((m) => m.model), ["nano", "zenith-4.2", "k3-pro", "ultra", "astra"]);
+  assert.ok(models.models.every((m) => m.quantum_model === m.model && m.model_kind === "quantum_catalogue"));
+  assert.match(models.note, /pas la liste amont/);
 });
 
 test("chat compte lié : conversations via fetcher hôte, aucun secret ici", async () => {
@@ -150,7 +158,16 @@ test("chat compte lié : conversations via fetcher hôte, aucun secret ici", asy
   const read = await byName["chat.conversation_read"].handler({ id: "c1" }, ctx());
   assert.equal(read.messages[0].text, "Bonjour");
   assert.equal(read.untrustedContent, true);
-  assert.equal((await byName["chat.models_list"].handler({}, ctx())).total, 1);
+  // "zenith" n'est pas un id maison : aucun alias inventé.
+  assert.equal(list.conversations[0].model, null);
+  assert.equal(list.conversations[0].upstream_model, "zenith");
+  assert.equal(list.conversations[0].model_kind, "upstream_provider");
+  const live = await byName["chat.models_list"].handler({}, ctx());
+  assert.equal(live.total, 1);
+  assert.equal(live.source, "quantum_chat_api");
+  assert.equal(live.upstream_available, true);
+  assert.equal(live.models[0].quantum_model, null);
+  assert.equal(live.models[0].model_kind, "upstream_provider");
   await assert.rejects(byName["chat.conversation_read"].handler({ id: "../etc" }, ctx()),
     (e) => e.code === "INVALID_ARGUMENT");
 });
@@ -167,6 +184,56 @@ test("wiki : sitemap même origine, recherche, page assainie", async () => {
     (e) => e.code === "INVALID_ARGUMENT" || e.code === "UPSTREAM_ERROR");
   await assert.rejects(byName["wiki.page_read"].handler({ path: "/../secret" }, ctx()),
     (e) => e.code === "INVALID_ARGUMENT");
+});
+
+test("wiki.search : articles publiés via index /wiki/fr+/wiki/en (sitemap sans articles)", async () => {
+  // Régression 2026-12-21 : le sitemap public ne liste que 16 pages
+  // statiques, wiki.search rendait 0 pour « quantum »/« test » alors que
+  // les articles publiés existent sur les index SSR /wiki/fr et /wiki/en.
+  const card = (path, title) =>
+    `<a class="group" href="${path}"><div><h3 class="t">${title}</h3></div><p>Extrait</p></a>`;
+  const wikiRoutes = (indexes) => [
+    ["wiki-ai.lovable.app/sitemap.xml", { body: `<?xml version="1.0"?><urlset><url><loc>https://wiki-ai.lovable.app/</loc></url><url><loc>https://wiki-ai.lovable.app/encyclopedia</loc></url><url><loc>https://wiki-ai.lovable.app/wiki/fr</loc></url></urlset>` }],
+    ...indexes,
+  ];
+  const makeSearch = async (indexes) => {
+    const tools = await createServiceTools({
+      hubDir: false, chatBaseUrl: false, releasesRepo: false, rateLimit: false,
+      fetchImpl: fakeFetch(wikiRoutes(indexes)),
+    });
+    return tools.find((t) => t.name === "wiki.search").handler;
+  };
+  const search = await makeSearch([
+    ["wiki-ai.lovable.app/wiki/fr", { body: `<html><body>${card("/wiki/fr/mecanique-quantique", "Mécanique quantique")}${card("/wiki/fr/test-mcp-quantum-publication-directe-2026-12-20-22h56", "Test MCP Quantum — publication directe")}${card("/wiki/fr/mecanique-quantique", "Doublon")}</body></html>` }],
+    ["wiki-ai.lovable.app/wiki/en", { body: `<html><body>${card("/wiki/en/quantum-mechanics", "Quantum mechanics")}</body></html>` }],
+  ]);
+  const quantum = await search({ query: "quantum" }, ctx());
+  assert.deepEqual(quantum.pages.map((p) => p.path), [
+    "/wiki/fr/test-mcp-quantum-publication-directe-2026-12-20-22h56",
+    "/wiki/en/quantum-mechanics",
+  ]);
+  assert.equal(quantum.pages[0].title, "Test MCP Quantum — publication directe");
+  assert.equal((await search({ query: "test" }, ctx())).total, 1);
+  // Insensible aux accents, sur le titre comme sur le slug.
+  assert.deepEqual((await search({ query: "mecanique quantique" }, ctx())).pages.map((p) => p.path),
+    ["/wiki/fr/mecanique-quantique"]);
+  // Pages statiques du sitemap toujours trouvables, doublons fusionnés.
+  assert.deepEqual((await search({ query: "encyclopedia" }, ctx())).pages.map((p) => p.path),
+    ["/encyclopedia"]);
+  const all = await search({ query: "", limit: 100 }, ctx());
+  assert.equal(all.total, 6); // 3 articles + /, /encyclopedia, /wiki/fr
+  // Index injoignables : repli sitemap seul, pas d'erreur ni de faux article.
+  const sitemapOnly = await makeSearch([]);
+  assert.equal((await sitemapOnly({ query: "quantum" }, ctx())).total, 0);
+  assert.equal((await sitemapOnly({ query: "encyclopedia" }, ctx())).total, 1);
+  // Aucune source ne répond : erreur amont typée (jamais un faux 0).
+  const dead = await createServiceTools({
+    hubDir: false, chatBaseUrl: false, releasesRepo: false, rateLimit: false,
+    fetchImpl: fakeFetch([]),
+  });
+  await assert.rejects(
+    dead.find((t) => t.name === "wiki.search").handler({ query: "quantum" }, ctx()),
+    (e) => e.code === "NOT_FOUND");
 });
 
 test("scope refusé, journal sans arguments, rate-limit", async () => {

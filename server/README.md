@@ -172,7 +172,7 @@ Méthodes : `initialize`, `ping`, `tools/list` (filtré par scopes accordés),
 | `releases.latest` `{limit?}` | `quantum:releases:read` | API GitHub publique `deathminecraftyt-a11y/Quantum-Releases` |
 | `chat.status` | `quantum:chat:read` | `GET <quantum-chat>/health` (ok, statut HTTP, latence) |
 | `chat.models` | `quantum:chat:read` | Catalogue connu statique : Nano, Zénith 4.2 (défaut), K3 Pro, Ultra, Astra ; efforts Normal/Ultra/Max |
-| `wiki.link_start` `{approved:true}` | `quantum:wiki:write` | Lien opérateur à usage unique (10 min) vers `/wiki/link` pour lier/délier le compte Wiki-AI autorisé ; mot de passe saisi par l'opérateur sur la page, jamais en argument/chat. Catalogue complet : `tools/list` + `ecosystem.guide` (58 outils, guide v1.4.1) |
+| `wiki.link_start` `{approved:true}` | `quantum:wiki:write` | Lien opérateur à usage unique (10 min) vers `/wiki/link` pour lier/délier le compte Wiki-AI autorisé ; mot de passe saisi par l'opérateur sur la page, jamais en argument/chat. Catalogue complet : `tools/list` + `ecosystem.guide` (60 outils, guide v1.5.0) |
 
 Résultats : `content` texte JSON + `structuredContent` ; échec amont →
 `isError: true` avec message générique (aucun détail interne fuité). Scope

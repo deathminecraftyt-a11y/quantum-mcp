@@ -20,7 +20,7 @@ import {
   WikiLinkError, createWikiLinkService, inspectWikiLinkConfig,
   renderWikiLinkPage, wikiLinkConfigFromEnv, wikiLinkPageHeaders,
 } from "./wiki-link.js";
-import { GUIDE_MARKDOWN, PARITY } from "./guide.js";
+import { GUIDE_MARKDOWN, PARITY, SERVER_INSTRUCTIONS } from "./guide.js";
 import { RateLimiter, DEFAULT_RATE_LIMITS, MAX_BATCH } from "./rate-limit.js";
 import { createSearchDeviceService, SearchDeviceError } from "./search-device.js";
 import { publicPageHeaders, renderAuthorizeErrorPage, renderLandingPage } from "./public-page.js";
@@ -979,7 +979,9 @@ export function createApp(options = {}) {
             protocolVersion: supported.includes(requested) ? requested : "2025-06-18",
             capabilities: { tools: {}, resources: {}, prompts: {} },
             serverInfo: { name: "quantum-mcp", title: "Quantum MCP", version: "1.0.0" },
-            instructions: "OBLIGATOIRE: lis d'abord ecosystem.guide (ou la ressource quantum://guide-ia) avant tout autre outil. tools/list fait foi: n'utilise que les outils exposés, selon les scopes accordés; la parité cible d'ecosystem.parity n'est pas encore disponible, ne la promets jamais. Écriture = approbation explicite avant l'appel.",
+            // Directive serveur dans le canal prévu (initialize), jamais
+            // dans un résultat d'outil — voir SERVER_INSTRUCTIONS.
+            instructions: SERVER_INSTRUCTIONS,
           });
         }
         case "ping":

@@ -10,10 +10,16 @@
   `chat.message_send {"text":"texte exact","approved":true,"approval_hash":"<hash>","idempotency_key":"<unique>"}`.
 - Gérer/médias : `chat.conversation_create`, `chat.conversation_rename`,
   `chat.conversation_archive` (réversible), `chat.image_generate`,
-  `chat.video_generate` (peut rendre pending + job_id ; aucun outil de
-  polling média : ne jamais relancer la génération pour vérifier,
-  rapporter pending + job_id) — toujours `idempotency_key` unique,
-  réutilisée au retry. Upload/édition/suppression de médias : pas encore.
+  `chat.video_generate` (image et vidéo peuvent rendre pending + job_id,
+  url null) — toujours `idempotency_key` unique, réutilisée au retry.
+  Polling lecture (scope chat read, sans approbation ni idempotency) :
+  `chat.image_status {"job_id":"<job_id exact>"}` /
+  `chat.video_status {"job_id":"<job_id exact>"}` → `{kind, status,
+  job_id, url, progress, error}`, répéter espacé jusqu'à url non null
+  (ready) ou status failed/error/cancelled. Ne jamais relancer la
+  génération pour vérifier (doublon). Erreur typée du pont sur le statut
+  = rapporter pending + job_id, vérifier plus tard dans la conversation.
+  Upload/liste/édition/suppression de médias : pas encore.
 - `CHAT_BRIDGE_NOT_DEPLOYED` : rien lu/envoyé, le dire, URL Quantum AI.
 
 ## Wiki-AI

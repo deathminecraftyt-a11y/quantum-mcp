@@ -1,13 +1,13 @@
 # Quantum MCP — module unique, compte unique, URL unique
 
 > **État honnête (2026-12-20 soir)** : serveur MCP déployé
-> (https://quantum-mcp-nlox.vercel.app/mcp, OAuth compte Quantum), **58 outils**
-> (guide obligatoire IA v1.4.2 : `ecosystem.guide`), écriture Quantum AI et
+> (https://quantum-mcp-nlox.vercel.app/mcp, OAuth compte Quantum), **60 outils**
+> (guide obligatoire IA v1.5.0 : `ecosystem.guide`), écriture Quantum AI et
 > publication Wiki-AI directe prouvées bout-en-bout, appairage + navigation
 > Quantum Search implémentés côté MCP (pilotage seulement appareil lié +
 > approbation sur l'appareil ; écran appairage/vue live app et publication de
 > l'app en attente du feu vert de Nlox). Parité restante honnête dans
-> `ecosystem.parity` (médias upload/polling, commentaires lecture/édition,
+> `ecosystem.parity` (médias upload/liste/édition, commentaires lecture/édition,
 > projects/library/… : pas encore disponibles). Détail et preuves :
 > `RAPPORT-*.md` à la racine.
 

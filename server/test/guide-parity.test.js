@@ -236,3 +236,19 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
     }
   }
 });
+
+test("guide v1.5.0: polling média documenté, plus aucun « aucun polling »", () => {
+  assert.equal(GUIDE_VERSION, "1.5.0");
+  const texte = JSON.stringify(GUIDE) + JSON.stringify(PARITY) + GUIDE_MARKDOWN;
+  for (const n of ["chat.image_status", "chat.video_status"]) {
+    assert.ok(GUIDE.commandes.quantum_ai.includes(n), n);
+    assert.ok(PARITY.projets[0].disponible_mcp.includes(n), n);
+    assert.ok(GUIDE.exemples.some((e) => e.outil === n && e.arguments.job_id), `exemple ${n}`);
+  }
+  assert.match(JSON.stringify(GUIDE.workflows.quantum_ai), /chat\.video_status/);
+  assert.match(JSON.stringify(GUIDE.workflows.quantum_ai), /Ne relance jamais la génération/);
+  assert.ok(!/aucun outil de statut\/polling/i.test(texte), "état périmé: aucun polling");
+  assert.ok(!/aucun polling MCP/i.test(texte), "état périmé: aucun polling MCP");
+  assert.ok(!PARITY.projets[0].parite_cible.some((c) => /statut\/polling d'un job/.test(c)),
+    "polling encore en parité cible alors qu'il est disponible");
+});

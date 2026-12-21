@@ -45,6 +45,16 @@ test("search + ecosystem + chat.features", async () => {
   assert.ok((await runTool("ecosystem.services", {}, ctx)).services.some((s) => s.id === "quantum-search"));
   const st = await runTool("ecosystem.status", {}, ctx);
   assert.ok(st.services.length >= 5 && st.services.every((s) => s.ok));
+  // Bug injection perçue : le résultat d'outil ne contient aucun texte
+  // impératif ; la directive vit dans initialize.instructions. Seul un
+  // champ structuré guide_version signale la version du guide en vigueur.
+  const { GUIDE_VERSION } = await import("../src/guide.js");
+  assert.equal(st.guide_version, GUIDE_VERSION);
+  assert.deepEqual(Object.keys(st).sort(), ["checked_at", "guide_version", "services"]);
+  assert.doesNotMatch(JSON.stringify(st), /OBLIGATOIRE|lis d'abord|avant tout autre outil/i);
+  const statusSchema = toolByName("ecosystem.status").outputSchema;
+  assert.equal(statusSchema.properties.guide_version.type, "string");
+  assert.ok(statusSchema.required.includes("guide_version"));
   assert.ok((await runTool("chat.features", {}, ctx)).models.length === 5);
 });
 
@@ -63,4 +73,37 @@ test("guide obligatoire IA + parité + brouillon durci", async () => {
   const d = wikiDraftPropose({title:"Test titre", body:"corps secret du brouillon à ne pas mettre en URL", space:"edukids"});
   assert.equal(d.published, false); assert.equal(d.sent, false);
   assert.ok(!d.submit_url.includes("corps"));
+});
+
+test("ecosystem.status: 403 Trustpilot = expected_blocked non-erreur, 500 reste erreur", async () => {
+  const mkCtx = (trustpilotStatus) => ({
+    ...ctx,
+    fetchImpl: async (url) => {
+      const status = String(url).includes("trustpilot.com") ? trustpilotStatus : 200;
+      return { ok: status >= 200 && status < 300, status, text: async () => "", json: async () => ({}) };
+    },
+  });
+  const blocked = await runTool("ecosystem.status", {}, mkCtx(403));
+  const tp = blocked.services.find((s) => s.id === "trustpilot");
+  assert.equal(tp.http_status, 403);
+  assert.equal(tp.ok, true, "403 anti-bot Trustpilot ne doit pas être une erreur");
+  assert.equal(tp.status, "expected_blocked");
+  assert.match(tp.note, /anti-bot/);
+  assert.ok(blocked.services.filter((s) => s.id !== "trustpilot").every((s) => s.ok && s.status === "ok"));
+
+  const down = await runTool("ecosystem.status", {}, mkCtx(500));
+  const tp500 = down.services.find((s) => s.id === "trustpilot");
+  assert.equal(tp500.ok, false, "un vrai 500 Trustpilot doit rester signalé");
+  assert.equal(tp500.status, "error");
+});
+
+test("ecosystem.services: textes honnêtes Lovable + Trustpilot (vérifiés 2026-12-21)", async () => {
+  const { services } = await runTool("ecosystem.services", {}, ctx);
+  const lovable = services.find((s) => s.id === "quantum-optimus");
+  assert.match(lovable.access, /vitrine Quantum joignable/);
+  assert.match(lovable.access, /pas l'app Quantum Chat actuelle/);
+  assert.doesNotMatch(lovable.access, /publication Lovable en échec|ancienne version/);
+  const tp = services.find((s) => s.id === "trustpilot");
+  assert.match(tp.access, /403 anti-bot attendu/);
+  assert.match(tp.access, /pas une panne Quantum/);
 });

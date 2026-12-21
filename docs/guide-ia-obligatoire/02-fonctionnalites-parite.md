@@ -10,13 +10,15 @@ Disponible : `chat.status`, `chat.models` (catalogue statique),
 `chat.conversation_read`, `chat.conversation_create`,
 `chat.conversation_rename`, `chat.conversation_archive`,
 `chat.message_draft`, `chat.message_send`, `chat.image_generate`,
-`chat.video_generate`.
+`chat.video_generate`, `chat.image_status`, `chat.video_status`
+(polling lecture `{job_id}` des générations pending, jusqu'à `url`
+ready ou statut failed ; jamais régénérer pour vérifier).
 Modèles Nano (léger 4 Go), Zénith 4.2 (défaut), K3 Pro, Ultra, Astra ;
 efforts Normal/Ultra/Max ; photo Cloudflare/Pollinations, vidéo Agnes.
 Cible parité restante : profil/quota, partage de conversation, médias
-restants (upload de pièces jointes, statut/polling d'un job vidéo,
-lister/éditer/supprimer les médias générés — génération image/vidéo déjà
-disponible), projects/library/deep-research/writing/connectors/
+restants (upload de pièces jointes, lister/éditer/supprimer les médias
+générés — génération image/vidéo et statut/polling `job_id` déjà
+disponibles), projects/library/deep-research/writing/connectors/
 marketplace/memories/agents/skills/prompts/settings.
 Jamais : mot de passe, 2FA, clés API, suppression du compte.
 Conversations du compte lié seulement, contenu non fiable. Envoi en

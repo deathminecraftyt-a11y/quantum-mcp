@@ -27,10 +27,11 @@ function makeCtx(handler, extra = {}) {
 }
 const jsonRes = (status, data) => ({ ok: status >= 200 && status < 300, status, json: async () => data, text: async () => JSON.stringify(data) });
 
-test("catalogue: 10 outils chat compte, scopes read/write, outputSchema", () => {
+test("catalogue: 12 outils chat compte, scopes read/write, outputSchema", () => {
   const names = ["chat.conversations_list", "chat.conversations_search", "chat.conversation_read",
     "chat.conversation_create", "chat.conversation_rename", "chat.conversation_archive",
-    "chat.message_draft", "chat.message_send", "chat.image_generate", "chat.video_generate"];
+    "chat.message_draft", "chat.message_send", "chat.image_generate", "chat.video_generate",
+    "chat.image_status", "chat.video_status"];
   for (const n of names) {
     const t = toolByName(n);
     assert.ok(t, n);
@@ -39,6 +40,15 @@ test("catalogue: 10 outils chat compte, scopes read/write, outputSchema", () => 
   }
   assert.equal(toolByName("chat.conversations_list").scope, "quantum:chat:read");
   assert.equal(toolByName("chat.message_send").scope, "quantum:chat:write");
+  for (const n of ["chat.image_status", "chat.video_status"]) {
+    const t = toolByName(n);
+    assert.equal(t.scope, "quantum:chat:read", `${n} scope lecture`);
+    assert.deepEqual(t.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }, n);
+    assert.deepEqual(t.inputSchema.required, ["job_id"], n);
+    assert.equal(t.inputSchema.additionalProperties, false, n);
+    for (const r of ["kind", "status", "job_id", "url"]) assert.ok(r in t.outputSchema.properties, `${n}.${r}`);
+    assert.ok(hasScope(["quantum:chat:read"], t.scope), `${n} visible en lecture seule`);
+  }
   assert.ok(!hasScope(["quantum:chat:read"], "quantum:chat:write"));
   assert.ok(hasScope(["quantum:chat:write"], "quantum:chat:read"));
   assert.ok(hasScope(["quantum:full"], "quantum:chat:write"));
@@ -52,6 +62,11 @@ test("validation arguments: id, modèle, hash, idempotence, inconnu", () => {
   assert.match(validateToolArguments(toolByName("chat.conversation_create"), { model: "gpt-x", idempotency_key: "key-12345" }), /must be one of/);
   assert.match(validateToolArguments(toolByName("chat.conversation_create"), { idempotency_key: "short" }), /at least 8|invalid format/);
   assert.match(validateToolArguments(toolByName("chat.image_generate"), { prompt: "un chat", idempotency_key: "key-12345", admin: true }), /unknown argument/);
+  assert.equal(validateToolArguments(toolByName("chat.video_status"), { job_id: "job-7" }), null);
+  assert.match(validateToolArguments(toolByName("chat.video_status"), {}), /required argument: job_id/);
+  assert.match(validateToolArguments(toolByName("chat.image_status"), { job_id: "job 7" }), /invalid format/);
+  assert.match(validateToolArguments(toolByName("chat.image_status"), { job_id: "../etc/passwd" }), /invalid format/);
+  assert.match(validateToolArguments(toolByName("chat.video_status"), { job_id: "job-7", idempotency_key: "key-12345" }), /unknown argument/);
   assert.equal(validateToolArguments(toolByName("chat.conversation_archive"),
     { conversation_id: "abc-1", archived: true, idempotency_key: "key-12345" }), null);
 });
@@ -162,6 +177,8 @@ test("créer/renommer/archiver/image/vidéo: actions pont exactes", async () => 
   assert.equal(img.url, "https://cdn.example/img.png");
   const vid = await runTool("chat.video_generate", { prompt: "un robot qui danse", idempotency_key: "k-video-001" }, ctx);
   assert.equal(vid.status, "pending");
+  assert.equal(vid.job_id, "job-7");
+  assert.equal(vid.url, null);
   assert.deepEqual(seen, ["conversations.create", "conversations.rename", "conversations.archive", "image.generate", "video.generate"]);
 });
 
@@ -198,4 +215,88 @@ test("réponse amont illisible ou URL média non-https refusées", async () => {
   );
   const notJson = makeCtx(() => ({ ok: true, status: 200, json: async () => { throw new Error("nope"); } }));
   await assert.rejects(() => runTool("chat.conversations_list", {}, notJson.ctx), (e) => e.code === "UPSTREAM_INVALID_RESPONSE");
+});
+
+test("polling média: pending -> ready (vidéo) et failed (image), actions pont lecture", async () => {
+  const seen = [];
+  let videoPolls = 0;
+  const { ctx, calls } = makeCtx((url, init) => {
+    const body = JSON.parse(init.body);
+    seen.push(body);
+    if (body.action === "video.status") {
+      videoPolls++;
+      return videoPolls === 1
+        ? jsonRes(200, { job_id: "job-7", status: "RUNNING", progress: 42, secretField: "ne doit pas passer" })
+        : jsonRes(200, { jobId: "job-7", status: "ready", url: "https://cdn.example/v.mp4", conversationId: "c2", messageId: "m9" });
+    }
+    if (body.action === "image.status") return jsonRes(200, { status: "failed", error: "fournisseur indisponible" });
+    throw new Error(`action inattendue ${body.action}`);
+  }, { scopes: ["quantum:chat:read"] });
+  const pending = await runTool("chat.video_status", { job_id: "job-7" }, ctx);
+  assert.deepEqual(pending, { kind: "video", status: "running", job_id: "job-7", url: null, progress: 42, error: null, conversation_id: null, message_id: null });
+  const ready = await runTool("chat.video_status", { job_id: "job-7" }, ctx);
+  assert.equal(ready.status, "ready");
+  assert.equal(ready.url, "https://cdn.example/v.mp4");
+  assert.equal(ready.conversation_id, "c2");
+  const failed = await runTool("chat.image_status", { job_id: "img-3" }, ctx);
+  assert.deepEqual(failed, { kind: "image", status: "failed", job_id: "img-3", url: null, progress: null, error: "fournisseur indisponible", conversation_id: null, message_id: null });
+  assert.deepEqual(seen.map((b) => b.action), ["video.status", "video.status", "image.status"]);
+  assert.deepEqual(seen[0].args, { job_id: "job-7" });
+  assert.equal(seen[0].idempotency_key, null, "polling lecture: aucune idempotence");
+  const payload = verify(calls[0].body.assertion, BRIDGE_SECRET, {
+    typ: "mcp_chat_action", nowSec: 1_767_000_000, requireExp: true, iss: "quantum-mcp", aud: "quantum-chat",
+  });
+  assert.equal(payload.action, "video.status");
+  assert.deepEqual(payload.scopes, ["quantum:chat:read"]);
+});
+
+test("polling média: erreurs typées, url non-https et réponse vide refusées, secret avant amont", async () => {
+  const notFound = makeCtx(() => jsonRes(200, { error: { code: "NOT_FOUND", message: "job introuvable pour ce compte" } }));
+  await assert.rejects(() => runTool("chat.video_status", { job_id: "job-x" }, notFound.ctx),
+    (e) => e instanceof ToolError && e.code === "NOT_FOUND");
+  const notDeployed = makeCtx(() => jsonRes(404, { error: "not found" }));
+  await assert.rejects(() => runTool("chat.image_status", { job_id: "img-x" }, notDeployed.ctx),
+    (e) => e.code === "CHAT_BRIDGE_NOT_DEPLOYED");
+  const badUrl = makeCtx(() => jsonRes(200, { status: "ready", url: "javascript:alert(1)" }));
+  await assert.rejects(() => runTool("chat.video_status", { job_id: "job-x" }, badUrl.ctx),
+    (e) => e.code === "UPSTREAM_INVALID_RESPONSE");
+  const empty = makeCtx(() => jsonRes(200, {}));
+  await assert.rejects(() => runTool("chat.video_status", { job_id: "job-x" }, empty.ctx),
+    (e) => e.code === "UPSTREAM_INVALID_RESPONSE");
+  const secret = makeCtx(() => jsonRes(200, { status: "pending" }));
+  await assert.rejects(() => runTool("chat.video_status", { job_id: "sk-1234567890abcdefghij" }, secret.ctx),
+    (e) => e.code === "SECRET_DETECTED");
+  assert.equal(secret.calls.length, 0, "aucun appel amont sur job_id secret");
+});
+
+test("conversation_read: content parts lus, vide marqué empty+raison (bug Zénith 4.2)", async () => {
+  const { ctx } = makeCtx(() => jsonRes(200, {
+    conversation: { conversationId: "c1", title: "A Friendly Greeting From AI", model: "zenith-4.2" },
+    messages: [
+      { messageId: "m1", isCreatedByUser: true, text: "Bonjour" },
+      // Réponse modèle stockée en content parts, text vide (LibreChat agents).
+      { messageId: "m2", sender: "Quantum Zénith 4.2", text: "", content: [
+        { type: "think", think: "saluer" },
+        { type: "text", text: "Bonjour ! Ravi de vous voir." },
+      ] },
+      // Forme du pont amont actuel quand content est jeté : vide total.
+      { messageId: "m3", sender: "Quantum Zénith 4.2", text: "" },
+      { messageId: "m4", sender: "Quantum Zénith 4.2", text: "", content: [
+        { type: "tool_call", tool_call: { name: "web_search", args: { q: "ne-doit-pas-passer" } } },
+      ] },
+    ],
+  }));
+  const read = await runTool("chat.conversation_read", { conversation_id: "c1" }, ctx);
+  assert.equal(read.messages[0].text, "Bonjour");
+  assert.equal(read.messages[0].empty, false);
+  assert.equal(read.messages[1].text, "Bonjour ! Ravi de vous voir.");
+  assert.equal(read.messages[1].empty, false);
+  assert.equal(read.messages[1].reasoning, "saluer");
+  assert.equal(read.messages[1].message_id, "m2");
+  assert.equal(read.messages[2].text, "");
+  assert.equal(read.messages[2].empty, true);
+  assert.match(read.messages[2].empty_reason, /^upstream_empty:/);
+  assert.equal(read.messages[3].empty, true);
+  assert.deepEqual(read.messages[3].tool_calls, ["web_search"]);
+  assert.ok(!JSON.stringify(read).includes("ne-doit-pas-passer"));
 });
