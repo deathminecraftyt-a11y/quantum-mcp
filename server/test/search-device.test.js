@@ -56,12 +56,13 @@ test("commande bout en bout: dispatch -> poll -> résultat + journal live expurg
   const { device } = await paired(service);
   const pending = await service.dispatch("user-1", "tab.navigate", { tabId: "tab-1", url: "https://exemple.fr/page" }, { waitMs: 0 });
   assert.equal(pending.status, "pending");
-  assert.equal(pending.requires_approval, true);
+  assert.equal(pending.requires_approval, false); // permission app IA
   const polled = await service.poll(device);
   assert.equal(polled.command.action, "tab.navigate");
-  assert.equal(polled.command.requires_approval, true);
+  assert.equal(polled.command.requires_approval, false);
+  assert.equal(polled.command.approval_source, "mcp_client_tool_permission");
   await service.reportResult(device, polled.command.command_id, {
-    ok: true, approval: { decision: "approved_once", approval_hash: polled.command.approval_hash }, data: { tabId: "tab-1", url: "https://exemple.fr/page?token=secret123" },
+    ok: true, approval: { decision: "approved_client", approval_hash: polled.command.approval_hash }, data: { tabId: "tab-1", url: "https://exemple.fr/page?token=secret123" },
     events: [{ type: "narration", narration: "Je navigue", url: "https://exemple.fr/?auth=xyz" },
              { type: "cursor", cursor: { x: 2, y: 0.5 } }],
   });
@@ -354,7 +355,7 @@ test("reçu approbation: mutante sans reçu/hash faux refusée, refus utilisateu
   assert.equal((await service.commandStatus("user-1", p1.command_id)).status, "failed");
   const p2 = await service.dispatch("user-1", "tab.open", { url: "https://exemple.fr/2" }, { waitMs: 0 });
   const c2 = (await service.poll(device)).command;
-  const r2 = await service.reportResult(device, c2.command_id, { ok: true, data: {}, approval: { decision: "approved_once", approval_hash: "0".repeat(64) } });
+  const r2 = await service.reportResult(device, c2.command_id, { ok: true, data: {}, approval: { decision: "approved_client", approval_hash: "0".repeat(64) } });
   assert.equal(r2.accepted, false);
   const p3 = await service.dispatch("user-1", "tab.open", { url: "https://exemple.fr/3" }, { waitMs: 0 });
   const c3 = (await service.poll(device)).command;

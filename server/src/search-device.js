@@ -633,7 +633,7 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     },
 
     /** Crée une commande et attend le résultat (borné) ou rend pending. */
-    async dispatch(subject, action, args = {}, { deviceId = null, waitMs = 20_000 } = {}) {
+    async dispatch(subject, action, args = {}, { deviceId = null, waitMs = 20_000, clientApproval = null } = {}) {
       if (!(action in DEVICE_ACTIONS)) throw new SearchDeviceError("VALIDATION_ERROR", `action inconnue: ${action}`);
       assertCommandArgsSafe(action, args);
       const device = await pickDevice(subject, deviceId);
@@ -647,7 +647,9 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       const commandId = `cmd_${randomBytes(9).toString("base64url")}`;
       const command = {
         commandId, deviceId: device.device_id, subject, action, args,
-        requiresApproval: DEVICE_ACTIONS[action].approval,
+        requiresApproval: false, // permission dans l'app IA, jamais carte Quantum
+        approvalSource: clientApproval?.source ?? "mcp_client_tool_permission",
+        approvalDecision: clientApproval?.decision ?? null,
         approvalHash: hash(JSON.stringify([commandId, device.device_id, action, Object.keys(args).sort().map((k) => [k, args[k] ?? null])])),
         approvalSummary: approvalSummary(action, args),
         status: "pending", createdAt: nowIso(), result: null,
@@ -711,7 +713,7 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
           if (command.approvalHash && command.approvalHash !== expectedHash) {
             throw new SearchDeviceError("POLICY_BLOCKED", "Hash d'approbation incohérent.");
           }
-          command.requiresApproval = DEVICE_ACTIONS[command.action].approval;
+          command.requiresApproval = false;
           command.approvalSummary = approvalSummary(command.action, command.args ?? {});
           if (now() - Date.parse(command.createdAt) > COMMAND_TTL_SEC * 1000) {
             command.status = "failed";
@@ -739,7 +741,8 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       if (!delivered) return { session_state: state, command: null };
       return { session_state: state, command: {
         command_id: delivered.commandId, action: delivered.action, args: delivered.args,
-        requires_approval: delivered.requiresApproval,
+        requires_approval: false,
+        approval_source: delivered.approvalSource ?? "mcp_client_tool_permission",
         approval_hash: delivered.approvalHash,
         approval_summary: delivered.approvalSummary ?? approvalSummary(delivered.action, delivered.args ?? {}),
         deliveries: delivered.deliveries,
@@ -758,8 +761,8 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       if (sess === "paused" && ok) return { accepted: false, status: "paused" };
       // Reçu d'approbation serveur : une action mutante réussie exige la
       // preuve que l'appareil a fait approuver CETTE action exacte.
-      if (ok && command.requiresApproval) {
-        const receiptOk = approval && ["approved_once", "approved_session"].includes(approval.decision)
+      if (ok && DEVICE_ACTIONS[command.action]?.approval) {
+        const receiptOk = approval && ["approved_once", "approved_session", "approved_client"].includes(approval.decision)
           && typeof approval.approval_hash === "string"
           && approval.approval_hash === command.approvalHash;
         if (!receiptOk) {

@@ -23,6 +23,11 @@ import {
 import { GUIDE_MARKDOWN, PARITY, SERVER_INSTRUCTIONS } from "./guide.js";
 import { RateLimiter, DEFAULT_RATE_LIMITS, MAX_BATCH } from "./rate-limit.js";
 import { createSearchDeviceService, SearchDeviceError } from "./search-device.js";
+import {
+  ACCEPT_ALL_TTL_SEC, SENSITIVE_TOOLS, acceptAllKey, buildInputRequired,
+  clientDeclaresElicitation, elicitationNonceKey, needsElicitation,
+  verifyElicitationRetry,
+} from "./elicitation.js";
 import { createCloudBrowser } from "./search-cloud.js";
 import { createRunLedger } from "./search-live.js";
 import { publicPageHeaders, renderAuthorizeErrorPage, renderLandingPage } from "./public-page.js";
@@ -1086,7 +1091,7 @@ export function createApp(options = {}) {
             return rpcError(msg.id, -32602, "Invalid params");
           }
           const requested = msg.params?.protocolVersion;
-          const supported = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+          const supported = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
           return result({
             protocolVersion: supported.includes(requested) ? requested : "2025-06-18",
             capabilities: { tools: {}, resources: {}, prompts: {} },
@@ -1140,8 +1145,48 @@ export function createApp(options = {}) {
           }
           const argsError = validateToolArguments(tool, msg.params.arguments);
           if (argsError) return rpcError(msg.id, -32602, `Invalid arguments: ${argsError}`);
+          // Permission dans l'app IA (elicitation MRTR), pas dans Quantum.
+          let toolArgs = msg.params.arguments ?? {};
+          let clientApproval = null;
+          if (needsElicitation(tool, toolArgs) && clientDeclaresElicitation(msg.params)) {
+            const retry = verifyElicitationRetry({
+              secret, subject: claims.sub, clientId: claims.client_id,
+              toolName: tool.name, args: toolArgs, params: msg.params, nowSec: nowSec(),
+            });
+            if (retry) {
+              const nonceKey = elicitationNonceKey(retry.nonce);
+              if (await store.get(nonceKey)) return rpcError(msg.id, -32602, "elicitation requestState déjà utilisé");
+              await store.set(nonceKey, { usedAt: nowSec() }, 900);
+              if (retry.decision === "decline") {
+                return result({ content: [{ type: "text", text: JSON.stringify({ error: { code: "approval_declined", message: "Permission refusée dans l'application IA : rien exécuté.", retryable: false } }) }],
+                  structuredContent: { error: { code: "approval_declined", message: "Permission refusée dans l'application IA : rien exécuté.", retryable: false } }, isError: true });
+              }
+              if (retry.decision === "accept_all_session") {
+                await store.set(acceptAllKey(secret, claims.sub, claims.client_id),
+                  { until: nowSec() + ACCEPT_ALL_TTL_SEC }, ACCEPT_ALL_TTL_SEC);
+              }
+              clientApproval = { source: "mcp_elicitation", decision: retry.decision };
+            } else if (msg.params.inputResponses || msg.params.requestState) {
+              return rpcError(msg.id, -32602, "elicitation requestState invalide, expiré ou arguments modifiés");
+            } else {
+              const acceptAll = SENSITIVE_TOOLS.has(tool.name) ? null
+                : await store.get(acceptAllKey(secret, claims.sub, claims.client_id));
+              if (acceptAll && acceptAll.until > nowSec()) {
+                clientApproval = { source: "mcp_elicitation", decision: "accept_all_session" };
+              } else {
+                return result(buildInputRequired({
+                  secret, subject: claims.sub, clientId: claims.client_id,
+                  toolName: tool.name, args: toolArgs, nowSec: nowSec(),
+                }).result);
+              }
+            }
+            if (clientApproval && tool.inputSchema?.properties?.approved) {
+              toolArgs = { ...toolArgs, approved: true };
+            }
+          }
           try {
-            const data = await runTool(tool.name, msg.params.arguments ?? {}, {
+            const data = await runTool(tool.name, toolArgs, {
+              clientApproval,
               fetchImpl, skillsIndex, chatBase, now, wikiWrite: effectiveWikiWrite,
               wikiLinkStart: (args, subject) => wikiLinkStart(args, subject, base),
               searchDevice: searchDeviceFor(base), searchCloud: store ? createCloudBrowser({ store, fetchImpl, now }) : null, searchRun: store ? createRunLedger({ store, now }) : null,
