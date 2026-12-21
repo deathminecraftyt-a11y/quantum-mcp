@@ -17,6 +17,7 @@ import { isChatWriteTool, runChatWriteTool, chatBridgeCall, CHAT_MODELS, CHAT_EF
 import { QUANTUM_MODEL_CATALOGUE, describeUpstreamModel } from "../../packages/service-tools/src/chat-models.js";
 import { fetchContent } from "./search-fetch.js";
 import { wikiSpaceDocumentsList, wikiSpaceDocumentsRead, wikiSpaceDocumentsWrite, wikiSpaceDocumentsDelete } from "./wiki-space-documents.js";
+import { buildCliCatalog, resolveCliRun, cliCommandName } from "./cli-bridge.js";
 
 export const SCOPES = [
   "quantum:hub:read",
@@ -206,6 +207,13 @@ export const TOOLS = [
   {name:"ecosystem.parity",title:"Parité utilisateur Quantum",description:"Everything the AI can do like the user in Quantum AI, Wiki-AI spaces and Quantum Search: available now, parity target, forbidden. Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"ecosystem.status",title:"État écosystème Quantum",description:"Live status check of all public Quantum services. Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"ecosystem.whoami",title:"Qui suis-je (compte Quantum lié)",description:"Who the MCP authorization belongs to, read-only. Always returns the OAuth subject, client_id and granted/effective scopes from the token. If quantum:chat:read is also granted, tries the signed Chat bridge action account.whoami for the real Quantum account identity (identity_source=quantum_chat_bridge, whitelisted fields only); without chat scope or if the bridge is unavailable, account=null and identity_source=mcp_token_only — never invent a name/email. Also reports known linked services without side effects: Wiki-AI server link state (dedicated account, no email/token) and Quantum Search device link state (count only). Requires quantum:ecosystem:read.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
+  // CLI Quantum derrière le MCP (cli-bridge.js) : chaque projet Quantum a ses
+  // commandes « quantum <projet> <commande> » dérivées du registre TOOLS.
+  // Aucun shell, aucun subprocess, aucune installation (méthode CLI-Anything
+  // réimplémentée en propre, code tiers non copié).
+  {name:"cli.catalog",title:"Catalogue CLI Quantum (tous projets)",description:"Structured Quantum CLI catalogue behind the MCP: one command per MCP tool of every Quantum project (chat, wiki, search, hub, releases, ecosystem), filtered by the granted scopes. Format: quantum <project> <command> + JSON arguments via cli.run. No shell, no subprocess, no install. Read-only. Requires quantum:ecosystem:read.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{project:{type:"string",enum:["chat","wiki","search","hub","releases","ecosystem","cli"]}},additionalProperties:false}},
+  {name:"cli.run",title:"Exécuter une commande CLI Quantum (allowlist)",description:"Run ONE structured Quantum CLI command (exact format quantum <project> <command>, e.g. quantum wiki search) with JSON arguments, dispatched to the matching MCP tool handler. Allowlist only (the MCP tool registry): no free command, no shell, no subprocess, no install, no cli.* recursion. The target tool scope is re-checked against the granted scopes (insufficient_scope otherwise) and its arguments are validated against its inputSchema; write approvals (approved=true, approval_hash, device approval) remain required by the target handler. Prefer calling the target tool directly when known; cli.run is the CLI-shaped entry point. Requires quantum:ecosystem:read plus the target scope.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:true},inputSchema:{type:"object",properties:{command:{type:"string",minLength:10,maxLength:80,pattern:"^quantum [a-z]+ [a-z][a-z0-9-]*$"},arguments:{type:"object"}},required:["command"],additionalProperties:false}},
+
 ];
 
 
@@ -482,6 +490,14 @@ const OUTPUT_SCHEMAS = {
     note: _S,
   }, ["authenticated", "subject", "client_id", "scopes_granted", "scopes_effective",
       "identity_source", "account", "bridge", "linked_services", "note"]),
+  "cli.catalog": _obj({
+    cli: _S, format: _S, shell: _B, note: _S, total: _I,
+    projects: _arr(_obj({ project: _S, label: _S, commands: _I }, ["project", "label", "commands"])),
+    commands: _arr(_obj({ command: _S, tool: _S, project: _S, project_label: _S, title: _S, scope: _S, read_only: _B, arguments: _arr(_S), required: _arr(_S) }, ["command", "tool", "project", "scope", "read_only"])),
+  }, ["cli", "format", "shell", "total", "projects", "commands"]),
+  "cli.run": _obj({
+    command: _S, tool: _S, project: _S, shell: _B, result: {},
+  }, ["command", "tool", "project", "shell", "result"]),
   "ecosystem.parity": _obj({
     objectif: _S, etat_reel: _S,
     projets: _arr(_obj({ id: _S, name: _S, url: _S, disponible_mcp: _arr(_S), parite_cible: _arr(_S) },
@@ -568,6 +584,19 @@ for (const tool of TOOLS) {
 // propriété d'entrée ou de sortie explicite n'a pas de description.
 const PROPERTY_DESCRIPTIONS = {
   limit: "Maximum number of results to return.",
+  project: "Quantum project id: chat, wiki, search, hub, releases, ecosystem or cli.",
+  command: "Exact structured CLI command: quantum <project> <command> (from cli.catalog); arguments travel separately as JSON, never shell text.",
+  arguments: "JSON arguments object for the target tool, validated against its inputSchema (approvals included where required).",
+  cli: "CLI program name (quantum).",
+  format: "CLI command format description.",
+  shell: "Always false: the Quantum CLI never runs a shell or subprocess.",
+  commands: "CLI commands allowed by the granted scopes (or command count per project).",
+  projects: "Quantum projects present in the CLI catalogue with their command counts.",
+  tool: "MCP tool this CLI command dispatches to.",
+  project_label: "Human-readable Quantum project label.",
+  read_only: "true if the target tool is read-only; false = write, approval rules of the target apply.",
+  required: "Required argument names of the target tool.",
+  result: "Structured result returned by the target MCP tool handler (untrusted where the target says so).",
   query: "Free-text search query.",
   asset: "Exact release asset file name (as listed by releases.latest/list).",
   tag: "Optional release tag to look into (default: latest releases).",
@@ -1473,6 +1502,15 @@ export async function runTool(name, args = {}, ctx) {
     case "ecosystem.services": return ecosystemServices();
     case "ecosystem.status": return ecosystemStatus(ctx.fetchImpl, ctx.now);
     case "ecosystem.whoami": return ecosystemWhoami(ctx);
+    case "cli.catalog": return buildCliCatalog(TOOLS, ctx.scopes ?? [], hasScope, args.project ?? null);
+    case "cli.run": {
+      const { tool, args: cleanArgs } = resolveCliRun(args.command, args.arguments ?? {}, {
+        tools: TOOLS, grantedScopes: ctx.scopes ?? [], hasScope, validateToolArguments,
+      });
+      const result = await runTool(tool.name, cleanArgs, ctx);
+      return { command: cliCommandName(tool.name), tool: tool.name,
+        project: tool.name.slice(0, tool.name.indexOf(".")), shell: false, result };
+    }
     default:
       throw new Error(`unknown tool: ${name}`);
   }

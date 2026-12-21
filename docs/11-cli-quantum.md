@@ -1,0 +1,40 @@
+# CLI Quantum derrière le MCP (2026-12-21)
+
+## Origine et licence
+Méthode inspirée de **CLI-Anything** (HKUDS, https://github.com/HKUDS/CLI-Anything,
+**Apache-2.0**) : analyser le backend, cartographier les actions en groupes de
+commandes structurées `--json`, tester avec preuves. **Aucun code, template ni
+texte tiers copié** : réimplémentation propre pour Quantum. La licence Apache-2.0
+du dépôt upstream ne couvre pas les applications cibles ni les CLI du registre
+public hébergées chez des tiers (licence à vérifier par harness).
+
+## Pourquoi pas CLI-Anything tel quel dans le MCP public
+Audit (lecture texte seulement, aucun script tiers exécuté) : le principe
+upstream appelle le vrai logiciel en subprocess, le hub installe des paquets
+(pip/npm/brew/`install_cmd` de registre) et le meta-skill pousse l'agent à
+installer seul. Branché tel quel au MCP unique, ce serait un shell déguisé
+offert à tout client, contraire au modèle Quantum (permission avant action,
+journal, scopes). Donc : **pas d'outil install/launch/génération, pas de
+commande libre**.
+
+## Ce qui est livré (réel, testé)
+- `cli.catalog` {project?} — commandes `quantum <projet> <commande>` de
+  **chaque projet** (chat 16, wiki 26, search 33, hub, releases, ecosystem, cli),
+  dérivées automatiquement du registre d'outils MCP, **filtrées par scopes**.
+- `cli.run` {command, arguments} — dispatch d'**une** commande de l'allowlist
+  vers son handler MCP existant : parse strict (aucun métacaractère shell),
+  récursion `cli.*` interdite, **scope de la cible re-contrôlé**
+  (`insufficient_scope` sinon), arguments validés contre l'`inputSchema`
+  cible, approbations des écritures inchangées (`approved=true`,
+  `approval_hash`, approbation sur l'appareil Search).
+- Programme local `cli/quantum.mjs` : `catalog [projet]` hors ligne (JSON),
+  `run "quantum wiki search" '{"query":"Quantum"}'` via le MCP unique
+  (`QUANTUM_MCP_TOKEN` par l'environnement, jamais affiché ni en argument).
+
+## Limites honnêtes
+- La CLI ne contrôle pas d'application locale tierce (Blender, LibreOffice…)
+  et n'installe rien : elle pilote les services Quantum via le MCP.
+- Un harness local typé par application (ex. LibreOffice convert) resterait
+  côté Quantum Code local, avec carte de permission et journal — pas livré ici.
+- YourCut n'est pas ajouté (dernière étape, décision Nlox) ; il recevra ses
+  commandes `quantum yourcut …` par le même registre le jour de l'intégration.

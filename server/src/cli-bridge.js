@@ -1,0 +1,111 @@
+// CLI Quantum derrière le MCP (méthode inspirée de CLI-Anything, Apache-2.0,
+// réimplémentée en propre : aucun code tiers copié, aucun shell).
+//
+// Principe : chaque outil MCP existant devient une commande CLI structurée
+// « quantum <projet> <commande> » (ex. quantum wiki search). cli.catalog
+// liste les commandes autorisées par les scopes accordés ; cli.run dispatche
+// UNE commande de l'allowlist (le registre TOOLS) vers son handler MCP
+// existant, après re-contrôle du scope de l'outil cible et validation de ses
+// arguments contre son inputSchema. Aucune commande libre, aucun subprocess,
+// aucune installation : ce n'est pas un shell déguisé. Les approbations des
+// outils d'écriture (approved=true, approval_hash, approbation appareil
+// Search) restent exigées par leurs handlers, inchangées.
+
+export const CLI_PROJECTS = {
+  chat: "Quantum AI / Quantum Chat",
+  wiki: "Wiki-AI + 15 spaces",
+  search: "Quantum Search",
+  hub: "Hub skills Quantum",
+  releases: "Releases Quantum",
+  ecosystem: "Écosystème Quantum",
+  cli: "CLI Quantum (méta)",
+};
+
+/** Nom de commande CLI d'un outil MCP : wiki.space_read -> "quantum wiki space-read". */
+export function cliCommandName(toolName) {
+  const dot = String(toolName ?? "").indexOf(".");
+  if (dot < 1) return null;
+  const project = toolName.slice(0, dot);
+  const rest = toolName.slice(dot + 1).replace(/_/g, "-");
+  if (!CLI_PROJECTS[project] || !/^[a-z][a-z0-9-]*$/.test(rest)) return null;
+  return `quantum ${project} ${rest}`;
+}
+
+/**
+ * Parse strict d'une commande CLI : exactement "quantum <projet> <commande>"
+ * (tokens [a-z0-9-], aucun métacaractère shell, aucun argument dans la
+ * chaîne : les arguments voyagent en JSON structuré, jamais en texte shell).
+ * Rend le nom d'outil MCP cible ou null.
+ */
+export function parseCliCommand(command) {
+  if (typeof command !== "string" || command.length > 80) return null;
+  const m = /^quantum ([a-z]+) ([a-z][a-z0-9-]*)$/.exec(command.trim());
+  if (!m || !CLI_PROJECTS[m[1]]) return null;
+  return `${m[1]}.${m[2].replace(/-/g, "_")}`;
+}
+
+/**
+ * Catalogue CLI : une entrée par outil MCP dont le scope est accordé
+ * (filtrage par hasScope fourni par tools.js), groupable par projet.
+ * Lecture seule, aucun effet de bord.
+ */
+export function buildCliCatalog(tools, grantedScopes, hasScope, project = null) {
+  const commands = [];
+  for (const tool of tools) {
+    const prefix = tool.name.slice(0, tool.name.indexOf("."));
+    if (project && prefix !== project) continue;
+    if (!hasScope(grantedScopes ?? [], tool.scope)) continue;
+    commands.push({
+      command: cliCommandName(tool.name),
+      tool: tool.name,
+      project: prefix,
+      project_label: CLI_PROJECTS[prefix] ?? prefix,
+      title: tool.title ?? tool.name,
+      scope: tool.scope,
+      read_only: tool.annotations?.readOnlyHint === true,
+      arguments: Object.keys(tool.inputSchema?.properties ?? {}),
+      required: tool.inputSchema?.required ?? [],
+    });
+  }
+  commands.sort((a, b) => a.command.localeCompare(b.command, "fr"));
+  const projects = [...new Set(commands.map((c) => c.project))].map((p) => ({
+    project: p,
+    label: CLI_PROJECTS[p] ?? p,
+    commands: commands.filter((c) => c.project === p).length,
+  }));
+  return {
+    cli: "quantum",
+    format: "quantum <projet> <commande> + arguments JSON structurés (cli.run)",
+    shell: false,
+    note: "CLI structurée derrière le MCP : aucune commande libre, aucun subprocess, aucune installation. cli.run re-contrôle le scope de l'outil cible et ses approbations ; un outil absent du catalogue n'est pas autorisé par les scopes accordés.",
+    total: commands.length,
+    projects,
+    commands,
+  };
+}
+
+/**
+ * Résolution + garde-fous de cli.run, avant dispatch par tools.js :
+ * commande parseable, outil réel de l'allowlist, pas de récursion cli.*,
+ * scope de la cible accordé, arguments valides contre l'inputSchema cible.
+ * Rend { tool } ou lève une erreur typée sûre (code + message).
+ */
+export function resolveCliRun(command, args, { tools, grantedScopes, hasScope, validateToolArguments }) {
+  const fail = (code, message) => {
+    const err = new Error(message);
+    err.code = code; err.safe = true; err.retryable = false;
+    throw err;
+  };
+  const toolName = parseCliCommand(command);
+  if (!toolName) fail("cli_command_invalid", "Commande CLI invalide : format exact « quantum <projet> <commande> » (voir cli.catalog), arguments en JSON séparé, jamais de texte shell.");
+  if (toolName.startsWith("cli.")) fail("cli_recursion_forbidden", "cli.run ne peut pas appeler un outil cli.* (récursion interdite) : appelle cli.catalog directement.");
+  const tool = tools.find((t) => t.name === toolName);
+  if (!tool) fail("cli_command_unknown", `Commande CLI inconnue : ${command}. Voir cli.catalog pour les commandes réelles.`);
+  if (!hasScope(grantedScopes ?? [], tool.scope)) {
+    fail("insufficient_scope", `Scope ${tool.scope} non accordé pour ${tool.name} : la CLI ne contourne pas les autorisations MCP. Reconnecter en autorisant ce service.`);
+  }
+  const cleanArgs = args && typeof args === "object" && !Array.isArray(args) ? args : {};
+  const argsError = validateToolArguments(tool, cleanArgs);
+  if (argsError) fail("cli_arguments_invalid", `Arguments invalides pour ${tool.name} : ${argsError}`);
+  return { tool, args: cleanArgs };
+}

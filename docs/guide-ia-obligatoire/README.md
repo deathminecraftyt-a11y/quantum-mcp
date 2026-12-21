@@ -4,7 +4,7 @@ Toute IA connectée au MCP Quantum **doit lire ce dossier avant d'utiliser les o
 Version machine (même contenu, servie par le MCP) : outil `ecosystem.guide`,
 ressource `quantum://guide-ia`, prompt `guide-ia-obligatoire`.
 Parité utilisateur complète : outil `ecosystem.parity`, ressource `quantum://parite-utilisateur`.
-Version du guide : **1.10.0** (doit rester égale à `GUIDE_VERSION` dans `server/src/guide.js`).
+Version du guide : **1.11.0** (doit rester égale à `GUIDE_VERSION` dans `server/src/guide.js`).
 
 Objectif (Nlox, 2026-12-20) : l'IA peut tout faire comme l'utilisateur dans tout
 l'écosystème Quantum — Quantum AI, Wiki-AI (15 spaces dont EduKids et Wiki),
@@ -36,3 +36,10 @@ Fichiers :
 son entrée dans `GUIDE.commandes` + `PARITY.disponible_mcp` (+ exemple si
 arguments), ces docs, l'allowlist du connecteur Muse, bump `GUIDE_VERSION`,
 et `server/test/guide-parity.test.js` vert (anti-dérive guide ↔ outils réels).
+
+
+## CLI Quantum (guide 1.11.0)
+
+- `cli.catalog` {project?} : commandes `quantum <projet> <commande>` de chaque projet Quantum (chat, wiki, search, hub, releases, ecosystem), filtrées par les scopes accordés. Lecture seule.
+- `cli.run` {command, arguments} : dispatch structuré vers le handler MCP de la commande, scope cible re-contrôlé, arguments validés, approbations des écritures inchangées. Aucun shell, aucun subprocess, aucune installation.
+- Programme local : `node cli/quantum.mjs catalog [projet]` / `run "quantum wiki search" '{"query":"Quantum"}'` (jeton MCP par l'environnement, jamais affiché). Voir `docs/11-cli-quantum.md`.
