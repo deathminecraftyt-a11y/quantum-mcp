@@ -391,3 +391,25 @@ test("kill-switch appareil collant: MCP ne peut pas relancer après stop apparei
   const r2 = await service.sessionControl("user-1", "start", claim.device_id, { origin: "device" });
   assert.equal(r2.session_state, "running");
 });
+
+test("routage par défaut: appareil en ligne récent, jamais l'ancien hors ligne", async () => {
+  let t = Date.parse("2026-12-21T15:00:00Z");
+  const service = createSearchDeviceService({ store: new MemoryStore(), baseUrl: "https://quantum-mcp.example", signingSecret: "test-signing-secret-0123456789-abcdef", now: () => t });
+  const old = await paired(service);
+  t += 10 * 60_000; // ancien appareil hors ligne (>90 s sans heartbeat)
+  const fresh = await paired(service);
+  const pending = await service.dispatch("user-1", "tab.open", { url: "https://youtube.com/" }, { waitMs: 0 });
+  assert.equal(pending.device_id, fresh.claim.device_id);
+  assert.notEqual(pending.device_id, old.claim.device_id);
+  const status = await service.deviceStatus("user-1");
+  assert.equal(status.active_device_id, fresh.claim.device_id);
+  assert.equal(status.devices[0].device_id, fresh.claim.device_id);
+  assert.equal(status.devices[0].online, true);
+  const polled = await service.poll(fresh.device);
+  assert.equal(polled.command.action, "tab.open");
+  const done = await service.reportResult(fresh.device, polled.command.command_id, {
+    ok: true, data: { url: "https://youtube.com/" },
+    approval: { decision: "approved_session", approval_hash: polled.command.approval_hash },
+  });
+  assert.equal(done.accepted, true);
+});

@@ -458,10 +458,19 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       online: now() - Date.parse(d.lastSeenAt) < 90_000,
     };
   }
+  // Routage par défaut : JAMAIS le premier lié (ancien appareil hors ligne).
+  // Appareil en ligne d'abord, puis heartbeat le plus récent. Un device_id
+  // explicite reste respecté tel quel.
+  function preferredDevices(devices) {
+    return [...devices].sort((a, b) =>
+      Number(b.online) - Number(a.online)
+      || Date.parse(b.last_seen_at || 0) - Date.parse(a.last_seen_at || 0)
+      || Date.parse(b.paired_at || 0) - Date.parse(a.paired_at || 0));
+  }
   async function pickDevice(subject, deviceId) {
     const devices = await listDevices(subject);
     if (!devices.length) return null;
-    return deviceId ? devices.find((d) => d.device_id === deviceId) ?? null : devices[0];
+    return deviceId ? devices.find((d) => d.device_id === deviceId) ?? null : preferredDevices(devices)[0];
   }
   // Tombstone atomique d'abord : même si l'écriture appareil concurrente
   // ressuscite l'enregistrement, l'accès reste mort (vérifié partout).
@@ -569,10 +578,11 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     },
 
     async deviceStatus(subject) {
-      const devices = await listDevices(subject);
+      const devices = preferredDevices(await listDevices(subject));
       const first = devices[0] ?? null;
       return {
         device_linked: devices.length > 0, devices,
+        active_device_id: first ? first.device_id : null,
         session: first ? { state: await this.sessionState(first.device_id) } : null,
         protocol: SEARCH_RELAY_PROTOCOL,
         note: devices.length
@@ -718,7 +728,7 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       // Reçu d'approbation serveur : une action mutante réussie exige la
       // preuve que l'appareil a fait approuver CETTE action exacte.
       if (ok && command.requiresApproval) {
-        const receiptOk = approval && approval.decision === "approved_once"
+        const receiptOk = approval && ["approved_once", "approved_session"].includes(approval.decision)
           && typeof approval.approval_hash === "string"
           && approval.approval_hash === command.approvalHash;
         if (!receiptOk) {
