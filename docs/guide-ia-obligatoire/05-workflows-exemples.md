@@ -70,7 +70,7 @@
   (Réglages > IA / MCP > Lier cet appareil) + confirmation du compte sur
   l'appareil. `device_not_linked` = aucun pilotage, ne rien prétendre voir.
 - Lié : `search.tabs_list` → lecture (`search.tab_read`,
-  `search.tab_screenshot`, `search.page_snapshot`, `search.page_search`, `search.history_search`,
+  `search.tab_screenshot`, `search.page_snapshot`, `search.fetch_content`, `search.run_start`, `search.run_status`, `search.runs_list`, `search.run_control`, `search.runs_batch_status`, `search.runs_batch_cancel`, `search.page_search`, `search.history_search`,
   `search.bookmarks_list`) ; actions (`search.tab_open`,
   `search.tab_navigate`, `search.tab_close`, `search.web_search`,
   `search.page_click`, `search.page_type`, `search.page_scroll`,

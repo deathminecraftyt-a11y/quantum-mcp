@@ -65,7 +65,7 @@ texte exact. Favoris : articles publiés seulement, idempotents.
 quand le compte n'est pas lié, rien n'est envoyé par cet outil.
 
 ## Quantum Search (Android)
-Disponible : `search.status`, `search.capabilities`, `search.device_status`, `search.pairing_start`, `search.device_revoke`, `search.session_control`, `search.live_events`, `search.command_status`, `search.tabs_list`, `search.tab_read`, `search.tab_screenshot`, `search.page_snapshot`, `search.page_search`, `search.history_search`, `search.bookmarks_list`, `search.tab_open`, `search.tab_navigate`, `search.tab_close`, `search.web_search`, `search.page_click`, `search.page_type`, `search.page_scroll`, `search.bookmark_add`, `search.bookmark_remove`.
+Disponible : `search.status`, `search.capabilities`, `search.device_status`, `search.pairing_start`, `search.device_revoke`, `search.session_control`, `search.live_events`, `search.command_status`, `search.tabs_list`, `search.tab_read`, `search.tab_screenshot`, `search.page_snapshot`, `search.fetch_content`, `search.run_start`, `search.run_status`, `search.runs_list`, `search.run_control`, `search.runs_batch_status`, `search.runs_batch_cancel`, `search.page_search`, `search.history_search`, `search.bookmarks_list`, `search.tab_open`, `search.tab_navigate`, `search.tab_close`, `search.web_search`, `search.page_click`, `search.page_type`, `search.page_scroll`, `search.bookmark_add`, `search.bookmark_remove`.
 Appairage QR/code + navigation directe implémentés côté MCP ; pilotage
 seulement si un appareil est lié (confirmation dans l'app) et avec
 approbation par action sur l'appareil + vue live. Sans appareil lié :

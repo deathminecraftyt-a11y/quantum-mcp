@@ -163,7 +163,37 @@ export function createRunLedger({ store, now = () => Date.now() } = {}) {
         steps: [], chain_head: hash(`genesis:${runId}`),
       };
       await store.set(key(runId), run, RUN_TTL_SEC);
+      const idxKey = `search-runs-index:${hash(subject)}`;
+      const idx = (await store.get(idxKey)) ?? [];
+      await store.set(idxKey, [runId, ...idx.filter((x) => x !== runId)].slice(0, 100), RUN_TTL_SEC);
       return view(run);
+    },
+
+    async listRuns(subject, { status = null, limit = 20 } = {}) {
+      const idx = (await store.get(`search-runs-index:${hash(subject)}`)) ?? [];
+      const runs = [];
+      for (const id of idx) {
+        const run = await load(subject, id);
+        if (run && (!status || run.status === status)) runs.push(view(run));
+        if (runs.length >= Math.min(50, Math.max(1, limit))) break;
+      }
+      return { runs, count: runs.length };
+    },
+
+    async batchStatus(subject, runIds) {
+      const runs = [];
+      for (const id of runIds.slice(0, 8)) runs.push(await this.getRun(subject, id));
+      const terminal = ["stopped", "completed", "expired", "budget_exhausted", "unknown"];
+      return { runs, all_terminal: runs.every((r) => terminal.includes(r.status)) };
+    },
+
+    async batchCancel(subject, runIds) {
+      const runs = [];
+      for (const id of runIds.slice(0, 8)) {
+        try { runs.push(await this.controlRun(subject, id, "stop")); }
+        catch { runs.push({ status: "unknown", run_id: id }); }
+      }
+      return { runs, all_terminal: true };
     },
 
     /** Enregistre une étape AVANT dispatch : budget, état, approbation exacte. */
