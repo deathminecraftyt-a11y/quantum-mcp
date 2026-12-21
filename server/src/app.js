@@ -396,11 +396,21 @@ export function createApp(options = {}) {
         doc.redirect_uris.length <= MAX_REDIRECT_URIS &&
         doc.redirect_uris.every(isAllowedRedirectUri) &&
         (doc.token_endpoint_auth_method === undefined || doc.token_endpoint_auth_method === "none") &&
+        // Un document CIMD déclare tout ce que le client sait faire, pas
+        // seulement ce que ce serveur supporte : Claude déclare aussi
+        // "urn:ietf:params:oauth:grant-type:jwt-bearer" (cross-app access).
+        // Exiger que chaque grant soit supporté ici rejetait le vrai
+        // document Claude (bug 2026-12-21, authorize 400). On exige
+        // authorization_code (le flux qu'on émet) et on ignore le reste :
+        // /token ne sert de toute façon que les grants supportés.
         (doc.grant_types === undefined ||
-          (Array.isArray(doc.grant_types) &&
-            doc.grant_types.every((g) => ["authorization_code", "refresh_token"].includes(g)))) &&
+          (Array.isArray(doc.grant_types) && doc.grant_types.length <= 16 &&
+            doc.grant_types.every((g) => typeof g === "string" && g.length <= 128) &&
+            doc.grant_types.includes("authorization_code"))) &&
         (doc.response_types === undefined ||
-          (Array.isArray(doc.response_types) && doc.response_types.every((r) => r === "code")))) {
+          (Array.isArray(doc.response_types) && doc.response_types.length <= 16 &&
+            doc.response_types.every((r) => typeof r === "string" && r.length <= 128) &&
+            doc.response_types.includes("code")))) {
       client = {
         redirect_uris: doc.redirect_uris,
         client_name: typeof doc.client_name === "string" && doc.client_name.length <= 120
@@ -513,13 +523,14 @@ export function createApp(options = {}) {
         `redirect_uris: 1 à ${MAX_REDIRECT_URIS} URL https uniques (http loopback accepté), sans fragment ni credentials`);
     }
     const stringArray = (v) => Array.isArray(v) && v.length <= 8 && v.every((x) => typeof x === "string" && x.length <= 64);
-    if (body.grant_types !== undefined &&
-        (!stringArray(body.grant_types) || !body.grant_types.every((g) => ["authorization_code", "refresh_token"].includes(g)))) {
-      return oauthError(base, 400, "invalid_client_metadata", "grant_types supportés: authorization_code, refresh_token");
+    // Même tolérance qu'en CIMD : un client peut déclarer des grants que
+    // ce serveur ne sert pas (ex. jwt-bearer de Claude) ; on enregistre
+    // le client et la réponse ne retourne que les grants supportés.
+    if (body.grant_types !== undefined && !stringArray(body.grant_types)) {
+      return oauthError(base, 400, "invalid_client_metadata", "grant_types: tableau de chaînes (supportés ici: authorization_code, refresh_token)");
     }
-    if (body.response_types !== undefined &&
-        (!stringArray(body.response_types) || !body.response_types.every((r) => r === "code"))) {
-      return oauthError(base, 400, "invalid_client_metadata", "response_types supporté: code");
+    if (body.response_types !== undefined && !stringArray(body.response_types)) {
+      return oauthError(base, 400, "invalid_client_metadata", "response_types: tableau de chaînes (supporté ici: code)");
     }
     if (body.token_endpoint_auth_method !== undefined && body.token_endpoint_auth_method !== "none") {
       return oauthError(base, 400, "invalid_client_metadata", "token_endpoint_auth_method supporté: none (client public PKCE)");

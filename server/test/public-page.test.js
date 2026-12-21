@@ -153,6 +153,41 @@ test("CIMD: flux complet sans client ID copié (authorize -> consent -> token)",
   assert.equal(fetchCalls.filter((u) => u === CIMD_ID).length, 1);
 });
 
+test("CIMD Claude réel: grant jwt-bearer supplémentaire ignoré, pas rejeté", async () => {
+  // Document réel https://claude.ai/oauth/mcp-oauth-client-metadata
+  // (récupéré le 2026-12-21) : grant_types inclut jwt-bearer en plus
+  // d'authorization_code/refresh_token. L'ancienne validation exigeait
+  // que chaque grant soit supporté ici -> authorize 400 « client_id
+  // inconnu » pour Claude. Régression du bug signalé par Nlox.
+  const app = makeApp({
+    cimdDoc: {
+      client_id: CIMD_ID, client_name: "Claude", client_uri: "https://claude.ai",
+      redirect_uris: [REDIRECT],
+      grant_types: ["authorization_code", "refresh_token",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+      response_types: ["code"], token_endpoint_auth_method: "none",
+    },
+  });
+  const { challenge } = pkce();
+  const qs = new URLSearchParams({
+    response_type: "code", client_id: CIMD_ID, redirect_uri: REDIRECT,
+    code_challenge: challenge, code_challenge_method: "S256",
+    resource: `${BASE}/mcp`,
+  }).toString();
+  const auth = await get(app, `/authorize?${qs}`, HTML);
+  assert.equal(auth.status, 302, auth.body);
+  assert.match(auth.headers.location, /\/api\/mcp-bridge\/consent\?req=/);
+  // Sans authorization_code déclaré, le document reste refusé.
+  const noCode = makeApp({
+    cimdDoc: {
+      client_id: CIMD_ID, redirect_uris: [REDIRECT],
+      grant_types: ["urn:ietf:params:oauth:grant-type:jwt-bearer"],
+      response_types: ["code"], token_endpoint_auth_method: "none",
+    },
+  });
+  assert.equal((await get(noCode, `/authorize?${qs}`, HTML)).status, 400);
+});
+
 test("CIMD refusé: client_id du document différent, redirect non déclarée, SSRF", async () => {
   const { challenge } = pkce();
   const attempt = async (app, clientId, redirect = REDIRECT) => {
