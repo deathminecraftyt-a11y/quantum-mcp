@@ -50,6 +50,34 @@ const MAX_JOURNAL = 300;
 const MAX_DEVICES_PER_ACCOUNT = 10;
 const CLAIM_LEASE_MS = 30_000; // sans résultat après 30 s, la commande est redélivrée (app crashée / contrat rejeté)
 const MAX_DELIVERIES = 40;
+const LONG_POLL_MAX_MS = 20_000;
+const LONG_POLL_CHECK_MS = 250;
+// Réveils intra-instance (dispatch -> long-poll, résultat -> dispatch).
+// Le store partagé reste la vérité cross-instance : les boucles revérifient
+// la file/le résultat toutes les 250 ms, donc un réveil perdu ne perd rien.
+const waiterRegistries = new WeakMap();
+function waitersFor(store) {
+  let registry = waiterRegistries.get(store);
+  if (!registry) { registry = new Map(); waiterRegistries.set(store, registry); }
+  return registry;
+}
+function notifyWaiters(store, key) {
+  const set = waitersFor(store).get(key);
+  if (!set) return;
+  waitersFor(store).delete(key);
+  for (const resolve of set) resolve();
+}
+function waitForSignal(store, key, timeoutMs) {
+  return new Promise((resolve) => {
+    const registry = waitersFor(store);
+    let set = registry.get(key);
+    if (!set) { set = new Set(); registry.set(key, set); }
+    const done = () => { clearTimeout(timer); set.delete(done); resolve(); };
+    const timer = setTimeout(done, timeoutMs);
+    if (typeof timer.unref === "function") timer.unref();
+    set.add(done);
+  });
+}
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 const hash = (v) => createHash("sha256").update(String(v)).digest("hex");
@@ -95,7 +123,7 @@ const ALLOWED_ARGS = {
   "tab.open": ["url"],
   "tab.navigate": ["tabId", "url"],
   "page.click": ["tabId", "selector", "label"],
-  "page.type": ["tabId", "selector", "label", "fieldType", "text"],
+  "page.type": ["tabId", "selector", "label", "fieldType", "text", "submit"],
   "page.scroll": ["tabId", "direction", "amount"],
   "search.web": ["query", "engine", "tabId"],
   "bookmarks.add": ["url", "title"],
@@ -303,7 +331,7 @@ const SENSITIVE_TARGET = new RegExp([
   String.raw`\bpayer\b|pay now|checkout|commander|place order|buy now|acheter maintenant|confirmer (le|la|votre)? ?(paiement|commande)|valider (le|la|votre)? ?(paiement|commande)|finaliser (le|la)? ?(paiement|commande)`,
   String.raw`se connecter|sign[- ]?in|log[- ]?in|connexion|identifiant|itsme|franceconnect`,
 ].join("|"), "i");
-const ALLOWED_FIELD_TYPES = new Set(["text", "search", "email", "url", "tel", "number", "textarea", "date", "time", "month", "week"]);
+const ALLOWED_FIELD_TYPES = new Set(["text", "search", "email", "url", "tel", "number", "textarea", "date", "time", "month", "week", "textbox", "contenteditable"]);
 
 /**
  * Re-vérification serveur des arguments avant file (défense en profondeur).
@@ -358,6 +386,7 @@ export function assertCommandArgsSafe(action, args = {}) {
       blocked("Saisie refusée : type de champ vérifié requis (text/search/email/url/tel/number/textarea/date…) — mot de passe/OTP/paiement/inconnu = utilisateur.");
     }
     const text = str("text", 10000, true);
+    if (args.submit !== undefined && args.submit !== null && typeof args.submit !== "boolean") invalid("submit: booléen requis.");
     assertNoSecretText(text, "Texte tapé");
     if (/^\d{4,8}$/.test(text.trim())) blocked("Texte ressemblant à un code OTP/PIN refusé.");
     if (EMAIL_RE.test(text) && fieldType !== "email") blocked("Adresse e-mail hors champ e-mail : exfiltration refusée.");
@@ -436,22 +465,23 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
   }
 
   const isRevoked = async (id) => Boolean(await store.get(revokedKey(id)));
+  async function getMany(keys) {
+    if (typeof store.getMany === "function") return store.getMany(keys);
+    return Promise.all(keys.map((key) => store.get(key)));
+  }
   async function freshDevice(id) {
-    if (!id || await isRevoked(id)) return null;
-    const d = await store.get(deviceKey(id));
-    if (!d || d.revoked) return null;
+    if (!id) return null;
+    const [revoked, d] = await getMany([revokedKey(id), deviceKey(id)]);
+    if (revoked || !d || d.revoked) return null;
     const expiresAt = d.expiresAt ?? (Date.parse(d.pairedAt) + DEVICE_TTL_SEC * 1000);
     if (!Number.isFinite(expiresAt) || expiresAt <= now()) return null; // expiration absolue, fail-closed
     return d;
   }
   async function listDevices(subject) {
     const ids = (await store.get(indexKey(subject))) ?? [];
-    const devices = [];
-    for (const id of ids) {
-      const d = await freshDevice(id);
-      if (d && d.subject === subject) devices.push(publicDevice(d));
-    }
-    return devices;
+    // En parallèle : 3 appareils ne coûtent plus 6 allers-retours séquentiels.
+    const found = await Promise.all(ids.map((id) => freshDevice(id)));
+    return found.filter((d) => d && d.subject === subject).map(publicDevice);
   }
   function publicDevice(d) {
     return {
@@ -575,6 +605,8 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       await store.set(deviceKey(deviceId), d, DEVICE_TTL_SEC);
       // Re-vérification après écriture : une révocation concurrente a posé
       // le tombstone ; cette auth ne doit ni réussir ni ressusciter l'accès.
+      // (Une écriture par long-poll de 20 s / résultat : coût négligeable,
+      // contrairement à l'ancien heartbeat+poll toutes les 3 s.)
       if (await isRevoked(deviceId)) return null;
       return d;
     },
@@ -621,6 +653,7 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
           note: "Pause/arrêt posé sur l'appareil : seule l'app Quantum Search peut reprendre (kill-switch utilisateur)." };
       }
       await store.set(sessionKey(device.device_id), { state, origin, updatedAt: nowIso() }, DEVICE_TTL_SEC);
+      notifyWaiters(store, `device:${device.device_id}`);
       if (state === "stopped") { await store.delete(queueKey(device.device_id)); await liveViewTokens.revokeAllForDevice(device.device_id); }
       await this.appendJournal(device.device_id, [{ type: "session", state, narration: `Session ${state} (MCP)` }]);
       return { device_id: device.device_id, session_state: state };
@@ -654,16 +687,26 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
         approvalSummary: approvalSummary(action, args),
         status: "pending", createdAt: nowIso(), result: null,
       };
-      await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
-      const queue = (await store.get(queueKey(device.device_id))) ?? [];
-      await store.set(queueKey(device.device_id), [...queue, commandId].slice(-50), COMMAND_TTL_SEC);
-      await this.appendJournal(device.device_id, [{ type: "dispatch", action, narration: `Commande IA: ${action}${command.requiresApproval ? " (approbation appareil requise)" : " (lecture, journalisée)"}` }]);
+      const [, queue] = await Promise.all([
+        store.set(commandKey(commandId), command, COMMAND_TTL_SEC),
+        store.get(queueKey(device.device_id)),
+      ]);
+      await Promise.all([
+        store.set(queueKey(device.device_id), [...(queue ?? []), commandId].slice(-50), COMMAND_TTL_SEC),
+        this.appendJournal(device.device_id, [{ type: "dispatch", action, narration: `Commande IA: ${action}${command.requiresApproval ? " (approbation appareil requise)" : " (lecture, journalisée)"}` }]),
+      ]);
+      // Réveille immédiatement le long-poll de l'appareil (même instance) ;
+      // cross-instance, son contrôle file à 250 ms prend le relais.
+      notifyWaiters(store, `device:${device.device_id}`);
       const deadline = now() + Math.max(0, Math.min(waitMs, 25_000));
-      for (let i = 0; i < 120 && now() < deadline; i++) {
+      while (now() < deadline) {
         const current = await store.get(commandKey(commandId));
         if (current && current.status !== "pending") return commandView(current);
-        await new Promise((r) => setTimeout(r, 250));
+        await waitForSignal(store, `command:${commandId}`,
+          Math.min(LONG_POLL_CHECK_MS, Math.max(1, deadline - now())));
       }
+      const final = await store.get(commandKey(commandId));
+      if (final && final.status !== "pending") return commandView(final);
       return { status: "pending", command_id: commandId, device_id: device.device_id, action,
         requires_approval: command.requiresApproval, approval_hash: command.approvalHash,
         note: device.online ? "Commande envoyée à l'appareil (approbation de l'action exacte sur l'appareil si requise) : suis avec search.command_status et search.live_events."
@@ -676,23 +719,22 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       return commandView(command);
     },
 
-    /** L'app récupère la prochaine commande (polling sortant). */
-    async poll(device) {
+    /** Réclame au plus une commande (contrat historique, sans attente). */
+    async claimOnce(device) {
       const id = device.device_id ?? device.deviceId;
-      if (!(await freshDevice(id))) return { session_state: "stopped", command: null, revoked: true };
-      const state = await this.sessionState(id);
+      const [revoked, fresh, session, queueRaw] = await getMany([
+        revokedKey(id), deviceKey(id), sessionKey(id), queueKey(id),
+      ]);
+      if (revoked || !fresh || fresh.revoked) return { session_state: "stopped", command: null, revoked: true };
+      const state = ["running", "paused", "stopped"].includes(session?.state) ? session.state : "stopped";
       if (state !== "running") return { session_state: state, command: null };
-      const queue = (await store.get(queueKey(id))) ?? [];
+      const queue = queueRaw ?? [];
       const kept = [];
       let delivered = null;
       for (const commandId of queue) {
         if (delivered) { kept.push(commandId); continue; }
         const command = await store.get(commandKey(commandId));
         if (!command || command.status !== "pending" || command.deviceId !== id) continue;
-        // Bail de claim : délivrée mais aucun résultat (app qui a jeté la
-        // commande, crash, réseau) => redélivrance après le bail, jamais
-        // perdue en silence. En bail actif, on attend (ordre préservé,
-        // carte d'approbation en cours sur l'appareil).
         if (command.deliveredAt && now() - Date.parse(command.deliveredAt) < CLAIM_LEASE_MS) {
           kept.push(commandId, ...queue.slice(queue.indexOf(commandId) + 1));
           break;
@@ -702,11 +744,10 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
           command.result = { error: "Appareil sans réponse après redélivrances répétées : commande abandonnée honnêtement." };
           command.finishedAt = nowIso();
           await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
+          notifyWaiters(store, `command:${commandId}`);
           await this.appendJournal(id, [{ type: "blocked", action: command.action, narration: "Commande abandonnée : appareil sans réponse." }]);
           continue;
         }
-        // Re-validation à la délivrance : une commande mise en file avant
-        // un durcissement (ou altérée) ne part jamais telle quelle.
         try {
           assertCommandArgsSafe(command.action, command.args ?? {});
           const expectedHash = hash(JSON.stringify([command.commandId, id, command.action, Object.keys(command.args ?? {}).sort().map((k) => [k, (command.args ?? {})[k] ?? null])]));
@@ -720,6 +761,7 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
             command.result = { error: "Commande expirée avant exécution (1 h)." };
             command.finishedAt = nowIso();
             await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
+            notifyWaiters(store, `command:${commandId}`);
             continue;
           }
         } catch {
@@ -727,18 +769,30 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
           command.result = { error: "Commande bloquée par la politique de sécurité à la délivrance." };
           command.finishedAt = nowIso();
           await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
+          notifyWaiters(store, `command:${commandId}`);
           continue;
         }
         command.deliveredAt = nowIso();
         command.deliveries = (command.deliveries ?? 0) + 1;
-        await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
-        kept.push(commandId); // reste en file jusqu'au résultat (bail ci-dessus)
+        kept.push(commandId);
         delivered = command;
-        await this.appendJournal(id, [{ type: "delivered", action: command.action,
-          narration: `Commande réclamée par l'appareil (${command.action}, livraison ${command.deliveries})` }]);
+        const writes = [
+          store.set(commandKey(commandId), command, COMMAND_TTL_SEC),
+          this.appendJournal(id, [{ type: "delivered", action: command.action,
+            narration: `Commande réclamée par l'appareil (${command.action}, livraison ${command.deliveries})` }]),
+        ];
+        // File inchangée dans le cas normal : ne pas la réécrire.
+        if (kept.length !== queue.length || kept.some((x, i) => x !== queue[i])) {
+          writes.push(store.set(queueKey(id), kept.slice(-50), COMMAND_TTL_SEC));
+        }
+        await Promise.all(writes);
       }
-      await store.set(queueKey(id), kept.slice(-50), COMMAND_TTL_SEC);
-      if (!delivered) return { session_state: state, command: null };
+      if (!delivered) {
+        if (kept.length !== queue.length || kept.some((x, i) => x !== queue[i])) {
+          await store.set(queueKey(id), kept.slice(-50), COMMAND_TTL_SEC);
+        }
+        return { session_state: state, command: null };
+      }
       return { session_state: state, command: {
         command_id: delivered.commandId, action: delivered.action, args: delivered.args,
         requires_approval: false,
@@ -749,14 +803,59 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
         created_at: delivered.createdAt } };
     },
 
+    /**
+     * Long-poll sortant : l'app garde UNE requête ouverte (20 s max) au lieu
+     * d'un heartbeat + poll toutes les 3 s. Une commande dispatchée réveille
+     * la requête immédiatement (même instance) ou au contrôle file suivant
+     * (250 ms, cross-instance). Le poll vaut heartbeat (auth + lastSeen).
+     */
+    async poll(device, { waitMs = 0, capabilities = null, appVersion = null } = {}) {
+      const id = device.device_id ?? device.deviceId;
+      if (Array.isArray(capabilities) || appVersion) {
+        const fresh = await freshDevice(id);
+        if (!fresh) return { session_state: "stopped", command: null, revoked: true };
+        let changed = false;
+        if (Array.isArray(capabilities)) {
+          const next = capabilities.filter((c) => typeof c === "string").slice(0, 64);
+          if (JSON.stringify(next) !== JSON.stringify(fresh.capabilities ?? [])) { fresh.capabilities = next; changed = true; }
+        }
+        if (appVersion && fresh.appVersion !== bounded(String(appVersion), 40)) {
+          fresh.appVersion = bounded(String(appVersion), 40); changed = true;
+        }
+        if (changed) await store.set(deviceKey(id), fresh, DEVICE_TTL_SEC);
+      }
+      const first = await this.claimOnce(device);
+      const wait = Math.max(0, Math.min(Number(waitMs) || 0, LONG_POLL_MAX_MS));
+      if (first.command || first.revoked || first.session_state !== "running" || wait === 0) {
+        return { ...first, transport: wait > 0 ? "long-poll" : "poll" };
+      }
+      const deadline = now() + wait;
+      while (now() < deadline) {
+        await waitForSignal(store, `device:${id}`,
+          Math.min(LONG_POLL_CHECK_MS, Math.max(1, deadline - now())));
+        const [queue, session] = await getMany([queueKey(id), sessionKey(id)]);
+        const state = ["running", "paused", "stopped"].includes(session?.state) ? session.state : "stopped";
+        if (state !== "running") return { session_state: state, command: null, transport: "long-poll" };
+        if (Array.isArray(queue) && queue.length) {
+          const claimed = await this.claimOnce(device);
+          if (claimed.command || claimed.revoked || claimed.session_state !== "running") {
+            return { ...claimed, transport: "long-poll" };
+          }
+        }
+      }
+      return { session_state: "running", command: null, transport: "long-poll" };
+    },
+
     /** L'app rend le résultat + événements live du journal. */
     async reportResult(device, commandId, { ok, data, error, events, approval = null } = {}) {
       const id = device.device_id ?? device.deviceId;
-      if (!(await freshDevice(id))) throw new SearchDeviceError("device-revoked", "Appareil révoqué ou expiré.");
-      const command = await store.get(commandKey(commandId));
+      const [revoked, fresh, command, session, queue] = await getMany([
+        revokedKey(id), deviceKey(id), commandKey(commandId), sessionKey(id), queueKey(id),
+      ]);
+      if (revoked || !fresh || fresh.revoked) throw new SearchDeviceError("device-revoked", "Appareil révoqué ou expiré.");
       if (!command || command.deviceId !== id) throw new SearchDeviceError("unknown-command", "Commande inconnue pour cet appareil.");
       if (command.status !== "pending") return { accepted: false, status: command.status };
-      const sess = await this.sessionState(id);
+      const sess = ["running", "paused", "stopped"].includes(session?.state) ? session.state : "stopped";
       if (sess === "stopped") return { accepted: false, status: "stopped" };
       if (sess === "paused" && ok) return { accepted: false, status: "paused" };
       // Reçu d'approbation serveur : une action mutante réussie exige la
@@ -769,8 +868,11 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
           command.status = "failed";
           command.result = { error: "Résultat refusé : reçu d'approbation absent ou hash différent (approval_denied)." };
           command.finishedAt = nowIso();
-          await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
-          await this.appendJournal(id, [{ type: "blocked", action: command.action, narration: "Résultat mutante refusé : reçu d'approbation absent/invalide." }]);
+          await Promise.all([
+            store.set(commandKey(commandId), command, COMMAND_TTL_SEC),
+            this.appendJournal(id, [{ type: "blocked", action: command.action, narration: "Résultat mutante refusé : reçu d'approbation absent/invalide." }]),
+          ]);
+          notifyWaiters(store, `command:${commandId}`);
           return { accepted: false, status: "failed", error: "approval_receipt_missing" };
         }
       }
@@ -782,10 +884,13 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
         command.result = { error: "Résultat bloqué par la politique de sécurité (page sensible)." };
       }
       command.finishedAt = nowIso();
-      await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
-      const q = (await store.get(queueKey(id))) ?? [];
-      await store.set(queueKey(id), q.filter((x) => x !== commandId), COMMAND_TTL_SEC);
-      if (Array.isArray(events) && events.length) await this.appendJournal(id, events);
+      const writes = [
+        store.set(commandKey(commandId), command, COMMAND_TTL_SEC),
+        store.set(queueKey(id), (queue ?? []).filter((x) => x !== commandId), COMMAND_TTL_SEC),
+      ];
+      if (Array.isArray(events) && events.length) writes.push(this.appendJournal(id, events));
+      await Promise.all(writes);
+      notifyWaiters(store, `command:${commandId}`);
       return { accepted: true, status: command.status };
     },
 

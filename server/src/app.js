@@ -1552,7 +1552,12 @@ export function createApp(options = {}) {
           if (path === "/search/device/heartbeat") {
             return withCors(json(base, 200, await svc.heartbeat(device, { capabilities: data.capabilities, appVersion: data.app_version })));
           }
-          if (path === "/search/device/poll") return withCors(json(base, 200, await svc.poll(device)));
+          if (path === "/search/device/poll") {
+            const waitMs = Math.max(0, Math.min(20_000, Number(data.wait_ms) || 0));
+            return withCors(json(base, 200, await svc.poll(device, {
+              waitMs, capabilities: data.capabilities, appVersion: data.app_version,
+            })));
+          }
           if (path === "/search/device/result") {
             if (!boundedString(data.command_id, 100)) return withCors(oauthError(base, 400, "invalid_request", "command_id requis"));
             return withCors(json(base, 200, await svc.reportResult(device, data.command_id, {

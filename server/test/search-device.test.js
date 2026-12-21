@@ -440,3 +440,29 @@ test("claim bail: commande jetée par l'app redélivrée après 30 s, jamais per
   t += 31_000;
   assert.equal((await service.poll(device)).command, null); // résultat reçu : plus de redélivrance
 });
+
+test("long-poll : commande livrée dès dispatch, sans attendre le timeout", async () => {
+  const service = svc();
+  const { device } = await paired(service);
+  const t0 = Date.now();
+  const polling = service.poll(device, { waitMs: 5000, capabilities: ["tabs.list", "page.snapshot"], appVersion: "0.3.0-114" });
+  await new Promise((r) => setTimeout(r, 30));
+  await service.dispatch("user-1", "tabs.list", {}, { waitMs: 0 });
+  const polled = await polling;
+  assert.equal(polled.transport, "long-poll");
+  assert.equal(polled.command.action, "tabs.list");
+  assert.ok(Date.now() - t0 < 1500, `long-poll trop lent: ${Date.now() - t0}ms`);
+  const status = await service.deviceStatus("user-1");
+  assert.equal(status.devices[0].app_version, "0.3.0-114");
+  assert.ok(status.devices[0].capabilities.includes("page.snapshot"));
+});
+
+test("page.type contenteditable + submit acceptés, submit non booléen refusé", () => {
+  assert.equal(assertCommandArgsSafe("page.type", {
+    tabId: "2", selector: "div[contenteditable]", fieldType: "contenteditable",
+    text: "Bonjour Duck", submit: true,
+  }), true);
+  assert.throws(() => assertCommandArgsSafe("page.type", {
+    tabId: "2", selector: "textarea", fieldType: "textarea", text: "x", submit: "oui",
+  }), /submit/);
+});
