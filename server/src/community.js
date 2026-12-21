@@ -31,10 +31,13 @@
 //            install/uninstall/withdraw), jamais de clé service-role ;
 //            catalogue/lecture publics en anon si la clé publishable est
 //            configurée et le compte non lié.
-// - search : backend communautaire Search, POST <base>/community/action
-//            signé comme le pont Chat (aud quantum-search-community),
-//            base = QUANTUM_SEARCH_COMMUNITY_API_URL (https public,
-//            posée par l'opérateur côté hébergeur, jamais dans le chat).
+// - search : backend communautaire Search BRANCHÉ le 2026-12-21,
+//            hébergé dans ce serveur MCP (search-community.js, store
+//            durable Upstash, compte Quantum = sub, catalogue public
+//            GET /community/search/catalog pour la synchro app).
+//            Repli externe conservé : POST <base>/community/action
+//            signé (aud quantum-search-community) si l'opérateur pose
+//            QUANTUM_SEARCH_COMMUNITY_API_URL côté hébergeur.
 // Backend d'app absent/non branché = erreur typée honnête
 // community_backend_not_deployed (hint = contrat à implémenter), jamais
 // un catalogue ou un succès inventé.
@@ -98,7 +101,7 @@ export const COMMUNITY_PROJECTS = {
     label: "Quantum Search",
     scopeService: "search",
     kinds: ["feature", "visual_effect", "audio_effect", "skill", "template"],
-    transport: "backend communautaire Search signé, QUANTUM_SEARCH_COMMUNITY_API_URL (docs/13)",
+    transport: "backend communautaire Search hébergé dans le MCP (store durable, docs/13)",
   },
 };
 
@@ -692,6 +695,13 @@ async function searchTransport(action, backendArgs, ctx, idempotencyKey) {
 async function backendCall(project, action, backendArgs, ctx, idempotencyKey = null) {
   if (project === "chat") return chatTransport(action, backendArgs, ctx, idempotencyKey);
   if (project === "wiki") return wikiTransport(action, backendArgs, ctx);
+  // Search : backend interne hébergé dans le MCP (search-community.js,
+  // injecté par app.js avec le store durable) prioritaire ; sinon repli
+  // backend externe signé si QUANTUM_SEARCH_COMMUNITY_API_URL est posée,
+  // sinon erreur typée honnête community_backend_not_deployed.
+  if (ctx?.searchCommunity && typeof ctx.searchCommunity.call === "function") {
+    return ctx.searchCommunity.call(action, backendArgs, ctx, idempotencyKey);
+  }
   return searchTransport(action, backendArgs, ctx, idempotencyKey);
 }
 const firstRow = (data) => (Array.isArray(data) ? data[0] ?? null : data);
@@ -817,7 +827,7 @@ async function communityPublish(project, args, ctx) {
     status: "published", published: true, project,
     addon_id: addon.addon_id, kind: addon.kind, title: addon.title,
     version: addon.version, url: addon.url,
-    deduplicated: row?.deduplicated === true,
+    deduplicated: row?.deduplicated === true || data?.deduplicated === true,
     content_sha256: contentSha, approval_hash: approvalHash,
     human_validated: false,
     moderation: "direct_publication_no_prior_human_review",

@@ -279,10 +279,14 @@ function communityToolDefs() {
     const readScope = `quantum:${proj.scopeService}:read`;
     const writeScope = `quantum:${proj.scopeService}:write`;
     const kinds = proj.kinds;
-    // Quantum AI/Chat branché le 2026-12-21 ; Wiki/Search en attente.
-    const backendNote = project === "chat"
-      ? "Backend connected (Quantum Chat signed bridge community.*, same service as /workspace/community)."
-      : `Typed community_backend_not_deployed if the ${proj.label} backend is not branched yet (hint = contract docs/13), never an invented result.`;
+    // Backends branchés le 2026-12-21 : Chat (pont signé), Wiki-AI
+    // (RPC community_* prouvées live), Search (hébergé dans ce MCP,
+    // store durable + catalogue public /community/search/catalog).
+    const backendNote = {
+      chat: "Backend connected (Quantum Chat signed bridge community.*, same service as /workspace/community).",
+      wiki: "Backend connected (Wiki-AI Supabase RPC community_* under the linked Wiki account, proven live 2026-12-21).",
+      search: "Backend connected (hosted in this MCP server, durable store, Quantum account; public catalogue GET /community/search/catalog for app sync; device_applied stays null until the app syncs).",
+    }[project];
     const base = {
       catalog: {
         title: `Catalogue communautaire ${proj.label}`,
@@ -306,7 +310,7 @@ function communityToolDefs() {
       },
       publish: {
         title: `Publier un ajout communautaire ${proj.label} (direct, public)`,
-        description: `Publish a community addon (${kinds.join(", ")}) to the ${proj.label} catalogue IMMEDIATELY AND PUBLICLY, no prior moderation (admin can remove afterwards), in TWO steps: first call WITHOUT approval_hash publishes nothing and returns approval_pending + approval_hash bound to the exact normalized draft + draft to show; after explicit user approval of that exact draft, call again with identical arguments + approved=true + approval_hash (any change = approval_hash_mismatch). Declarative content only (markdown/json/css/text, max 64 KiB, no script/network/cookie access), secret scan and anti-SSRF/exfiltration checks server-side, declared_permissions closed non-sensitive list. Unique idempotency_key required (reuse on retry; a retry never republishes a withdrawn/admin-removed addon). ${project === "chat" ? backendNote : `Typed community_backend_not_deployed if the ${proj.label} backend is not branched yet: nothing is public then.`} A retry after withdrawal returns community_withdrawn and never republishes. Requires ${writeScope}.`,
+        description: `Publish a community addon (${kinds.join(", ")}) to the ${proj.label} catalogue IMMEDIATELY AND PUBLICLY, no prior moderation (admin can remove afterwards), in TWO steps: first call WITHOUT approval_hash publishes nothing and returns approval_pending + approval_hash bound to the exact normalized draft + draft to show; after explicit user approval of that exact draft, call again with identical arguments + approved=true + approval_hash (any change = approval_hash_mismatch). Declarative content only (markdown/json/css/text, max 64 KiB, no script/network/cookie access), secret scan and anti-SSRF/exfiltration checks server-side, declared_permissions closed non-sensitive list. Unique idempotency_key required (reuse on retry; a retry never republishes a withdrawn/admin-removed addon). ${backendNote} A retry after withdrawal returns community_withdrawn and never republishes. Requires ${writeScope}.`,
         scope: writeScope, readOnly: false, destructive: false,
         inputSchema: { type: "object", properties: {
           kind: { type: "string", enum: kinds, ...D(`Addon kind for ${proj.label}.`) },

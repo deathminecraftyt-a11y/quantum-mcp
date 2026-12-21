@@ -1,11 +1,14 @@
-# 06 — Ajouts communautaires (guide v1.19.0)
+# 06 — Ajouts communautaires (guide v1.20.0)
 
 6 outils par projet branché, scopes du projet, CLI
 `quantum <projet> community <action>` via `cli.run`. Contrat backend
-par app : `docs/13-ajouts-communautaires.md`. Quantum AI/Chat est
-branché depuis le 2026-12-21 ; Wiki-AI/Search non branchés = erreur
-typée `community_backend_not_deployed` avec `hint` : le dire, ne jamais
-inventer un catalogue, une publication ou une installation.
+par app : `docs/13-ajouts-communautaires.md`. Les 3 backends sont
+branchés depuis le 2026-12-21 : Chat (pont signé), Wiki-AI (RPC
+Supabase sous compte lié, cycle prouvé live), Search (hébergé dans le
+serveur MCP, store durable, catalogue public
+`GET /community/search/catalog` pour la synchro app). Backend
+indisponible = erreur typée avec `hint` : le dire, ne jamais inventer
+un catalogue, une publication ou une installation.
 `community_withdrawn` = ajout retiré, retry même clé refusé.
 
 ## Quantum AI

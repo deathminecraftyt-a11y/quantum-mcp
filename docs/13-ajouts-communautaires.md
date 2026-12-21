@@ -1,12 +1,15 @@
 # 13 — Ajouts communautaires de l'écosystème : contrat backend par app
 
-État au 2026-12-21 (guide v1.19.0) : le MCP Quantum unique expose
+État au 2026-12-21 (guide v1.20.0) : le MCP Quantum unique expose
 **18 outils communautaires** (6 par projet branché) et la CLI
-`quantum <projet> community <action>`. **Backend Quantum AI/Chat
-branché** (actions `community.*` du pont signé, même service que
-l'espace `/workspace/community`, déployé sur Render). Wiki-AI et Search
-ne sont pas encore branchés : leurs outils rendent l'erreur typée
-honnête `community_backend_not_deployed` (avec `hint` pointant ici).
+`quantum <projet> community <action>`. **Les 3 backends sont branchés** :
+Quantum AI/Chat (actions `community.*` du pont signé, même service que
+l'espace `/workspace/community`, déployé sur Render), Wiki-AI (RPC
+Supabase `community_*` sous le compte lié, cycle complet prouvé live le
+2026-12-21 au soir), Quantum Search (backend hébergé dans le serveur
+MCP, `server/src/search-community.js`, store durable Upstash, compte
+Quantum = `sub`, catalogue public `GET /community/search/catalog` +
+lecture `GET /community/search/addons/<id>` pour la synchro app).
 Aucun catalogue, aucune publication, aucune installation ne doit être
 prétendu live sans preuve de l'outil.
 
@@ -137,13 +140,24 @@ côté Wiki-AI, grants `authenticated` ; `anon` en lecture seulement) :
   `community_backend_not_deployed`. Compte non lié en écriture →
   `wiki_not_linked` (lien opérateur `wiki.link_start`).
 
-## Contrat Quantum Search (backend signé à héberger)
+## Contrat Quantum Search (backend hébergé dans le MCP, branché)
 
-Search n'a pas de backend compte public : l'app/serveur Search doit
-héberger un endpoint HTTPS public et l'opérateur pose son URL côté
-hébergeur MCP dans `QUANTUM_SEARCH_COMMUNITY_API_URL` (variable
-d'environnement Vercel, jamais dans le chat/Git ; https public, pas
-d'IP/localhost/query). Sans elle : `community_backend_not_deployed`.
+Search n'a pas de backend compte public propre : depuis le 2026-12-21
+le backend communautaire Search est hébergé **dans le serveur MCP**
+(`server/src/search-community.js`) sur le store durable existant
+(Upstash en production) — aucun hébergeur ni variable à poser, aucun
+wallet. Compte = `sub` de l'autorisation MCP ; index métadonnées borné
+(500 ajouts publiés), fiche par ajout, installations par compte,
+idempotence `(auteur, idempotency_key)` (retry après retrait =
+`community_withdrawn`, jamais de republication), quota 20
+publications/jour/compte, retrait auteur seul. Synchro app :
+`GET /community/search/catalog?query&kind&tag&limit` (public, lecture
+seule, métadonnées publiées, CORS `*`, jamais `author_subject`) et
+`GET /community/search/addons/<id>` (contenu déclaratif publié).
+`device_applied` reste absent/`null` tant que l'app n'a pas confirmé
+la synchro. Le transport externe ci-dessous reste un repli possible si
+l'opérateur pose `QUANTUM_SEARCH_COMMUNITY_API_URL` côté hébergeur MCP
+et qu'aucun backend interne n'est injecté.
 
 - `POST <base>/community/action`, en-tête `x-quantum-mcp-bridge: 1`,
   corps `{assertion, action, args, idempotency_key}`. Assertion HMAC
@@ -181,7 +195,9 @@ aucun corps amont n'est ré-émis à l'IA.
 ## Reste à brancher (par app, hors zone MCP)
 
 1. ~~Chat~~ : fait le 2026-12-21 (pont `community.*` + service partagé UI).
-2. Wiki-AI : migration RPC `community_*` + RLS + UI catalogue/spaces.
-3. Search : backend `/community/action` + UI catalogue dans l'app +
-   synchro installations + `QUANTUM_SEARCH_COMMUNITY_API_URL` côté Vercel.
+2. ~~Wiki-AI~~ : fait le 2026-12-21 (RPC `community_*` en prod, cycle
+   MCP complet prouvé live ; versionnement SQL/lien découverte à confirmer).
+3. ~~Search~~ : fait le 2026-12-21 (backend hébergé MCP + catalogue
+   public de synchro ; reste côté app : brancher l'espace Communauté
+   APK 115 sur `GET /community/search/catalog` + installations compte).
 4. YourCut : rien avant le feu vert final (préparation seulement).

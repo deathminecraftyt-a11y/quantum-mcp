@@ -241,8 +241,8 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
   }
 });
 
-test("guide v1.19.0: long-poll Search + contenteditable/submit + Wiki structuré/quiz + polling média/whoami/tri + page_snapshot documentés", () => {
-  assert.equal(GUIDE_VERSION, "1.19.0");
+test("guide v1.20.0: long-poll Search + contenteditable/submit + Wiki structuré/quiz + polling média/whoami/tri + page_snapshot documentés", () => {
+  assert.equal(GUIDE_VERSION, "1.20.0");
   assert.ok(GUIDE.commandes.quantum_search.includes("search.page_snapshot"));
   assert.ok(GUIDE.exemples.some((e) => e.outil === "search.page_snapshot" && e.arguments.tab_id));
   assert.match(JSON.stringify(GUIDE.workflows.quantum_search), /search\.page_snapshot/);
@@ -272,15 +272,17 @@ test("guide v1.19.0: long-poll Search + contenteditable/submit + Wiki structuré
   assert.ok(!/aucun polling MCP/i.test(texte), "état périmé: aucun polling MCP");
   assert.ok(!PARITY.projets[0].parite_cible.some((c) => /statut\/polling d'un job/.test(c)),
     "polling encore en parité cible alors qu'il est disponible");
-  // Ajouts communautaires v1.19.0 : 18 outils, Chat branché, Wiki/Search
-  // honnêtes not_deployed, YourCut absent.
+  // Ajouts communautaires v1.20.0 : 18 outils, Chat/Wiki/Search branchés
+  // (Search hébergé dans le MCP), YourCut absent.
   for (const proj of ["chat", "wiki", "search"])
     for (const action of ["catalog", "read", "publish", "install", "remove", "withdraw"]) {
       const name = `${proj}.community_${action}`;
       assert.ok(GUIDE.exemples.some((e) => e.outil === name), `exemple ${name}`);
     }
   assert.match(PARITY.etat_reel, /community_backend_not_deployed/);
-  assert.match(PARITY.etat_reel, /backend Quantum AI\/Chat BRANCHÉ/);
+  assert.match(PARITY.etat_reel, /backends des 3 projets BRANCHÉS/);
+  assert.match(PARITY.etat_reel, /Quantum Search \(backend hébergé dans ce serveur MCP/);
+  assert.match(PARITY.etat_reel, /Wiki-AI \(RPC Supabase community_\*/);
   assert.ok(GUIDE.erreurs.community_withdrawn);
   assert.match(JSON.stringify(GUIDE.workflows.ajouts_communautaires), /approval_pending/);
   assert.ok(GUIDE.erreurs.community_backend_not_deployed);
