@@ -48,6 +48,8 @@ const COMMAND_TTL_SEC = 3600;
 const JOURNAL_TTL_SEC = 7 * 24 * 3600;
 const MAX_JOURNAL = 300;
 const MAX_DEVICES_PER_ACCOUNT = 10;
+const CLAIM_LEASE_MS = 30_000; // sans résultat après 30 s, la commande est redélivrée (app crashée / contrat rejeté)
+const MAX_DELIVERIES = 40;
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 const hash = (v) => createHash("sha256").update(String(v)).digest("hex");
@@ -679,10 +681,28 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       const state = await this.sessionState(id);
       if (state !== "running") return { session_state: state, command: null };
       const queue = (await store.get(queueKey(id))) ?? [];
-      while (queue.length) {
-        const commandId = queue.shift();
+      const kept = [];
+      let delivered = null;
+      for (const commandId of queue) {
+        if (delivered) { kept.push(commandId); continue; }
         const command = await store.get(commandKey(commandId));
-        if (!command || command.status !== "pending" || command.deviceId !== id || command.deliveredAt) continue;
+        if (!command || command.status !== "pending" || command.deviceId !== id) continue;
+        // Bail de claim : délivrée mais aucun résultat (app qui a jeté la
+        // commande, crash, réseau) => redélivrance après le bail, jamais
+        // perdue en silence. En bail actif, on attend (ordre préservé,
+        // carte d'approbation en cours sur l'appareil).
+        if (command.deliveredAt && now() - Date.parse(command.deliveredAt) < CLAIM_LEASE_MS) {
+          kept.push(commandId, ...queue.slice(queue.indexOf(commandId) + 1));
+          break;
+        }
+        if ((command.deliveries ?? 0) >= MAX_DELIVERIES) {
+          command.status = "failed";
+          command.result = { error: "Appareil sans réponse après redélivrances répétées : commande abandonnée honnêtement." };
+          command.finishedAt = nowIso();
+          await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
+          await this.appendJournal(id, [{ type: "blocked", action: command.action, narration: "Commande abandonnée : appareil sans réponse." }]);
+          continue;
+        }
         // Re-validation à la délivrance : une commande mise en file avant
         // un durcissement (ou altérée) ne part jamais telle quelle.
         try {
@@ -693,7 +713,13 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
           }
           command.requiresApproval = DEVICE_ACTIONS[command.action].approval;
           command.approvalSummary = approvalSummary(command.action, command.args ?? {});
-          if (now() - Date.parse(command.createdAt) > COMMAND_TTL_SEC * 1000) continue;
+          if (now() - Date.parse(command.createdAt) > COMMAND_TTL_SEC * 1000) {
+            command.status = "failed";
+            command.result = { error: "Commande expirée avant exécution (1 h)." };
+            command.finishedAt = nowIso();
+            await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
+            continue;
+          }
         } catch {
           command.status = "failed";
           command.result = { error: "Commande bloquée par la politique de sécurité à la délivrance." };
@@ -702,17 +728,22 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
           continue;
         }
         command.deliveredAt = nowIso();
+        command.deliveries = (command.deliveries ?? 0) + 1;
         await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
-        await store.set(queueKey(id), queue, COMMAND_TTL_SEC);
-        return { session_state: state, command: {
-          command_id: command.commandId, action: command.action, args: command.args,
-          requires_approval: command.requiresApproval,
-          approval_hash: command.approvalHash,
-          approval_summary: command.approvalSummary ?? approvalSummary(command.action, command.args ?? {}),
-          created_at: command.createdAt } };
+        kept.push(commandId); // reste en file jusqu'au résultat (bail ci-dessus)
+        delivered = command;
+        await this.appendJournal(id, [{ type: "delivered", action: command.action,
+          narration: `Commande réclamée par l'appareil (${command.action}, livraison ${command.deliveries})` }]);
       }
-      await store.set(queueKey(id), [], COMMAND_TTL_SEC);
-      return { session_state: state, command: null };
+      await store.set(queueKey(id), kept.slice(-50), COMMAND_TTL_SEC);
+      if (!delivered) return { session_state: state, command: null };
+      return { session_state: state, command: {
+        command_id: delivered.commandId, action: delivered.action, args: delivered.args,
+        requires_approval: delivered.requiresApproval,
+        approval_hash: delivered.approvalHash,
+        approval_summary: delivered.approvalSummary ?? approvalSummary(delivered.action, delivered.args ?? {}),
+        deliveries: delivered.deliveries,
+        created_at: delivered.createdAt } };
     },
 
     /** L'app rend le résultat + événements live du journal. */
@@ -749,6 +780,8 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       }
       command.finishedAt = nowIso();
       await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
+      const q = (await store.get(queueKey(id))) ?? [];
+      await store.set(queueKey(id), q.filter((x) => x !== commandId), COMMAND_TTL_SEC);
       if (Array.isArray(events) && events.length) await this.appendJournal(id, events);
       return { accepted: true, status: command.status };
     },
@@ -836,6 +869,7 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     return { status: c.status, command_id: c.commandId, device_id: c.deviceId, action: c.action,
       requires_approval: c.requiresApproval, approval_hash: c.approvalHash ?? null,
       created_at: c.createdAt,
+      ...(c.deliveredAt ? { delivered_at: c.deliveredAt, deliveries: c.deliveries ?? 1 } : { deliveries: 0 }),
       ...(c.finishedAt ? { finished_at: c.finishedAt } : {}),
       ...(c.status !== "pending" ? { result: c.result, untrusted_content: true } : {}) };
   }

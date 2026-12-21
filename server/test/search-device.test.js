@@ -69,9 +69,10 @@ test("commande bout en bout: dispatch -> poll -> résultat + journal live expurg
   assert.equal(done.status, "done");
   assert.ok(!JSON.stringify(done).includes("secret123"));
   const live = await service.liveEvents("user-1", {});
-  assert.equal(live.events.length, 3); // dispatch journalisé + 2 événements appareil
+  assert.equal(live.events.length, 4); // dispatch + delivered (claim) + 2 événements appareil
+  assert.equal(live.events[1].type, "delivered");
   assert.ok(!JSON.stringify(live).includes("auth=xyz"));
-  assert.deepEqual(live.events[2].cursor, { x: 1, y: 0.5 });
+  assert.deepEqual(live.events[3].cursor, { x: 1, y: 0.5 });
   // Double résultat refusé (idempotent).
   assert.equal((await service.reportResult(device, pending.command_id, { ok: true, data: {} })).accepted, false);
 });
@@ -412,4 +413,29 @@ test("routage par défaut: appareil en ligne récent, jamais l'ancien hors ligne
     approval: { decision: "approved_session", approval_hash: polled.command.approval_hash },
   });
   assert.equal(done.accepted, true);
+});
+
+test("claim bail: commande jetée par l'app redélivrée après 30 s, jamais perdue", async () => {
+  let t = Date.parse("2026-12-21T18:00:00Z");
+  const service = createSearchDeviceService({ store: new MemoryStore(), baseUrl: "https://quantum-mcp.example", signingSecret: "test-signing-secret-0123456789-abcdef", now: () => t });
+  const { device } = await paired(service);
+  const pending = await service.dispatch("user-1", "tabs.list", {}, { waitMs: 0 });
+  const first = await service.poll(device);
+  assert.equal(first.command.command_id, pending.command_id);
+  assert.equal(first.command.deliveries, 1);
+  // Bail actif : pas de doublon pendant l'approbation/exécution.
+  assert.equal((await service.poll(device)).command, null);
+  // App build 108 : commande jetée (contrat plural), aucun résultat.
+  t += 31_000;
+  const again = await service.poll(device);
+  assert.equal(again.command.command_id, pending.command_id);
+  assert.equal(again.command.deliveries, 2);
+  const st = await service.commandStatus("user-1", pending.command_id);
+  assert.equal(st.deliveries, 2);
+  assert.ok(st.delivered_at);
+  const live = await service.liveEvents("user-1", {});
+  assert.equal(live.events.filter((e) => e.type === "delivered").length, 2);
+  await service.reportResult(device, pending.command_id, { ok: true, data: { tabs: [] } });
+  t += 31_000;
+  assert.equal((await service.poll(device)).command, null); // résultat reçu : plus de redélivrance
 });
