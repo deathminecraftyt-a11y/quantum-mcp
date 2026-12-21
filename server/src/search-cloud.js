@@ -216,7 +216,7 @@ export function createCloudBrowser({ store, fetchImpl = fetch, now = () => Date.
           }
           case "search.web": {
             const q = encodeURIComponent(String(args.query));
-            const tab = await openUrl(subject, s, `https://html.duckduckgo.com/html/?q=${q}`);
+            const tab = await openUrl(subject, s, `https://www.bing.com/search?q=${q}`);
             return pageResult(tab);
           }
           case "history.list": {
