@@ -39,6 +39,7 @@
 //     glissante). Le serveur ne voit jamais de mot de passe, de cookie ni
 //     de contenu d'onglet privé.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { sanitizeSnapshot } from "./search-live.js";
 
 export const SEARCH_RELAY_PROTOCOL = "quantum-search-relay/1";
 const PAIRING_TTL_SEC = 600;
@@ -67,6 +68,7 @@ export const DEVICE_ACTIONS = {
   "tab.read": { approval: false },
   "tab.screenshot": { approval: false },
   "page.search": { approval: false },
+  "page.snapshot": { approval: false }, // arbre DOM/accessibilité expurgé (search-live.js)
   "bookmarks.list": { approval: false },
   "history.list": { approval: false },
   "tab.open": { approval: true },
@@ -86,6 +88,7 @@ const ALLOWED_ARGS = {
   "tabs.list": [], "bookmarks.list": [],
   "tab.read": ["tabId"], "tab.screenshot": ["tabId"], "tab.close": ["tabId"],
   "page.search": ["tabId", "query"],
+  "page.snapshot": ["tabId", "maxElements"],
   "history.list": ["query", "limit"],
   "tab.open": ["url"],
   "tab.navigate": ["tabId", "url"],
@@ -322,7 +325,7 @@ export function assertCommandArgsSafe(action, args = {}) {
     if (typeof v !== "string" || v.length > max) invalid(`${name}: chaîne ≤ ${max} requise.`);
     return v;
   };
-  const tabId = str("tabId", 100, ["tab.read", "tab.screenshot", "tab.navigate", "tab.close", "page.search", "page.click", "page.type", "page.scroll"].includes(action));
+  const tabId = str("tabId", 100, ["tab.read", "tab.screenshot", "tab.navigate", "tab.close", "page.search", "page.snapshot", "page.click", "page.type", "page.scroll"].includes(action));
   if (tabId && /private|incognito|anonymous/i.test(tabId)) blocked("Onglet privé : jamais visible ni piloté par l'IA.");
   str("id", 100, action === "bookmarks.remove");
   str("engine", 60);
@@ -330,6 +333,8 @@ export function assertCommandArgsSafe(action, args = {}) {
   if (args.title) assertNoSecretText(args.title, "Titre");
   if (args.limit !== undefined && args.limit !== null
       && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 200)) invalid("limit: entier 1..200.");
+  if (args.maxElements !== undefined && args.maxElements !== null
+      && (!Number.isInteger(args.maxElements) || args.maxElements < 1 || args.maxElements > 200)) invalid("maxElements: entier 1..200.");
   if (args.amount !== undefined && args.amount !== null
       && (!Number.isInteger(args.amount) || args.amount < 0 || args.amount > 10000)) invalid("amount: entier 0..10000.");
   if (args.direction !== undefined && args.direction !== null
@@ -631,7 +636,12 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       if (command.status !== "pending") return { accepted: false, status: command.status };
       if ((await this.sessionState(id)) === "stopped") return { accepted: false, status: "stopped" };
       command.status = ok ? "done" : "failed";
-      command.result = ok ? sanitizeResult(data) : { error: bounded(scrubSecrets(String(error ?? "échec appareil")), 300) };
+      try {
+        command.result = ok ? (command.action === "page.snapshot" ? sanitizeSnapshot(data, { maxElements: command.args?.maxElements ?? 200 }) : sanitizeResult(data)) : { error: bounded(scrubSecrets(String(error ?? "échec appareil")), 300) };
+      } catch { // snapshot d'URL sensible renvoyé par l'appareil : refusé, jamais exposé
+        command.status = "failed";
+        command.result = { error: "Résultat bloqué par la politique de sécurité (page sensible)." };
+      }
       command.finishedAt = nowIso();
       await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
       if (Array.isArray(events) && events.length) await this.appendJournal(id, events);
