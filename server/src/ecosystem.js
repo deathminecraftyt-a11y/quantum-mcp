@@ -94,19 +94,35 @@ const EXPECTED_BLOCKED = {
 
 async function ecosystemStatusUncached(fetchImpl, now) {
   const targets = ECOSYSTEM_SERVICES.filter((s) => s.url && !s.url.endsWith("/mcp"));
-  const checks = await Promise.allSettled(targets.map(async (s) => {
+  // quantum-search et releases pointent la même URL GitHub : un seul
+  // fetch partagé au lieu de deux requêtes identiques en parallèle
+  // (latence + charge amont, constat live 2026-12-21).
+  const byUrl = new Map();
+  const checkUrl = (s) => {
+    if (!byUrl.has(s.url)) byUrl.set(s.url, (async () => {
     const started = now();
     try {
       const res = await fetchImpl(s.url, { signal: AbortSignal.timeout(8000) });
-      const base = { id: s.id, name: s.name, url: s.url, http_status: res.status, latency_ms: Math.max(0, now() - started) };
+      const base = { http_status: res.status, latency_ms: Math.max(0, now() - started) };
       if (res.ok) return { ...base, ok: true, status: "ok" };
-      const expected = EXPECTED_BLOCKED[s.id];
-      if (expected?.statuses.includes(res.status))
-        return { ...base, ok: true, status: "expected_blocked", note: expected.note };
       return { ...base, ok: false, status: "error" };
     } catch (err) {
-      return { id: s.id, name: s.name, url: s.url, ok: false, status: "error", http_status: null, latency_ms: Math.max(0, now() - started), error: err?.name ?? "fetch_failed" };
+      return { ok: false, status: "error", http_status: null, latency_ms: Math.max(0, now() - started), error: err?.name ?? "fetch_failed" };
     }
+    })());
+    return byUrl.get(s.url);
+  };
+  const checks = await Promise.allSettled(targets.map(async (s) => {
+    const shared = await checkUrl(s);
+    // Le verdict HTTP est partagé, l'identité du service ne l'est pas ;
+    // l'expected_blocked reste propre au service (Trustpilot seul).
+    const rest = shared;
+    if (rest.ok || rest.http_status === null)
+      return { id: s.id, name: s.name, url: s.url, ...rest };
+    const expected = EXPECTED_BLOCKED[s.id];
+    if (expected?.statuses.includes(rest.http_status))
+      return { id: s.id, name: s.name, url: s.url, ...rest, ok: true, status: "expected_blocked", note: expected.note };
+    return { id: s.id, name: s.name, url: s.url, ...rest };
   }));
   // Donnée structurée uniquement : aucun texte impératif ici. La
   // directive « lis d'abord ecosystem.guide » vit dans les instructions
@@ -155,7 +171,7 @@ export function chatFeatures() {
     models: ["Nano", "Zénith 4.2 (défaut)", "K3 Pro", "Ultra", "Astra"],
     efforts: ["Normal", "Ultra", "Max"],
     features: ["chat IA (OpenRouter gratuit, modèles différents par palier, fallback gratuit)", "compte unique Quantum + 2FA, inscriptions fermées", "photo Cloudflare FLUX + fallback Pollinations", "vidéo Agnes 720p", "consentement MCP Tout accepter/Choisir/Tout refuser", "fond personnalisé bleu royal"],
-    mcp_access: "statut/modèles + conversations du compte lié (lire/créer/renommer/archiver), brouillon, envoi approuvé par hash, image/vidéo — via pont signé MCP->Chat ; erreur typée CHAT_BRIDGE_NOT_DEPLOYED tant que Chat n'a pas déployé /api/mcp-bridge/action",
+    mcp_access: "statut/modèles + conversations du compte lié (lire/créer/renommer/archiver), brouillon, envoi approuvé par hash, image/vidéo + polling statut — via pont signé MCP->Chat (déployé et vérifié en ligne le 2026-12-21 : whoami, models_list, conversations, image/video_status) ; si le pont devient indisponible, erreur typée CHAT_BRIDGE_NOT_DEPLOYED honnête, jamais de faux succès",
   };
 }
 

@@ -151,6 +151,9 @@ test("conversations: list/read/search assainis, contenu non fiable", async () =>
   });
   const list = await runTool("chat.conversations_list", { limit: 10 }, ctx);
   assert.equal(list.total, 1);
+  // total honnête : sans total amont, total = revenus et non exact.
+  assert.equal(list.returned, 1);
+  assert.equal(list.total_is_exact, false);
   assert.equal(list.untrusted_content, true);
   assert.ok(!("secretField" in list.conversations[0]));
   const search = await runTool("chat.conversations_search", { query: "projet" }, ctx);

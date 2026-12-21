@@ -174,7 +174,7 @@ Méthodes : `initialize`, `ping`, `tools/list` (filtré par scopes accordés),
 | `chat.models` | `quantum:chat:read` | Catalogue connu statique : Nano, Zénith 4.2 (défaut), K3 Pro, Ultra, Astra ; efforts Normal/Ultra/Max |
 | `wiki.article_read` / `wiki.categories_list` / `wiki.comments_list` / `wiki.article_history` / `wiki.media_list` / `wiki.profile_read` / `wiki.quiz_get` | `quantum:wiki:read` | Lecture structurée Wiki-AI via le compte lié (RLS) : article publié, catégories, commentaires non masqués, historique métadonnées (jamais `reviewed_at`), médias publics (jamais owner/storage_path), profil public (jamais e-mail/banned), quiz sans bonnes réponses. Sans liaison : `wiki_not_linked` |
 | `wiki.favorites_list` / `wiki.quiz_submit` `{approved:true}` | `quantum:wiki:write` | Favoris publiés du compte lié (lecture seule) ; soumission quiz approuvée (points première tentative) |
-| `wiki.link_start` `{approved:true}` | `quantum:wiki:write` | Lien opérateur à usage unique (10 min) vers `/wiki/link` pour lier/délier le compte Wiki-AI autorisé ; mot de passe saisi par l'opérateur sur la page, jamais en argument/chat. Catalogue complet : `tools/list` + `ecosystem.guide` (70 outils, guide v1.7.0) |
+| `wiki.link_start` `{approved:true}` | `quantum:wiki:write` | Lien opérateur à usage unique (10 min) vers `/wiki/link` pour lier/délier le compte Wiki-AI autorisé ; mot de passe saisi par l'opérateur sur la page, jamais en argument/chat. Catalogue complet : `tools/list` + `ecosystem.guide` (70 outils, guide v1.7.1) |
 
 Résultats : `content` texte JSON + `structuredContent` ; échec amont →
 `isError: true` avec message générique (aucun détail interne fuité). Scope

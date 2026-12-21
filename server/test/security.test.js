@@ -219,6 +219,7 @@ test("store Upstash REST: rotation/révocation partagées entre instances", asyn
     commands.push(command);
     let result = null;
     if (command === "GET") result = data.get(key) ?? null;
+    else if (command === "MGET") result = [key, ...args].map((k) => data.get(k) ?? null);
     else if (command === "SET") {
       if (args.includes("NX") && data.has(key)) result = null;
       else { data.set(key, args[0]); result = "OK"; }

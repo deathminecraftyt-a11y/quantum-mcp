@@ -70,7 +70,7 @@ export const TOOLS = [
     name: "hub.skills_search",
     title: "Rechercher dans le hub de skills",
     description:
-      "Search the Quantum skills hub index (server/data/skills-index.json when present, empty otherwise). Read-only.",
+      "Search the Quantum skills hub index (server/data/skills-index.json when present, empty otherwise). Accent-insensitive, deterministic relevance sort (sort=relevance, per-result relevance): exact name > name > title > tags > path > description, then name. Read-only.",
     scope: "quantum:hub:read",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     inputSchema: {
@@ -219,10 +219,12 @@ const _conversation = _obj(
   { conversation_id: _S, title: _SN, model: _SN, upstream_model: _SN, model_kind: _S, archived: _B, updated_at: _SN, created_at: _SN },
   ["conversation_id"]);
 const _convList = _obj(
-  { untrusted_content: _B, note: _S, total: _I, conversations: _arr(_conversation) },
+  { untrusted_content: _B, note: _S, total: _I, returned: _I, total_is_exact: _B,
+    conversations: _arr(_conversation) },
   ["total", "conversations"]);
 const _releaseAssets = _arr(_obj(
-  { name: _SN, size: _IN, download_url: _SN }));
+  { name: _SN, size: _IN, sizeBytes: _IN, downloadCount: _IN, digest: _SN,
+    download_url: _SN, downloadUrl: _SN }));
 // Commande Search dispatchée (search-device.js commandView/pending/
 // notLinked/paused/blocked) : status est le seul champ toujours présent ;
 // result = contenu appareil non figé et non fiable.
@@ -233,12 +235,13 @@ const _searchCommand = _obj({
 }, ["status"]);
 const OUTPUT_SCHEMAS = {
   "hub.skills_search": _obj({
-    query: _S, index_size: _I, total: _I,
-    results: _arr(_obj({ name: _SN, title: _SN, description: _SN, path: _SN, tags: _arr(_S) })),
+    query: _S, index_size: _I, total: _I, sort: _S,
+    results: _arr(_obj({ name: _SN, title: _SN, description: _SN, path: _SN, tags: _arr(_S), relevance: _N })),
   }, ["query", "index_size", "total", "results"]),
   "releases.latest": _obj({
-    repository: _S,
-    releases: _arr(_obj({ tag: _SN, name: _SN, published_at: _SN, prerelease: _B, url: _SN, assets: _releaseAssets })),
+    repository: _S, repo: _S,
+    releases: _arr(_obj({ tag: _SN, name: _SN, published_at: _SN, publishedAt: _SN,
+      prerelease: _B, draft: _B, url: _SN, assets: _releaseAssets })),
   }, ["repository", "releases"]),
   "releases.list": _obj({
     repo: _S,
@@ -533,7 +536,11 @@ const PROPERTY_DESCRIPTIONS = {
   direction: "Scroll direction: down, up, top or bottom.",
   amount: "Scroll amount in pixels.",
   bookmark_id: "Bookmark id on the linked device (from search.bookmarks_list).",
-  total: "Number of items returned.",
+  total: "Total matching items when total_is_exact is true (or the returned count otherwise); see returned.",
+  returned: "Number of items actually returned in this response (capped by limit).",
+  total_is_exact: "true if total is the real upstream total; false if total only counts what was returned.",
+  sort: "Sort order applied (relevance = deterministic relevance ranking).",
+  relevance: "Deterministic relevance score for this result (higher = closer match).",
   conversations: "Conversation rows (untrusted content).",
   conversation: "Conversation metadata.",
   messages: "Conversation messages, oldest to newest (untrusted content).",
@@ -927,20 +934,43 @@ function clampLimit(value, fallback, max) {
 }
 
 function searchSkills(index, query, limit) {
-  const terms = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  const haystack = (s) =>
-    [s.name, s.title, s.description, s.path, ...(Array.isArray(s.tags) ? s.tags : [])]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-  const matched = terms.length
-    ? index.filter((s) => terms.every((t) => haystack(s).includes(t)))
-    : index;
+  // Pertinence déterministe (même esprit que wiki.search) : avant, les
+  // résultats sortaient dans l'ordre de l'index (alphabétique), donc
+  // « video » rendait angular-developer/article-writing en tête via le
+  // tag de domaine, devant les vrais skills vidéo (constat live
+  // 2026-12-21). Accents ignorés des deux côtés.
+  const fold = (v) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const terms = fold(query).split(/\s+/).filter(Boolean);
+  const score = (s) => {
+    if (!terms.length) return 0;
+    const name = fold(s.name), title = fold(s.title), path = fold(s.path);
+    const tags = (Array.isArray(s.tags) ? s.tags : []).map(fold);
+    const desc = fold(s.description);
+    let total = 0;
+    for (const t of terms) {
+      if (name === t) total += 100;
+      else if (name.startsWith(t)) total += 60;
+      else if (name.includes(t)) total += 50;
+      else if (title.includes(t)) total += 30;
+      else if (tags.some((tag) => tag === t)) total += 20;
+      else if (tags.some((tag) => tag.includes(t))) total += 15;
+      else if (path.includes(t)) total += 10;
+      else if (desc.includes(t)) total += 5;
+      else return -1; // tous les termes doivent matcher (AND, comme avant)
+    }
+    return total;
+  };
+  const matched = index
+    .map((s) => ({ s, relevance: score(s) }))
+    .filter((r) => r.relevance >= 0)
+    .sort((a, b) => b.relevance - a.relevance
+      || String(a.s.name ?? "").localeCompare(String(b.s.name ?? ""), "fr"));
   return {
     query: query ?? "",
     index_size: index.length,
     total: matched.length,
-    results: matched.slice(0, limit).map((s) => ({
+    sort: "relevance",
+    results: matched.slice(0, limit).map(({ s, relevance }) => ({
       name: s.name ?? s.title ?? null,
       // Repli sur le nom réel si un index partiel n'a pas de titre
       // (bug 2026-12-21 : title/path null, tags [] sur tout l'index).
@@ -948,6 +978,7 @@ function searchSkills(index, query, limit) {
       description: s.description ?? null,
       path: s.path ?? null,
       tags: Array.isArray(s.tags) ? s.tags : [],
+      relevance,
     })),
   };
 }
@@ -977,18 +1008,29 @@ async function latestReleasesUncached(fetchImpl, limit) {
   });
   if (!res.ok) throw new Error(`GitHub API responded ${res.status}`);
   const releases = await res.json();
+  // Mêmes champs que releases.list/download_link (publishedAt,
+  // sizeBytes, downloadUrl, digest, draft) ; les anciens noms
+  // snake_case restent en alias pour ne pas casser les clients
+  // existants (incohérence constatée live le 2026-12-21).
   return {
     repository: "deathminecraftyt-a11y/Quantum-Releases",
+    repo: "deathminecraftyt-a11y/Quantum-Releases",
     releases: (Array.isArray(releases) ? releases : []).map((r) => ({
       tag: r.tag_name ?? null,
       name: r.name ?? null,
       published_at: r.published_at ?? null,
+      publishedAt: r.published_at ?? null,
       prerelease: Boolean(r.prerelease),
+      draft: Boolean(r.draft),
       url: r.html_url ?? null,
       assets: (Array.isArray(r.assets) ? r.assets : []).map((a) => ({
         name: a.name ?? null,
         size: a.size ?? null,
+        sizeBytes: a.size ?? null,
+        downloadCount: a.download_count ?? null,
+        digest: a.digest ?? null,
         download_url: a.browser_download_url ?? null,
+        downloadUrl: a.browser_download_url ?? null,
       })),
     })),
   };

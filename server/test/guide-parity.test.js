@@ -238,8 +238,8 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
   }
 });
 
-test("guide v1.7.0: lecture structurée Wiki + quiz documentés", () => {
-  assert.equal(GUIDE_VERSION, "1.7.0");
+test("guide v1.7.1: Wiki structuré/quiz + polling média/whoami/tri documentés", () => {
+  assert.equal(GUIDE_VERSION, "1.7.1");
   for (const n of ["wiki.article_read","wiki.categories_list","wiki.comments_list","wiki.favorites_list","wiki.quiz_get","wiki.quiz_submit","wiki.article_history","wiki.media_list","wiki.profile_read"]) {
     assert.ok(GUIDE.commandes.wiki_ai.includes(n), n);
     assert.ok(GUIDE.exemples.some((e) => e.outil === n), `exemple ${n}`);

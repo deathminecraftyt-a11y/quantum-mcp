@@ -136,6 +136,12 @@ export class MemoryStore {
     const entry = this.#live(key);
     return entry ? cloneValue(entry.value) : null;
   }
+  async getMany(keys) {
+    return keys.map((key) => {
+      const entry = this.#live(key);
+      return entry ? cloneValue(entry.value) : null;
+    });
+  }
   async set(key, value, ttlSec) {
     this.#sweepExpired();
     const exp = ttlSec === null ? Infinity : Math.floor(this.#now() / 1000) + ttl(ttlSec);
@@ -359,6 +365,11 @@ export class FileStore {
   }
   async get(key) {
     return this.#transact((entries) => ({ result: entries[key]?.value ?? null, dirty: false }));
+  }
+  async getMany(keys) {
+    return this.#transact((entries) => ({
+      result: keys.map((key) => entries[key]?.value ?? null), dirty: false,
+    }));
   }
   async set(key, value, ttlSec) {
     const exp = ttlSec === null ? null : Math.floor(this.#now() / 1000) + ttl(ttlSec);
@@ -627,6 +638,21 @@ export class UpstashStore {
     } catch {
       throw new StoreError("Upstash: valeur illisible");
     }
+  }
+  /** One MGET round-trip instead of N parallel GETs (auth hot path). */
+  async getMany(keys) {
+    if (!keys.length) return [];
+    const raw = await this.#command("MGET", ...keys.map((key) => this.#key(key)));
+    if (!Array.isArray(raw) || raw.length !== keys.length)
+      throw new StoreError("Upstash: MGET illisible");
+    return raw.map((value) => {
+      if (value === null || value === undefined) return null;
+      try {
+        return JSON.parse(value);
+      } catch {
+        throw new StoreError("Upstash: valeur illisible");
+      }
+    });
   }
   async set(key, value, ttlSec) {
     const args = ttlSec === null

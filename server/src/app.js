@@ -900,20 +900,37 @@ export function createApp(options = {}) {
       { "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="${SCOPES.join(" ")}"` },
     );
     if (!claims || !claims.fid || !claims.jti) return unauthorized();
-    let family;
+    const rpcError = (id, code, message) => ({
+      jsonrpc: "2.0",
+      id: typeof id === "string" || typeof id === "number" ? id : null,
+      error: { code, message },
+    });
+    const actorKey = `${ipKey(ip)}:${hashId(secret, claims.sub)}:${hashId(secret, claims.client_id)}`;
+    const messages = Array.isArray(body) ? body : [body];
+    // Rate limits count messages, not HTTP requests — batching is no bypass.
+    const toolCalls = messages.filter((m) => isPlainObject(m) && m.method === "tools/call" && m.id !== undefined).length;
+    const notifications = messages.filter((m) => isPlainObject(m) && m.id === undefined).length;
+    let revoked, family, overall, calls, notifs;
     try {
-      // Latence (bench 2026-12-20) : les 2 lectures store sont
-      // indépendantes, les sérialiser doublait l'overhead Upstash de
-      // chaque requête MCP. Même sémantique fail-closed.
-      const [revoked, fam] = await Promise.all([
-        store.get(accessRevokedKey(claims.jti)),
-        store.get(familyKey(claims.fid)),
+      // Latence (live 2026-12-21, plancher ~0,8 s/requête depuis la VM
+      // Muse, store ~104 ms) : lectures d'auth (MGET, 1 aller-retour
+      // Upstash) et compteurs rate-limit sont indépendants — une seule
+      // phase parallèle au lieu de deux phases séquentielles. Ordre des
+      // verdicts inchangé : 401 (révoqué/famille) > 400 (batch) > 429.
+      // Un jeton signé mais révoqué compte dans son propre seau
+      // (ip+compte+client hachés) : pas de probing gratuit, aucun
+      // impact sur les autres acteurs. Fail-closed si le store tombe.
+      const batchValid = messages.length >= 1 && messages.length <= maxBatch;
+      [[revoked, family], overall, calls, notifs] = await Promise.all([
+        store.getMany([accessRevokedKey(claims.jti), familyKey(claims.fid)]),
+        batchValid ? rateCheck(`mcp:${actorKey}`, rateLimits.mcp, messages.length) : null,
+        batchValid && toolCalls ? rateCheck(`mcp-tools:${actorKey}`, rateLimits.mcpToolCall, toolCalls) : null,
+        batchValid && notifications ? rateCheck(`mcp-notif:${actorKey}`, rateLimits.mcpNotification, notifications) : null,
       ]);
-      if (revoked) return unauthorized();
-      family = fam;
     } catch {
       return storeUnavailable(base);
     }
+    if (revoked) return unauthorized();
     if (!family || family.revoked || family.absoluteExp <= nowSec() ||
         family.subHash !== hashId(secret, claims.sub) ||
         family.clientHash !== hashId(secret, claims.client_id) ||
@@ -923,38 +940,15 @@ export function createApp(options = {}) {
     // Effective scopes: token ∩ family (a reduced/revoked grant wins).
     const familyScopes = parseScopes(family.scope) ?? [];
     const grantedScopes = (parseScopes(claims.scope) ?? []).filter((s) => familyScopes.includes(s));
-    const rpcError = (id, code, message) => ({
-      jsonrpc: "2.0",
-      id: typeof id === "string" || typeof id === "number" ? id : null,
-      error: { code, message },
-    });
-    const actorKey = `${ipKey(ip)}:${hashId(secret, claims.sub)}:${hashId(secret, claims.client_id)}`;
-
-    const messages = Array.isArray(body) ? body : [body];
     if (!messages.length) {
       return json(base, 400, rpcError(null, -32600, "Invalid Request: empty batch"));
     }
     if (messages.length > maxBatch) {
       return json(base, 400, rpcError(null, -32600, `Invalid Request: batch limited to ${maxBatch} messages`));
     }
-    // Rate limits count messages, not HTTP requests — batching is no bypass.
-    const toolCalls = messages.filter((m) => isPlainObject(m) && m.method === "tools/call" && m.id !== undefined).length;
-    const notifications = messages.filter((m) => isPlainObject(m) && m.id === undefined).length;
-    try {
-      // Compteurs indépendants : hits en parallèle (latence), verdicts
-      // vérifiés dans le même ordre qu'avant. Un refus compte quand même
-      // dans les autres compteurs (pas de probing gratuit).
-      const [overall, calls, notifs] = await Promise.all([
-        rateCheck(`mcp:${actorKey}`, rateLimits.mcp, messages.length),
-        toolCalls ? rateCheck(`mcp-tools:${actorKey}`, rateLimits.mcpToolCall, toolCalls) : null,
-        notifications ? rateCheck(`mcp-notif:${actorKey}`, rateLimits.mcpNotification, notifications) : null,
-      ]);
-      if (!overall.allowed) return tooMany(base, overall.retryAfterSec);
-      if (calls && !calls.allowed) return tooMany(base, calls.retryAfterSec);
-      if (notifs && !notifs.allowed) return tooMany(base, notifs.retryAfterSec);
-    } catch {
-      return storeUnavailable(base);
-    }
+    if (overall && !overall.allowed) return tooMany(base, overall.retryAfterSec);
+    if (calls && !calls.allowed) return tooMany(base, calls.retryAfterSec);
+    if (notifs && !notifs.allowed) return tooMany(base, notifs.retryAfterSec);
 
     async function handleOne(msg) {
       if (!isPlainObject(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string" || msg.method.length > 128) {
