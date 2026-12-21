@@ -23,6 +23,7 @@ import {
 import { GUIDE_MARKDOWN, PARITY, SERVER_INSTRUCTIONS } from "./guide.js";
 import { RateLimiter, DEFAULT_RATE_LIMITS, MAX_BATCH } from "./rate-limit.js";
 import { createSearchDeviceService, SearchDeviceError } from "./search-device.js";
+import { createCloudBrowser } from "./search-cloud.js";
 import { createRunLedger } from "./search-live.js";
 import { publicPageHeaders, renderAuthorizeErrorPage, renderLandingPage } from "./public-page.js";
 
@@ -1038,7 +1039,7 @@ export function createApp(options = {}) {
             const data = await runTool(tool.name, msg.params.arguments ?? {}, {
               fetchImpl, skillsIndex, chatBase, now, wikiWrite: effectiveWikiWrite,
               wikiLinkStart: (args, subject) => wikiLinkStart(args, subject, base),
-              searchDevice: searchDeviceFor(base), searchRun: store ? createRunLedger({ store, now }) : null,
+              searchDevice: searchDeviceFor(base), searchCloud: store ? createCloudBrowser({ store, fetchImpl, now }) : null, searchRun: store ? createRunLedger({ store, now }) : null,
               subject: claims.sub, scopes: grantedScopes, clientId: claims.client_id,
               bridgeSecret: bridgeOk ? bridgeSecret : "",
             });

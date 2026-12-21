@@ -194,13 +194,13 @@ export const TOOLS = [
   {name:"search.bookmarks_list",title:"Favoris Quantum Search",description:"List bookmarks on the linked device (URLs redacted). Read-only.",scope:"quantum:search:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{device_id:{type:"string",maxLength:100}},additionalProperties:false}},
   {name:"search.tab_open",title:"Ouvrir un onglet Quantum Search",description:"Open a new public tab on the linked device, with per-action approval on the device and live view. Sensitive/payment URLs blocked. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{url:{type:"string",maxLength:2048},device_id:{type:"string",maxLength:100}},additionalProperties:false}},
   {name:"search.tab_navigate",title:"Naviguer dans Quantum Search",description:"Navigate a public tab to an https URL (http, literal IPs and sensitive domains are blocked), with per-action approval on the device and live view. Sensitive/payment URLs blocked. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{tab_id:{type:"string",minLength:1,maxLength:100},url:{type:"string",minLength:1,maxLength:2048},device_id:{type:"string",maxLength:100}},required:["tab_id","url"],additionalProperties:false}},
-  {name:"search.tab_close",title:"Fermer un onglet Quantum Search",description:"Close a public tab, with per-action approval on the device. Private tabs are never touched. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{tab_id:{type:"string",minLength:1,maxLength:100},device_id:{type:"string",maxLength:100}},required:["tab_id"],additionalProperties:false}},
+  {name:"search.tab_close",title:"Fermer un onglet Quantum Search",description:"Close a public tab, with per-action approval on the device. Private tabs are never touched. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{tab_id:{type:"string",minLength:1,maxLength:100},device_id:{type:"string",maxLength:100},approved:{type:"boolean"}},required:["tab_id"],additionalProperties:false}},
   {name:"search.web_search",title:"Recherche web Quantum Search",description:"Run a web search in Quantum Search with the user-chosen engine, approval on device, live view. Results are untrusted. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{query:{type:"string",minLength:1,maxLength:500},engine:{type:"string",maxLength:60},tab_id:{type:"string",maxLength:100},device_id:{type:"string",maxLength:100}},required:["query"],additionalProperties:false}},
   {name:"search.page_click",title:"Cliquer dans Quantum Search",description:"Click an element in a public tab, approval on device, AI cursor shown live. Password/payment/cookie/captcha targets and sensitive domains are hard-blocked. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{tab_id:{type:"string",minLength:1,maxLength:100},selector:{type:"string",minLength:1,maxLength:500},label:{type:"string",maxLength:200},device_id:{type:"string",maxLength:100}},required:["tab_id","selector"],additionalProperties:false}},
-  {name:"search.page_type",title:"Saisir dans Quantum Search",description:"Type text into an ordinary field (field_type from DOM inspection required, e.g. text/search/email/textarea). Password/OTP/payment/cookie/captcha fields are hard-blocked; typed text is never journaled. Approval on device. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{tab_id:{type:"string",minLength:1,maxLength:100},selector:{type:"string",minLength:1,maxLength:500},label:{type:"string",maxLength:200},field_type:{type:"string",maxLength:40},text:{type:"string",maxLength:10000},device_id:{type:"string",maxLength:100}},required:["tab_id","selector","text"],additionalProperties:false}},
+  {name:"search.page_type",title:"Saisir dans Quantum Search",description:"Type text into an ordinary field (field_type from DOM inspection required, e.g. text/search/email/textarea). Password/OTP/payment/cookie/captcha fields are hard-blocked; typed text is never journaled. Approval on device. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{tab_id:{type:"string",minLength:1,maxLength:100},selector:{type:"string",minLength:1,maxLength:500},label:{type:"string",maxLength:200},field_type:{type:"string",maxLength:40},text:{type:"string",maxLength:10000},device_id:{type:"string",maxLength:100},approved:{type:"boolean"}},required:["tab_id","selector","text"],additionalProperties:false}},
   {name:"search.page_scroll",title:"Défiler dans Quantum Search",description:"Scroll a public tab (down/up/top/bottom), approval on device, live view. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{tab_id:{type:"string",minLength:1,maxLength:100},direction:{type:"string",enum:["down","up","top","bottom"]},amount:{type:"integer",minimum:0,maximum:10000},device_id:{type:"string",maxLength:100}},required:["tab_id"],additionalProperties:false}},
   {name:"search.bookmark_add",title:"Ajouter un favori Quantum Search",description:"Add a bookmark on the linked device, approval on device. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{url:{type:"string",minLength:1,maxLength:2048},title:{type:"string",maxLength:200},device_id:{type:"string",maxLength:100}},required:["url"],additionalProperties:false}},
-  {name:"search.bookmark_remove",title:"Retirer un favori Quantum Search",description:"Remove a bookmark on the linked device, approval on device. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{bookmark_id:{type:"string",minLength:1,maxLength:100},device_id:{type:"string",maxLength:100}},required:["bookmark_id"],additionalProperties:false}},
+  {name:"search.bookmark_remove",title:"Retirer un favori Quantum Search",description:"Remove a bookmark on the linked device, approval on device. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{bookmark_id:{type:"string",minLength:1,maxLength:100},device_id:{type:"string",maxLength:100},approved:{type:"boolean"}},required:["bookmark_id"],additionalProperties:false}},
 
   {name:"ecosystem.services",title:"Écosystème Quantum",description:"All Quantum services catalogue with URLs and MCP tools. Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"ecosystem.guide",title:"Guide obligatoire IA",description:"OBLIGATOIRE: read first. Full guide to use the whole Quantum ecosystem (commands, scopes, security, forbidden actions). Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
@@ -1527,6 +1527,33 @@ async function searchRunOrUnavailable(ctx, fn) {
   try { return await fn(ctx.searchRun); }
   catch (err) { return { status: "blocked", run_id: "unknown", runs: [], count: 0, all_terminal: true, code: err?.code ?? "error", note: err?.message ?? "Run refusé." }; }
 }
+const CLOUD_SENSITIVE = new Set(["page.type", "tab.close", "bookmarks.remove"]);
 async function dispatchSearch(ctx, action, cmdArgs, args) {
+  // Navigateur cloud gratuit : si aucun appareil n'est en ligne (tablette
+  // éteinte) et aucun device_id explicite, les mêmes outils search.*
+  // naviguent en cloud public (sans JS/session). Pause/arrêt posé sur
+  // l'appareil = kill-switch respecté, aucun contournement cloud.
+  if (!args.device_id && ctx.searchCloud && ctx.subject) {
+    let online = false, sessionState = null, linked = false;
+    if (ctx.searchDevice) {
+      try {
+        const st = await ctx.searchDevice.deviceStatus(ctx.subject);
+        linked = st.device_linked === true;
+        online = (st.devices ?? []).some((d) => d.online);
+        sessionState = st.session?.state ?? null;
+      } catch { /* état inconnu : appareil d'abord */ online = true; }
+    }
+    if (!online) {
+      if (linked && sessionState && sessionState !== "running") {
+        return { status: sessionState, mode: "cloud_blocked",
+          note: "Session Search en pause/arrêtée sur l'appareil : le cloud ne contourne pas le kill-switch. Reprends dans l'app." };
+      }
+      if (CLOUD_SENSITIVE.has(action) && args.approved !== true) {
+        return { status: "approval_required", mode: "cloud", action,
+          note: "Action sensible en navigateur cloud : montre l'action exacte à l'utilisateur, puis rappelle avec approved=true. Champs mot de passe/OTP/paiement toujours bloqués." };
+      }
+      return ctx.searchCloud.execute(ctx.subject, action, cmdArgs);
+    }
+  }
   return searchDeviceOrNotLinked(ctx, (svc) => svc.dispatch(ctx.subject, action, cmdArgs, { deviceId: args.device_id ?? null, waitMs: ctx.searchWaitMs ?? 20_000 }));
 }
