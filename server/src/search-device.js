@@ -327,7 +327,7 @@ export function assertCommandArgsSafe(action, args = {}) {
     if (typeof v !== "string" || v.length > max) invalid(`${name}: chaîne ≤ ${max} requise.`);
     return v;
   };
-  const tabId = str("tabId", 100, ["tab.read", "tab.screenshot", "tab.navigate", "tab.close", "page.search", "page.snapshot", "page.click", "page.type", "page.scroll"].includes(action));
+  const tabId = str("tabId", 100, ["tab.read", "tab.screenshot", "tab.navigate", "tab.close", "page.search", "page.click", "page.type", "page.scroll"].includes(action));
   if (tabId && /private|incognito|anonymous/i.test(tabId)) blocked("Onglet privé : jamais visible ni piloté par l'IA.");
   str("id", 100, action === "bookmarks.remove");
   str("engine", 60);

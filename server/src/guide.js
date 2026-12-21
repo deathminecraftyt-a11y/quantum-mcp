@@ -7,7 +7,7 @@
 // Anti-dérive : server/test/guide-parity.test.js échoue si un outil réel
 // manque ici (commandes/parité/exemples) ou si le guide cite un outil
 // inexistant. Tout nouvel outil DOIT donc être ajouté ici dans le même lot.
-export const GUIDE_VERSION = "1.14.0";
+export const GUIDE_VERSION = "1.15.0";
 
 // Instructions serveur MCP : renvoyées UNIQUEMENT dans le champ
 // `instructions` du résultat `initialize` (canal prévu par le protocole,

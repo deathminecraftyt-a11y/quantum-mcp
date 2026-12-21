@@ -105,6 +105,7 @@ export function sanitizeSnapshot(raw, { maxElements = 200 } = {}) {
     flags.forEach((f) => allFlags.add(f));
     elements.push({
       ref: bounded(String(el.ref ?? `e${elements.length}`), 60),
+      ...(typeof el.selector === 'string' && el.selector.length <= 200 && !/[<>"']/.test(el.selector) ? { selector: el.selector } : {}),
       role, name, ...(type ? { type } : {}),
       ...(typeof el.disabled === "boolean" ? { disabled: el.disabled } : {}),
       ...(typeof el.checked === "boolean" ? { checked: el.checked } : {}),
