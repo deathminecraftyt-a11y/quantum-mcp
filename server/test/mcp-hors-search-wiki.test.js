@@ -87,7 +87,7 @@ test("ecosystem.status: URL partagée fetchée une fois, identités distinctes",
   const ids = st.services.map((s) => s.id);
   assert.ok(ids.includes("quantum-search") && ids.includes("releases"));
   assert.equal(new Set(ids).size, ids.length, "identités dupliquées");
-  assert.ok(st.services.every((s) => s.ok && s.status === "ok"));
+  assert.ok(st.services.every((s) => s.ok && (s.status === "ok" || s.status === "local_backend_not_linked")));
 });
 
 test("store.getMany: mémoire + Upstash MGET en un aller-retour", async () => {

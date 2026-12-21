@@ -238,8 +238,8 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
   }
 });
 
-test("guide v1.10.0: Wiki structuré/quiz + polling média/whoami/tri + page_snapshot documentés", () => {
-  assert.equal(GUIDE_VERSION, "1.10.0");
+test("guide v1.11.0: Wiki structuré/quiz + polling média/whoami/tri + page_snapshot documentés", () => {
+  assert.equal(GUIDE_VERSION, "1.11.0");
   assert.ok(GUIDE.commandes.quantum_search.includes("search.page_snapshot"));
   assert.ok(GUIDE.exemples.some((e) => e.outil === "search.page_snapshot" && e.arguments.tab_id));
   assert.match(JSON.stringify(GUIDE.workflows.quantum_search), /search\.page_snapshot/);
@@ -255,7 +255,8 @@ test("guide v1.10.0: Wiki structuré/quiz + polling média/whoami/tri + page_sna
   assert.ok(GUIDE.exemples.some((e) => e.outil === "ecosystem.whoami"));
   const texteGuide = JSON.stringify(GUIDE) + JSON.stringify(PARITY);
   for (const s of ["account.whoami", "models.list", "quantum_chat_bridge", "sort=relevance",
-    "human_validated=false", "direct_publication_no_prior_human_review", "mcp_token_only"])
+    "human_validated=false", "direct_publication_no_prior_human_review", "mcp_token_only",
+    "yourcut.plan_apply", "yourcut_not_linked", "quantum:yourcut:write"])
     assert.ok(texteGuide.includes(s), `guide: ${s} absent`);
   const texte = JSON.stringify(GUIDE) + JSON.stringify(PARITY) + GUIDE_MARKDOWN;
   for (const n of ["chat.image_status", "chat.video_status"]) {

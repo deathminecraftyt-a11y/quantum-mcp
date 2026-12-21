@@ -1,5 +1,6 @@
 // Écosystème Quantum : catalogue des services + spaces Wiki-AI.
-// Audit 2026-12-20 (Quantum AI / Wiki-AI / Quantum Search). Lecture publique
+// Audit 2026-12-20 (Quantum AI / Wiki-AI / Quantum Search), YourCut AI
+// ajouté le 2026-12-21 (alpha, backend local). Lecture publique
 // uniquement ici ; l'écriture Wiki publie les articles directement et
 // publiquement (wiki.article_publish, décision Nlox 2026-12-20, admin peut
 // supprimer), wiki.draft_propose reste le repli hors-ligne qui n'envoie rien.
@@ -8,6 +9,17 @@ import { GUIDE_VERSION } from "./guide.js";
 
 export const WIKI_BASE = "https://wiki-ai.lovable.app";
 export const CHAT_BASE = "https://quantum-chat-8wlu.onrender.com";
+export const YOURCUT_REPO = "https://github.com/deathminecraftyt-a11y/YourCut-ai";
+
+// YourCut AI by Quantum (repo YourCut-ai, yourcut/mcp/scopes.py) : scopes
+// du MCP unique et catalogue d'outils classés côté backend local
+// (14 lecture ; plan_preview en scope write malgré readOnlyHint ; 19
+// écriture). Ces outils vivent dans le serveur MCP local stdio de
+// YourCut : tant qu'aucun backend local n'est lié au MCP unique, ils ne
+// sont pas exposés ici (mcp: [] ci-dessous, planned_mcp = catalogue).
+export const YOURCUT_SCOPES = ["quantum:yourcut:read", "quantum:yourcut:write"];
+export const YOURCUT_TOOLS_READ = ["yourcut.project_list", "yourcut.project_get", "yourcut.timeline_get", "yourcut.asset_list", "yourcut.asset_probe", "yourcut.effect_catalog", "yourcut.transition_catalog", "yourcut.history_list", "yourcut.render_status", "yourcut.qa_report", "yourcut.preview_frame", "yourcut.preview_contact_sheet", "yourcut.audio_waveform", "yourcut.captions_get"];
+export const YOURCUT_TOOLS_WRITE = ["yourcut.plan_preview", "yourcut.project_create", "yourcut.asset_import", "yourcut.timeline_apply_operations", "yourcut.clip_split", "yourcut.clip_trim", "yourcut.clip_move", "yourcut.transition_set", "yourcut.effect_add", "yourcut.effect_update", "yourcut.keyframe_set", "yourcut.audio_mix_update", "yourcut.captions_update", "yourcut.color_update", "yourcut.voice_generate", "yourcut.render_create", "yourcut.export_interchange", "yourcut.history_undo", "yourcut.history_redo", "yourcut.project_snapshot"];
 
 // 15 spaces Wiki-AI (src/lib/quantum/spaces.ts du repo wiki-ai).
 export const WIKI_SPACES = [
@@ -32,6 +44,7 @@ export const ECOSYSTEM_SERVICES = [
   { id: "quantum-ai", name: "Quantum AI / Quantum Chat", url: CHAT_BASE, kind: "chat", access: "compte Quantum (login + 2FA), inscriptions fermées", mcp: ["chat.status", "chat.models", "chat.models_list", "chat.features", "chat.conversations_list", "chat.conversations_search", "chat.conversation_read", "chat.conversation_create", "chat.conversation_rename", "chat.conversation_archive", "chat.message_draft", "chat.message_send", "chat.image_generate", "chat.video_generate", "chat.image_status", "chat.video_status"] },
   { id: "wiki-ai", name: "Wiki-AI + spaces", url: WIKI_BASE, kind: "wiki+spaces", access: "public en lecture, compte Wiki-AI autorisé lié via wiki.link_start pour publier directement et publiquement (admin peut supprimer)", mcp: ["wiki.status", "wiki.search", "wiki.page_read", "wiki.spaces_list", "wiki.space_read", "wiki.draft_propose", "wiki.article_publish", "wiki.draft_post", "wiki.draft_status", "wiki.comment_post", "wiki.favorite_add", "wiki.favorite_remove", "wiki.link_start", "wiki.article_read", "wiki.categories_list", "wiki.comments_list", "wiki.favorites_list", "wiki.quiz_get", "wiki.quiz_submit", "wiki.article_history", "wiki.media_list", "wiki.profile_read", "wiki.space_documents_list", "wiki.space_documents_read", "wiki.space_documents_write", "wiki.space_documents_delete"] },
   { id: "quantum-search", name: "Quantum Search (Android)", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "navigateur Android", access: "APK public, données locales, appareil à lier pour piloter", mcp: ["search.status", "search.capabilities", "search.device_status", "search.pairing_start", "search.pairing_status", "search.live_view_token", "search.device_revoke", "search.session_control", "search.live_events", "search.command_status", "search.tabs_list", "search.tab_read", "search.tab_screenshot", "search.page_snapshot", "search.fetch_content", "search.run_start", "search.run_status", "search.runs_list", "search.run_control", "search.runs_batch_status", "search.runs_batch_cancel", "search.page_search", "search.history_search", "search.bookmarks_list", "search.tab_open", "search.tab_navigate", "search.tab_close", "search.web_search", "search.page_click", "search.page_type", "search.page_scroll", "search.bookmark_add", "search.bookmark_remove"] },
+  { id: "yourcut", name: "YourCut AI by Quantum", url: YOURCUT_REPO, kind: "studio de montage IA (Montage/Effets/Audio, alpha)", access: "alpha, code public sur GitHub, aucun backend hébergé ni installeur stable ; backend local lié requis derrière ce MCP unique (jamais un serveur séparé à connecter); sans appareil lié, yourcut_not_linked ; scopes quantum:yourcut:read/write, approbation du plan exact en plus du scope pour écrire", mcp: ["yourcut.status", "yourcut.device_status", "yourcut.project_list", "yourcut.project_get", "yourcut.timeline_get", "yourcut.asset_list", "yourcut.history_list", "yourcut.render_status", "yourcut.qa_report", "yourcut.pairing_start", "yourcut.plan_preview", "yourcut.plan_apply"], planned_mcp: [...YOURCUT_TOOLS_READ, ...YOURCUT_TOOLS_WRITE].filter((t) => !["yourcut.status", "yourcut.device_status", "yourcut.project_list", "yourcut.project_get", "yourcut.timeline_get", "yourcut.asset_list", "yourcut.history_list", "yourcut.render_status", "yourcut.qa_report", "yourcut.pairing_start", "yourcut.plan_preview", "yourcut.plan_apply"].includes(t)), scopes: YOURCUT_SCOPES, repo: YOURCUT_REPO, backend: "local", backend_linked: false, status: "alpha_local_only", status_check: "local" },
   { id: "hub", name: "Hub skills Quantum", url: null, kind: "skills", access: "repo privé, index via MCP", mcp: ["hub.skills_search"] },
   { id: "releases", name: "Quantum Releases", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "releases", access: "public GitHub", mcp: ["releases.latest", "releases.list", "releases.download_link"] },
   { id: "quantum-mcp", name: "Quantum MCP", url: "https://quantum-mcp-nlox.vercel.app/mcp", kind: "mcp", access: "OAuth compte Quantum, Tout accepter/Choisir/Tout refuser", mcp: ["ecosystem.guide", "ecosystem.parity", "ecosystem.services", "ecosystem.status", "ecosystem.whoami"] },
@@ -100,6 +113,7 @@ async function ecosystemStatusUncached(fetchImpl, now) {
   const byUrl = new Map();
   const checkUrl = (s) => {
     if (!byUrl.has(s.url)) byUrl.set(s.url, (async () => {
+    if (s.status_check === "local") return { id: s.id, name: s.name, url: s.url, ok: true, status: "local_backend_not_linked", http_status: null, latency_ms: 0, note: "Backend local YourCut: aucun service hébergé, appareil à lier via yourcut.pairing_start." };
     const started = now();
     try {
       const res = await fetchImpl(s.url, { signal: AbortSignal.timeout(8000) });
@@ -147,6 +161,23 @@ export function searchStatus() {
     latest_known_release: { version: "0.3.0", build: 93, published_at: "2026-12-17", download: "https://github.com/deathminecraftyt-a11y/Quantum-Releases" },
     device_linked: false,
     note: "Aucun appareil lié au MCP pour l'instant : lecture/pilotage des onglets indisponibles tant que l'appairage (QR/compte Quantum) n'est pas fait dans l'app. Données locales (historique, favoris, QSYNC1) jamais exposées sans liaison.",
+  };
+}
+
+export function yourcutStatus() {
+  return {
+    service: "yourcut",
+    name: "YourCut AI by Quantum",
+    repo: YOURCUT_REPO,
+    status: "alpha_local_only",
+    modules: ["Montage (yourcut-montage)", "Effets (yourcut-effets)", "Audio (yourcut-audio)", "Noyau IA (yourcut/)"],
+    backend: "local",
+    backend_linked: false,
+    scopes: YOURCUT_SCOPES,
+    tools_read: YOURCUT_TOOLS_READ,
+    tools_write: YOURCUT_TOOLS_WRITE,
+    tools_exposed_in_unique_mcp: [],
+    note: "Alpha publique en construction : pas de version stable, pas d'installeur public recommandé, aucun backend hébergé. Le backend est le serveur MCP local stdio de YourCut (aucun port réseau), lecture seule par défaut ; les écritures IA ne sont pas encore branchées et sont refusées proprement plutôt que simulées. Aucun backend local n'est lié au MCP unique pour l'instant : les outils yourcut.* ci-dessus sont le catalogue classé côté YourCut (scopes quantum:yourcut:read/write, write inclut read), pas des outils appelables ici. Scope ≠ approbation : toute écriture exigera en plus l'approbation explicite du plan exact (hash), approbation renforcée pour import/rendu/voix/export/création de projet.",
   };
 }
 
