@@ -13,7 +13,7 @@
 // request; Chat POSTs back a 2-minute signed assertion to /bridge/callback.
 // Both the bridge request and the assertion are single-use via the store.
 import { sign, verify, pkceMatches, isValidCodeChallenge, newId, hashId } from "./tokens.js";
-import { SCOPES, SCOPE_LABELS, TOOLS, toolByName, runTool, loadSkillsIndex, validateToolArguments, hasScope } from "./tools.js";
+import { SCOPES as TOOL_SCOPES, SCOPE_LABELS as TOOL_SCOPE_LABELS, TOOLS, toolByName, runTool, loadSkillsIndex, validateToolArguments, hasScope } from "./tools.js";
 import { wikiWriteConfigFromEnv } from "./wiki-write.js";
 import { createStore, StoreError, storeHealth } from "./store.js";
 import {
@@ -24,6 +24,64 @@ import { GUIDE_MARKDOWN, PARITY, SERVER_INSTRUCTIONS } from "./guide.js";
 import { RateLimiter, DEFAULT_RATE_LIMITS, MAX_BATCH } from "./rate-limit.js";
 import { createSearchDeviceService, SearchDeviceError } from "./search-device.js";
 import { publicPageHeaders, renderAuthorizeErrorPage, renderLandingPage } from "./public-page.js";
+
+// ---- Scopes YourCut (consentement) -------------------------------------------
+// Le catalogue de tools.js fait foi ; on y fusionne quantum:yourcut:read/write
+// (dédupliqués, ordre du catalogue : lectures groupées, écritures groupées,
+// quantum:full en dernier) pour que le consentement, les well-known, l'émission
+// et la vérification des jetons couvrent YourCut même si tools.js ne les déclare
+// pas encore. scopeImplies (tools.js) couvre déjà write->read et full->yourcut.
+const SCOPES = (() => {
+  const scopes = [...TOOL_SCOPES];
+  const insertAfter = (scope, anchor) => {
+    if (scopes.includes(scope)) return;
+    const at = scopes.indexOf(anchor);
+    scopes.splice(at === -1 ? scopes.length : at + 1, 0, scope);
+  };
+  insertAfter("quantum:yourcut:read", "quantum:search:read");
+  insertAfter("quantum:yourcut:write", "quantum:search:write");
+  return scopes;
+})();
+const SCOPE_LABELS = {
+  ...TOOL_SCOPE_LABELS,
+  "quantum:yourcut:read": TOOL_SCOPE_LABELS["quantum:yourcut:read"] ??
+    "Lire l'état de YourCut sur l'appareil lié (version, appareil lié, tâches)",
+  "quantum:yourcut:write": TOOL_SCOPE_LABELS["quantum:yourcut:write"] ??
+    "Piloter YourCut sur l'appareil lié, avec approbation sur l'appareil (inclut la lecture YourCut)",
+  // quantum:full doit nommer YourCut, sinon le consentement sous-déclare l'accès.
+  "quantum:full":
+    "Accès complet Quantum : lecture et écriture de tous les services (hub, releases, chat, wiki, search, yourcut, écosystème)",
+};
+
+// ---- Relais YourCut (appairage + appareil) -----------------------------------
+// Interface attendue de ./yourcut-device.js (miroir de search-device.js) :
+//   createYourCutDeviceService({ store, now, baseUrl }) -> {
+//     pairingStart(subject), deviceStatus(subject), dispatch(subject, action, args, opts),
+//     pairingClaim(code, { deviceName, appVersion, backendVersion, platform, capabilities }),
+//     authenticateDevice(deviceId, token) -> device | null,
+//     poll(device), reportResult(device, commandId, { ok, data, error, events }),
+//   } (alias courts claim/result acceptés aussi)
+//   YourCutDeviceError(code, message) pour les erreurs typées sûres.
+// Le module est livré en parallèle : tant qu'il est absent, l'import optionnel
+// ci-dessous laisse le reste du serveur fonctionner et les routes YourCut
+// répondent 503 (fail-closed, jamais de faux succès, ctx.yourcutDevice = null).
+// Toute autre erreur d'import (dépendance cassée dans le module) est relancée :
+// on ne masque pas un module présent mais défectueux.
+let createYourCutDeviceService = null;
+let YourCutDeviceError = null;
+try {
+  const yourcutModule = await import("./yourcut-device.js");
+  createYourCutDeviceService =
+    yourcutModule.createYourCutDeviceService ??
+    yourcutModule.createYourcutDeviceService ??
+    yourcutModule.createYourCutService ??
+    (typeof yourcutModule.default === "function" ? yourcutModule.default : null);
+  YourCutDeviceError = yourcutModule.YourCutDeviceError ?? yourcutModule.YourcutDeviceError ?? null;
+} catch (err) {
+  const missingModule = err?.code === "ERR_MODULE_NOT_FOUND" &&
+    String(err?.message ?? "").includes("yourcut-device.js");
+  if (!missingModule) throw err;
+}
 
 const MAX_BODY = 256 * 1024;
 const MAX_REDIRECT_URIS = 10;
@@ -126,6 +184,15 @@ export function createApp(options = {}) {
   // Relais Quantum Search (appairage + navigation directe). baseUrl résolu
   // par requête pour le QR : le service est créé paresseusement avec le base.
   const searchDeviceFor = (base) => store ? createSearchDeviceService({ store, now, baseUrl: base }) : null;
+  // Relais YourCut, même modèle : service sans état créé par requête avec le
+  // base (URL de claim du QR). Instance injectable (tests/intégration) via
+  // options.yourcutDevice ; null si le module ou le store est absent.
+  const injectedYourcutDevice = options.yourcutDevice ?? options.yourcutDeviceService ?? null;
+  const yourcutDeviceFor = (base) => injectedYourcutDevice ??
+    (store && createYourCutDeviceService
+      ? createYourCutDeviceService({ store, now, baseUrl: base })
+      : null);
+  const yourcutRelayConfigured = Boolean(injectedYourcutDevice || createYourCutDeviceService);
 
   // Liaison Wiki-AI : fail-closed. Le service n'existe que si l'inspection
   // complète passe (Upstash + clé dédiée distincte + compte dédié). Le mot
@@ -1033,6 +1100,7 @@ export function createApp(options = {}) {
               fetchImpl, skillsIndex, chatBase, now, wikiWrite: effectiveWikiWrite,
               wikiLinkStart: (args, subject) => wikiLinkStart(args, subject, base),
               searchDevice: searchDeviceFor(base),
+              yourcutDevice: yourcutDeviceFor(base),
               subject: claims.sub, scopes: grantedScopes,
             });
             return result({
@@ -1114,6 +1182,7 @@ export function createApp(options = {}) {
         store_latency_ms: deep.latencyMs ?? null,
         store_health_cached: deep.cached === true,
         wiki_link_configured: wikiLinkConfigured,
+        yourcut_relay_configured: yourcutRelayConfigured,
       });
     }
     if (!secretOk || storeConfigError) {
@@ -1379,6 +1448,81 @@ export function createApp(options = {}) {
           return json(base, 404, { error: "not_found" });
         } catch (err) {
           if (err instanceof SearchDeviceError) return oauthError(base, 400, err.code, err.message);
+          throw err;
+        }
+      }
+
+      // ---- Relais YourCut (appairage + appareil) ---------------------------
+      // Miroir du relais Quantum Search : sortant uniquement côté app locale,
+      // aucun port ouvert sur l'appareil. POST /yourcut/pair/claim : le code
+      // d'appairage à usage unique est la preuve, l'app reçoit son jeton
+      // d'appareil (hashé côté service). POST /yourcut/device/poll|result :
+      // jeton d'appareil en Bearer + device_id, vérifiés par le service
+      // (authenticateDevice) avant toute délivrance/acceptation. Pas de
+      // cookie => pas de surface CSRF ; pas d'Origin exigée (app native,
+      // comme Search). Corps JSON borné par MAX_BODY, champs validés ici,
+      // rate-limit par IP comme le relais Search.
+      if (path === "/yourcut/pair/claim" || path.startsWith("/yourcut/device/")) {
+        if (method !== "POST") return methodNotAllowed("POST");
+        const svc = yourcutDeviceFor(base);
+        if (!svc) {
+          return oauthError(base, 503, "server_error",
+            "Relais YourCut non branché sur ce serveur (module yourcut-device absent ou store indisponible)");
+        }
+        const limit = await rateCheck(`yourcut-relay:${ipKey(ip)}`, rateLimits.mcpToolCall);
+        if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+        const { data, error } = parseBody(lower, body, ["application/json"]);
+        if (error || !isPlainObject(data)) return oauthError(base, 400, "invalid_request", "JSON invalide");
+        try {
+          if (path === "/yourcut/pair/claim") {
+            const claim = svc.pairingClaim ?? svc.claim;
+            if (typeof claim !== "function") {
+              return oauthError(base, 503, "server_error", "Relais YourCut incomplet (pairingClaim absent)");
+            }
+            if (!boundedString(data.code, 32)) return oauthError(base, 400, "invalid_request", "code requis");
+            return json(base, 200, await claim.call(svc, data.code, {
+              deviceName: data.device_name, appVersion: data.app_version,
+              backendVersion: data.backend_version, platform: data.platform,
+              capabilities: data.capabilities }));
+          }
+          // Authentification appareil : fail-closed si le service ne sait pas
+          // vérifier le jeton — jamais de poll/result sans authentification.
+          const authenticateDevice = svc.authenticateDevice ?? svc.authenticate;
+          if (typeof authenticateDevice !== "function") {
+            return oauthError(base, 503, "server_error", "Relais YourCut incomplet (authenticateDevice absent)");
+          }
+          const auth = lower.authorization ?? "";
+          const token = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
+          if (!boundedString(data.device_id, 100) || !boundedString(token, 512)) {
+            return oauthError(base, 401, "invalid_token", "Appareil inconnu, révoqué ou jeton invalide");
+          }
+          const device = await authenticateDevice.call(svc, data.device_id, token);
+          if (!device) return oauthError(base, 401, "invalid_token", "Appareil inconnu, révoqué ou jeton invalide");
+          if (path === "/yourcut/device/poll") {
+            if (typeof svc.poll !== "function") {
+              return oauthError(base, 503, "server_error", "Relais YourCut incomplet (poll absent)");
+            }
+            return json(base, 200, await svc.poll(device, {
+              capabilities: data.capabilities, appVersion: data.app_version }));
+          }
+          if (path === "/yourcut/device/result") {
+            const reportResult = svc.reportResult ?? svc.result;
+            if (typeof reportResult !== "function") {
+              return oauthError(base, 503, "server_error", "Relais YourCut incomplet (reportResult absent)");
+            }
+            if (!boundedString(data.command_id, 100)) return oauthError(base, 400, "invalid_request", "command_id requis");
+            return json(base, 200, await reportResult.call(svc, device, data.command_id, {
+              ok: data.ok === true, data: data.data, error: data.error, events: data.events }));
+          }
+          return json(base, 404, { error: "not_found" });
+        } catch (err) {
+          if (err instanceof StoreError) throw err; // -> 503 store, jamais masqué en 400
+          const typed = (YourCutDeviceError && err instanceof YourCutDeviceError) ||
+            (typeof err?.code === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(err.code));
+          if (typed) {
+            return oauthError(base, 400, err.code,
+              String(err.message ?? "requête YourCut refusée").slice(0, 300));
+          }
           throw err;
         }
       }
