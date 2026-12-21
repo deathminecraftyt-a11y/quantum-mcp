@@ -13,8 +13,8 @@ import { dirname, join } from "node:path";
 import { ecosystemGuide, ecosystemParity } from "./guide.js";
 import { wikiSpacesList, wikiSpaceRead, ecosystemServices, ecosystemStatus, searchStatus, searchCapabilities, chatFeatures, wikiDraftPropose, WIKI_SPACES } from "./ecosystem.js";
 import { wikiArticlePublish, wikiDraftPost, wikiDraftStatus, wikiCommentPost, wikiFavorite } from "./wiki-write.js";
-import { isChatWriteTool, runChatWriteTool, CHAT_MODELS, CHAT_EFFORTS, CONVERSATION_ID_PATTERN, IDEMPOTENCY_KEY_PATTERN, APPROVAL_HASH_PATTERN, JOB_ID_PATTERN } from "./chat-write.js";
-import { QUANTUM_MODEL_CATALOGUE } from "../../packages/service-tools/src/chat-models.js";
+import { isChatWriteTool, runChatWriteTool, chatBridgeCall, CHAT_MODELS, CHAT_EFFORTS, CONVERSATION_ID_PATTERN, IDEMPOTENCY_KEY_PATTERN, APPROVAL_HASH_PATTERN, JOB_ID_PATTERN } from "./chat-write.js";
+import { QUANTUM_MODEL_CATALOGUE, describeUpstreamModel } from "../../packages/service-tools/src/chat-models.js";
 
 export const SCOPES = [
   "quantum:hub:read",
@@ -115,9 +115,9 @@ export const TOOLS = [
   },
   {name:"releases.list",title:"Releases Quantum",description:"List public Quantum releases. Read-only.",scope:"quantum:releases:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
   {name:"releases.download_link",title:"Téléchargement release",description:"Find a Quantum release asset download link. Read-only.",scope:"quantum:releases:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{asset:{type:"string",minLength:1,maxLength:200},tag:{type:"string",maxLength:100}},required:["asset"],additionalProperties:false}},
-  {name:"chat.models_list",title:"Modèles Quantum Chat",description:"List Quantum Chat models. The live /api/models endpoint requires Quantum account auth which the MCP does not carry: then this returns the static house catalogue explicitly flagged source=static_catalogue_fallback, upstream_available=false (never claim it is the live account list). Upstream provider ids (e.g. openrouter/free) carry quantum_model=null, model_kind=upstream_provider; house ids are nano, zenith-4.2, k3-pro, ultra, astra. Read-only.",scope:"quantum:chat:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
+  {name:"chat.models_list",title:"Modèles Quantum Chat",description:"List Quantum Chat models. With a linked Quantum account and quantum:chat:read, first tries the signed Chat bridge action models.list (source=quantum_chat_bridge, upstream_available=true). Otherwise (no subject/chat scope, bridge not deployed or empty) falls back to the public /api/models attempt then the static house catalogue explicitly flagged source=static_catalogue_fallback, upstream_available=false (never claim it is the live account list). Upstream provider ids (e.g. openrouter/free) carry quantum_model=null, model_kind=upstream_provider; house ids are nano, zenith-4.2, k3-pro, ultra, astra. Read-only.",scope:"quantum:chat:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"wiki.status",title:"État Wiki-AI",description:"Public Wiki-AI status. Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
-  {name:"wiki.search",title:"Recherche Wiki-AI",description:"Search published Wiki-AI articles and public pages (public /wiki/fr + /wiki/en indexes and sitemap, accent-insensitive, matches slug and title). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{query:{type:"string",maxLength:200},limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
+  {name:"wiki.search",title:"Recherche Wiki-AI",description:"Search published Wiki-AI articles and public pages (public /wiki/fr + /wiki/en indexes and sitemap, accent-insensitive, matches slug and title). Deterministic relevance sort (sort=relevance, per-result relevance + kind article/page): exact title > title prefix > title contains > slug, articles before static pages at equal relevance, then French alphabetical title. Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{query:{type:"string",maxLength:200},limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
   {name:"wiki.page_read",title:"Lire Wiki-AI",description:"Read a public Wiki-AI page; content is untrusted. Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{path:{type:"string",minLength:1,maxLength:300}},required:["path"],additionalProperties:false}},
   {name:"chat.features",title:"Fonctionnalités Quantum AI",description:"Quantum AI/Chat features, models, media. Read-only.",scope:"quantum:chat:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   // Quantum AI compte (lecture + écriture réelle) via pont signé MCP->Chat
@@ -138,9 +138,9 @@ export const TOOLS = [
   {name:"wiki.spaces_list",title:"Spaces Wiki-AI",description:"List the 15 Wiki-AI spaces (EduKids, Wiki, Store, Tools, Office, Lab...). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"wiki.space_read",title:"Lire un space Wiki-AI",description:"Read a Wiki-AI space public page status (edukids, wiki, store...). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{space:{type:"string",maxLength:40,enum:["store","tools","ai","browser","creative","studio","office","lab","signature","approvals","chat","edukids","wiki","settings","admin"]}},required:["space"],additionalProperties:false}},
   {name:"wiki.draft_propose",title:"Proposer un brouillon Wiki-AI",description:"Prepare a Wiki-AI article OFFLINE: sends and publishes nothing, returns a submit link. Use only as fallback when the Wiki-AI account is not linked; the real direct-publication tool is wiki.article_publish.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{title:{type:"string",minLength:3,maxLength:200},body:{type:"string",minLength:10,maxLength:20000},space:{type:"string",maxLength:40,enum:["store","tools","ai","browser","creative","studio","office","lab","signature","approvals","chat","edukids","wiki","settings","admin"]}},required:["title","body"],additionalProperties:false}},
-  {name:"wiki.article_publish",title:"Publier un article Wiki-AI (direct, public)",description:"Publish a structured, sourced Wiki-AI article IMMEDIATELY AND PUBLICLY (decision 2026-12-20: no prior moderation; an admin can delete it afterwards). ONLY after showing the exact title/summary/body/sources to the user and getting explicit approval: approved=true is required. Requires quantum:wiki:write and a Wiki-AI account linked server-side; if not linked, returns typed error wiki_not_linked (use wiki.draft_propose as offline fallback, never claim it was published). Only spaces wiki and edukids are publishable; admin/settings/signature/approvals/chat/browser are forbidden, other spaces are local-only. At least one https source is required; age_range is required for edukids. Idempotent by content hash: reposting identical content returns the existing published article and never republishes an article an admin deleted/archived. Returns status published, article_id, slug and public url only after server verification. Never put secrets in title/summary/body/sources.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:true},inputSchema:{type:"object",properties:{approved:{type:"boolean"},title:{type:"string",minLength:3,maxLength:200},summary:{type:"string",minLength:10,maxLength:500},body:{type:"string",minLength:20,maxLength:20000},space:{type:"string",maxLength:40,enum:["store","tools","ai","browser","creative","studio","office","lab","signature","approvals","chat","edukids","wiki","settings","admin"]},lang:{type:"string",enum:["fr","en"]},age_range:{type:"string",enum:["6-8","9-11","12-14","15+"]},comment:{type:"string",maxLength:200},sources:{type:"array",minItems:1,maxItems:20,items:{type:"object",properties:{approved:{type:"boolean"},title:{type:"string",maxLength:300},url:{type:"string",maxLength:500}},required:["url"]}}},required:["approved","title","summary","body","sources"],additionalProperties:false},outputSchema:{type:"object",properties:{status:{type:"string"},posted:{type:"boolean"},published:{type:"boolean"},deduplicated:{type:"boolean"},article_id:{type:["string","null"]},revision_id:{type:"string"},space:{type:["string","null"]},title:{type:["string","null"]},lang:{type:["string","null"]},slug:{type:["string","null"]},url:{type:["string","null"]},hash:{type:"string"},admin_can_delete:{type:"boolean"},note:{type:"string"}},required:["status","posted","published","revision_id"],additionalProperties:true}},
-  {name:"wiki.draft_post",title:"Publier un article Wiki-AI (alias déprécié de wiki.article_publish)",description:"DEPRECATED ALIAS of wiki.article_publish with identical behaviour: publishes IMMEDIATELY AND PUBLICLY after explicit approval (approved=true), no prior moderation, an admin can delete it afterwards. Prefer wiki.article_publish. Same scope, linked-account, spaces, sources, idempotency and secret rules.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:true},inputSchema:{type:"object",properties:{approved:{type:"boolean"},title:{type:"string",minLength:3,maxLength:200},summary:{type:"string",minLength:10,maxLength:500},body:{type:"string",minLength:20,maxLength:20000},space:{type:"string",maxLength:40,enum:["store","tools","ai","browser","creative","studio","office","lab","signature","approvals","chat","edukids","wiki","settings","admin"]},lang:{type:"string",enum:["fr","en"]},age_range:{type:"string",enum:["6-8","9-11","12-14","15+"]},comment:{type:"string",maxLength:200},sources:{type:"array",minItems:1,maxItems:20,items:{type:"object",properties:{approved:{type:"boolean"},title:{type:"string",maxLength:300},url:{type:"string",maxLength:500}},required:["url"]}}},required:["approved","title","summary","body","sources"],additionalProperties:false},outputSchema:{type:"object",properties:{status:{type:"string"},posted:{type:"boolean"},published:{type:"boolean"},deduplicated:{type:"boolean"},article_id:{type:["string","null"]},revision_id:{type:"string"},space:{type:["string","null"]},title:{type:["string","null"]},lang:{type:["string","null"]},slug:{type:["string","null"]},url:{type:["string","null"]},hash:{type:"string"},admin_can_delete:{type:"boolean"},note:{type:"string"}},required:["status","posted","published","revision_id"],additionalProperties:true}},
-  {name:"wiki.draft_status",title:"Statut d'un article Wiki-AI publié",description:"Read the real status of a Wiki-AI article/revision published with wiki.article_publish, under the linked account: published=true only if the article currently exists with status published (false if an admin deleted/archived it or staging never published). Requires quantum:wiki:write.",scope:"quantum:wiki:write",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{revision_id:{type:"string",minLength:36,maxLength:36}},required:["revision_id"],additionalProperties:false},outputSchema:{type:"object",properties:{revision_id:{type:"string"},status:{type:"string"},title:{type:"string"},published:{type:"boolean"}},required:["revision_id","status"],additionalProperties:true}},
+  {name:"wiki.article_publish",title:"Publier un article Wiki-AI (direct, public)",description:"Publish a structured, sourced Wiki-AI article IMMEDIATELY AND PUBLICLY (decision 2026-12-20: no prior moderation; an admin can delete it afterwards). ONLY after showing the exact title/summary/body/sources to the user and getting explicit approval: approved=true is required. Requires quantum:wiki:write and a Wiki-AI account linked server-side; if not linked, returns typed error wiki_not_linked (use wiki.draft_propose as offline fallback, never claim it was published). Only spaces wiki and edukids are publishable; admin/settings/signature/approvals/chat/browser are forbidden, other spaces are local-only. At least one https source is required; age_range is required for edukids. Idempotent by content hash: reposting identical content returns the existing published article and never republishes an article an admin deleted/archived. Returns status published, article_id, slug and public url only after server verification. Never put secrets in title/summary/body/sources.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:true},inputSchema:{type:"object",properties:{approved:{type:"boolean"},title:{type:"string",minLength:3,maxLength:200},summary:{type:"string",minLength:10,maxLength:500},body:{type:"string",minLength:20,maxLength:20000},space:{type:"string",maxLength:40,enum:["store","tools","ai","browser","creative","studio","office","lab","signature","approvals","chat","edukids","wiki","settings","admin"]},lang:{type:"string",enum:["fr","en"]},age_range:{type:"string",enum:["6-8","9-11","12-14","15+"]},comment:{type:"string",maxLength:200},sources:{type:"array",minItems:1,maxItems:20,items:{type:"object",properties:{approved:{type:"boolean"},title:{type:"string",maxLength:300},url:{type:"string",maxLength:500}},required:["url"]}}},required:["approved","title","summary","body","sources"],additionalProperties:false},outputSchema:{type:"object",properties:{status:{type:"string"},posted:{type:"boolean"},published:{type:"boolean"},deduplicated:{type:"boolean"},article_id:{type:["string","null"]},revision_id:{type:"string"},space:{type:["string","null"]},title:{type:["string","null"]},lang:{type:["string","null"]},slug:{type:["string","null"]},url:{type:["string","null"]},hash:{type:"string"},admin_can_delete:{type:"boolean"},human_validated:{type:"boolean"},moderation:{type:"string"},note:{type:"string"}},required:["status","posted","published","revision_id"],additionalProperties:true}},
+  {name:"wiki.draft_post",title:"Publier un article Wiki-AI (alias déprécié de wiki.article_publish)",description:"DEPRECATED ALIAS of wiki.article_publish with identical behaviour: publishes IMMEDIATELY AND PUBLICLY after explicit approval (approved=true), no prior moderation, an admin can delete it afterwards. Prefer wiki.article_publish. Same scope, linked-account, spaces, sources, idempotency and secret rules.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:true},inputSchema:{type:"object",properties:{approved:{type:"boolean"},title:{type:"string",minLength:3,maxLength:200},summary:{type:"string",minLength:10,maxLength:500},body:{type:"string",minLength:20,maxLength:20000},space:{type:"string",maxLength:40,enum:["store","tools","ai","browser","creative","studio","office","lab","signature","approvals","chat","edukids","wiki","settings","admin"]},lang:{type:"string",enum:["fr","en"]},age_range:{type:"string",enum:["6-8","9-11","12-14","15+"]},comment:{type:"string",maxLength:200},sources:{type:"array",minItems:1,maxItems:20,items:{type:"object",properties:{approved:{type:"boolean"},title:{type:"string",maxLength:300},url:{type:"string",maxLength:500}},required:["url"]}}},required:["approved","title","summary","body","sources"],additionalProperties:false},outputSchema:{type:"object",properties:{status:{type:"string"},posted:{type:"boolean"},published:{type:"boolean"},deduplicated:{type:"boolean"},article_id:{type:["string","null"]},revision_id:{type:"string"},space:{type:["string","null"]},title:{type:["string","null"]},lang:{type:["string","null"]},slug:{type:["string","null"]},url:{type:["string","null"]},hash:{type:"string"},admin_can_delete:{type:"boolean"},human_validated:{type:"boolean"},moderation:{type:"string"},note:{type:"string"}},required:["status","posted","published","revision_id"],additionalProperties:true}},
+  {name:"wiki.draft_status",title:"Statut d'un article Wiki-AI publié",description:"Read the real public status of a Wiki-AI article/revision published with wiki.article_publish, under the linked account. status is normalized to published/pending/deleted/archived (never the internal revision state approved, and reviewed_at/review_note are never exposed: they do NOT mean a human reviewed it). revision_status is the internal staging state only. For MCP-published articles human_validated=false and moderation=direct_publication_no_prior_human_review (direct public publication, no prior human review; an admin can delete afterwards). published=true only if the article currently exists with status published. Requires quantum:wiki:write.",scope:"quantum:wiki:write",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{revision_id:{type:"string",minLength:36,maxLength:36}},required:["revision_id"],additionalProperties:false},outputSchema:{type:"object",properties:{revision_id:{type:"string"},status:{type:"string",enum:["published","pending","deleted","archived"]},revision_status:{type:["string","null"]},article_status:{type:["string","null"]},title:{type:["string","null"]},published:{type:"boolean"},human_validated:{type:["boolean","null"]},moderation:{type:"string"},article_id:{type:["string","null"]},slug:{type:["string","null"]},url:{type:["string","null"]},lang:{type:["string","null"]},kind:{type:["string","null"]},created_at:{type:["string","null"]},updated_at:{type:["string","null"]},note:{type:"string"}},required:["revision_id","status","published","human_validated","moderation"],additionalProperties:true}},
   {name:"wiki.comment_post",title:"Commenter un article Wiki-AI (approuvé)",description:"Post a comment on a PUBLISHED Wiki-AI article under the linked account. A comment is visible immediately, so ONLY call after showing the exact text to the user and getting explicit approval (approved=true); otherwise returns approval_required. Requires quantum:wiki:write. Never include secrets.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36},body:{type:"string",minLength:1,maxLength:2000},approved:{type:"boolean"}},required:["article_id","body","approved"],additionalProperties:false},outputSchema:{type:"object",properties:{posted:{type:"boolean"},comment_id:{type:["string","null"]},article_id:{type:"string"},hidden:{type:"boolean"}},required:["posted","article_id"],additionalProperties:true}},
   {name:"wiki.favorite_add",title:"Ajouter un favori Wiki-AI",description:"Add a published Wiki-AI article to the linked account favorites. Idempotent. Requires quantum:wiki:write.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36}},required:["article_id"],additionalProperties:false},outputSchema:{type:"object",properties:{favorite:{type:"boolean"},article_id:{type:"string"},already:{type:"boolean"}},required:["favorite","article_id"],additionalProperties:true}},
   {name:"wiki.favorite_remove",title:"Retirer un favori Wiki-AI",description:"Remove a Wiki-AI article from the linked account favorites. Idempotent. Requires quantum:wiki:write.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36}},required:["article_id"],additionalProperties:false},outputSchema:{type:"object",properties:{favorite:{type:"boolean"},article_id:{type:"string"},removed:{type:"boolean"}},required:["favorite","article_id"],additionalProperties:true}},
@@ -176,6 +176,7 @@ export const TOOLS = [
   {name:"ecosystem.guide",title:"Guide obligatoire IA",description:"OBLIGATOIRE: read first. Full guide to use the whole Quantum ecosystem (commands, scopes, security, forbidden actions). Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"ecosystem.parity",title:"Parité utilisateur Quantum",description:"Everything the AI can do like the user in Quantum AI, Wiki-AI spaces and Quantum Search: available now, parity target, forbidden. Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"ecosystem.status",title:"État écosystème Quantum",description:"Live status check of all public Quantum services. Read-only.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
+  {name:"ecosystem.whoami",title:"Qui suis-je (compte Quantum lié)",description:"Who the MCP authorization belongs to, read-only. Always returns the OAuth subject, client_id and granted/effective scopes from the token. If quantum:chat:read is also granted, tries the signed Chat bridge action account.whoami for the real Quantum account identity (identity_source=quantum_chat_bridge, whitelisted fields only); without chat scope or if the bridge is unavailable, account=null and identity_source=mcp_token_only — never invent a name/email. Also reports known linked services without side effects: Wiki-AI server link state (dedicated account, no email/token) and Quantum Search device link state (count only). Requires quantum:ecosystem:read.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
 ];
 
 
@@ -247,6 +248,7 @@ const OUTPUT_SCHEMAS = {
   "chat.models_list": _obj({
     total: _I, source: _S, upstream_available: _B, note: _S,
     upstream_error: _obj({ code: _S, http_status: _IN }),
+    bridge_error: _obj({ code: _S, http_status: _IN }),
     models: _arr(_obj({
       endpoint: _S, model: _S, name: _S, default: _B,
       quantum_model: _SN, upstream_model: _SN, model_kind: _S,
@@ -266,8 +268,9 @@ const OUTPUT_SCHEMAS = {
     baseUrl: _S, reachable: _B, title: _S, description: _S, sitemapUrls: _I,
   }, ["baseUrl", "reachable", "title", "description", "sitemapUrls"]),
   "wiki.search": _obj({
-    total: _I, pages: _arr(_obj({ url: _S, path: _S, title: _SN }, ["url", "path"])),
-  }, ["total", "pages"]),
+    total: _I, sort: _S,
+    pages: _arr(_obj({ url: _S, path: _S, title: _SN, kind: _S, relevance: _S }, ["url", "path"])),
+  }, ["total", "sort", "pages"]),
   "wiki.page_read": _obj({
     url: _S, title: _S, description: _S, text: _S, truncated: _B,
     untrustedContent: _B, note: _S,
@@ -339,6 +342,25 @@ const OUTPUT_SCHEMAS = {
     exemples_regle: _S, approbations: _arr(_S), regles_securite: _arr(_S),
     interdits_absolus: _arr(_S), erreurs: _obj({}), honnetete: _S, mise_a_jour: _arr(_S),
   }, ["version", "obligatoire", "commandes", "exemples", "approbations", "erreurs"]),
+  "ecosystem.whoami": _obj({
+    authenticated: _B, subject: _SN, client_id: _SN,
+    scopes_granted: _arr(_S), scopes_effective: _arr(_S),
+    identity_source: _S,
+    account: { type: ["object", "null"], properties: {
+      id: _SN, name: _SN, username: _SN, email: _SN, role: _SN, roles: _arr(_S), created_at: _SN } },
+    bridge: _obj({ attempted: _B, ok: _B, action: _S, error_code: _SN },
+      ["attempted", "ok", "action", "error_code"]),
+    linked_services: _obj({
+      quantum_chat: _obj({ scope_granted: _B, identity_verified: _B }, ["scope_granted", "identity_verified"]),
+      wiki_ai: _obj({ linked: { type: ["boolean", "null"] }, configured: _B, disabled: _B,
+        generation: _IN, link_scope: _S, status_known: _B },
+        ["linked", "configured", "status_known"]),
+      quantum_search: _obj({ linked: { type: ["boolean", "null"] }, device_linked: { type: ["boolean", "null"] },
+        devices_count: _IN, status_known: _B }, ["linked", "status_known"]),
+    }, ["quantum_chat", "wiki_ai", "quantum_search"]),
+    note: _S,
+  }, ["authenticated", "subject", "client_id", "scopes_granted", "scopes_effective",
+      "identity_source", "account", "bridge", "linked_services", "note"]),
   "ecosystem.parity": _obj({
     objectif: _S, etat_reel: _S,
     projets: _arr(_obj({ id: _S, name: _S, url: _S, disponible_mcp: _arr(_S), parite_cible: _arr(_S) },
@@ -596,6 +618,36 @@ const PROPERTY_DESCRIPTIONS = {
   outil: "Tool name of the example call.",
   arguments: "Example arguments object (placeholders: replace ids/hashes, never run as-is).",
   quand: "When to use this example, and its approval precondition.",
+  authenticated: "true if the MCP token carries a Quantum account subject.",
+  subject: "OAuth subject (Quantum account id) from the MCP token, or null. An id, not a name/email.",
+  client_id: "OAuth client id of the connected AI application, or null when unknown.",
+  scopes_granted: "Scopes exactly as granted in the MCP token.",
+  scopes_effective: "Catalogue scopes the grant covers after implication rules (write includes its read, quantum:full includes all).",
+  identity_source: "quantum_chat_bridge when the real account identity came from the Chat bridge account.whoami; mcp_token_only when only token subject/scopes/client are known (account is then null, never invent identity).",
+  account: "Whitelisted Quantum account identity from the Chat bridge, or null when unavailable/not authorized.",
+  bridge: "Chat bridge identity attempt: attempted, ok, action, safe error_code.",
+  attempted: "true if the bridge call was attempted (needs subject + quantum:chat:read).",
+  error_code: "Safe typed error code, or null.",
+  linked_services: "Known linked services, read without side effects (no token/email/device detail).",
+  quantum_chat: "Quantum Chat link state for this authorization.",
+  wiki_ai: "Wiki-AI server link state (dedicated account linked server-side).",
+  quantum_search: "Quantum Search device link state for this account.",
+  scope_granted: "true if quantum:chat:read (or write/full) is granted.",
+  identity_verified: "true only if the Chat bridge confirmed the account identity.",
+  configured: "true if the Wiki-AI server link is configured on this MCP server.",
+  disabled: "true if the Wiki-AI link kill-switch is on.",
+  link_scope: "Scope of the Wiki-AI link: server_dedicated_account (one authorized account linked server-side, not per-user).",
+  status_known: "true if the link state could actually be read; false means linked is null/unknown, not false.",
+  devices_count: "Number of linked Quantum Search devices, or null when unknown.",
+  username: "Account username, or null.",
+  email: "Account email, or null.",
+  roles: "Account roles reported by the bridge (bounded strings).",
+  human_validated: "Whether a human validated the content before publication (false = direct MCP publication, no prior human review; null = unknown origin).",
+  moderation: "Moderation mode: direct_publication_no_prior_human_review or unknown.",
+  revision_status: "Internal staging revision state only; never proof of human review.",
+  article_status: "Article row status, or null.",
+  sort: "Sort order applied to the results.",
+  relevance: "Relevance tier explaining the result rank.",
 };
 const PROPERTY_DESCRIPTION_OVERRIDES = {
   "chat.conversation_create.title": "Optional title for the new conversation.",
@@ -644,6 +696,24 @@ const PROPERTY_DESCRIPTION_OVERRIDES = {
   "wiki.spaces_list.total": "Number of Wiki-AI spaces (15).",
   "ecosystem.services.total": "Number of services in the catalogue.",
   "chat.models_list.total": "Number of models returned.",
+  "chat.models_list.source": "quantum_chat_bridge (live models via the signed Chat bridge models.list), quantum_chat_api (live /api/models) or static_catalogue_fallback (static house catalogue, NOT the live list).",
+  "chat.models_list.bridge_error": "Why the Chat bridge models.list attempt failed before the fallback (safe error code; http_status usually null). Absent when the bridge was not attempted or succeeded.",
+  "wiki.search.sort": "Sort order applied: relevance (deterministic: exact title > title prefix > title contains > slug, articles before static pages, then French alphabetical title).",
+  "wiki.search.pages.kind": "Result kind: article (published Wiki-AI article from the /wiki/fr|en indexes) or page (static sitemap page).",
+  "wiki.search.pages.relevance": "Why this result ranks here: title_exact, title_prefix, title_contains, slug, match (tokens split across title/slug) or all (empty query).",
+  "wiki.draft_status.status": "Normalized public status: published, pending, deleted or archived. Never the internal revision state (approved) and never proof of human review.",
+  "wiki.draft_status.revision_status": "Internal staging revision state (e.g. approved = the publish RPC ran). Internal only: approved here does NOT mean a human validated the article.",
+  "wiki.draft_status.article_status": "Raw article row status when an article exists, deleted when it is gone, else null.",
+  "wiki.draft_status.human_validated": "false for MCP-published articles (direct publication, no prior human review); null when the origin is not marked MCP (do not conclude a human validated it).",
+  "wiki.draft_status.moderation": "direct_publication_no_prior_human_review for MCP-published articles; unknown otherwise.",
+  "wiki.article_publish.human_validated": "false: published directly and publicly via MCP with no prior human review (admin can delete afterwards).",
+  "wiki.article_publish.moderation": "direct_publication_no_prior_human_review: no human reviewed this article before publication.",
+  "wiki.draft_post.human_validated": "false: published directly and publicly via MCP with no prior human review (admin can delete afterwards).",
+  "wiki.draft_post.moderation": "direct_publication_no_prior_human_review: no human reviewed this article before publication.",
+  "ecosystem.whoami.bridge.action": "Chat bridge action attempted for identity: account.whoami.",
+  "ecosystem.whoami.bridge.ok": "true only if the Chat bridge answered with the account identity.",
+  "ecosystem.whoami.account.name": "Quantum account display name from the Chat bridge, or null. Never invented.",
+  "ecosystem.whoami.account.email": "Quantum account email from the Chat bridge, or null. Never invented; only present with quantum:chat:read and a working bridge.",
   "chat.conversations_list.total": "Number of conversations returned (capped by limit, default 20; no offset pagination).",
   "chat.conversations_search.total": "Number of conversations returned (capped by limit, default 20; no offset pagination).",
   "chat.conversations_list.archived": "Filter: false (default) lists active conversations, true lists archived ones.",
@@ -882,9 +952,180 @@ async function runServiceTool(name,args,ctx){
   const tool=(await pending).find(t=>t.name===name); if(!tool) throw new Error(`unknown tool: ${name}`);
   return tool.handler(args,{subject:ctx.subject??"oauth",scopes:ctx.scopes??[]});
 }
+
+// ---- chat.models_list via pont + ecosystem.whoami ----------------------
+// Le pont signé MCP->Chat (chat-write.js) est le seul canal compte : les
+// actions lecture account.whoami / models.list y sont demandées quand le
+// sujet ET le scope chat sont présents. Tant que Quantum Chat ne les a
+// pas déployées, l'erreur typée du pont est rapportée honnêtement et le
+// repli existant (catalogue statique / identité jeton seul) s'applique :
+// jamais d'identité ni de liste live inventées. Contrat : docs/08.
+const truncStr = (v, max) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+
+/** Whitelist stricte de la réponse pont models.list (aucun champ libre). */
+function sanitizeBridgeModels(data) {
+  const rows = [];
+  const push = (endpoint, entry) => {
+    const rawId = typeof entry === "string" ? entry
+      : entry && typeof entry === "object" ? (entry.id ?? entry.model ?? entry.name) : null;
+    const id = truncStr(typeof rawId === "string" ? rawId : null, 120);
+    if (!id || /\s/.test(id)) return;
+    const described = describeUpstreamModel(id);
+    rows.push({
+      endpoint: truncStr(endpoint, 60) ?? "quantum-chat",
+      model: id,
+      ...(entry && typeof entry === "object" && truncStr(entry.name, 120) && entry.name !== id
+        ? { name: truncStr(entry.name, 120) } : {}),
+      ...(entry && typeof entry === "object" && typeof entry.default === "boolean"
+        ? { default: entry.default } : {}),
+      quantum_model: described.model,
+      upstream_model: described.upstream_model,
+      model_kind: described.model_kind,
+    });
+  };
+  if (Array.isArray(data)) for (const e of data.slice(0, 200)) push("quantum-chat", e);
+  else if (data && typeof data === "object") {
+    if (Array.isArray(data.models)) for (const e of data.models.slice(0, 200)) push((e && typeof e === "object" ? e.endpoint : null) ?? data.endpoint ?? "quantum-chat", e);
+    else for (const [endpoint, list] of Object.entries(data))
+      if (Array.isArray(list)) for (const e of list.slice(0, 100)) push(endpoint, e);
+  }
+  const seen = new Set();
+  return rows.filter((r) => {
+    const k = `${r.endpoint}\n${r.model}`;
+    if (seen.has(k)) return false;
+    seen.add(k); return true;
+  }).slice(0, 200);
+}
+
+async function chatModelsList(args, ctx) {
+  const canBridge = typeof ctx.subject === "string" && ctx.subject &&
+    hasScope(ctx.scopes ?? [], "quantum:chat:read");
+  let bridgeError = null;
+  if (canBridge) {
+    try {
+      const models = sanitizeBridgeModels(await chatBridgeCall("models.list", {}, ctx, { timeoutMs: 15_000 }));
+      if (models.length)
+        return { models, total: models.length, source: "quantum_chat_bridge", upstream_available: true };
+      bridgeError = { code: "UPSTREAM_EMPTY", http_status: null };
+    } catch (err) {
+      bridgeError = {
+        code: typeof err?.code === "string" ? err.code : "UPSTREAM_ERROR",
+        http_status: Number.isInteger(err?.details?.status) ? err.details.status : null,
+      };
+    }
+  }
+  // Repli existant : /api/models public puis catalogue statique signalé.
+  const fallback = await runServiceTool("chat.models_list", args, ctx);
+  if (bridgeError && fallback.source === "static_catalogue_fallback") {
+    return {
+      ...fallback,
+      bridge_error: bridgeError,
+      note: `Liste live indisponible (pont Chat models.list en échec: ${bridgeError.code} ; /api/models exige l'auth du compte Quantum) : catalogue maison statique ci-dessus, pas la liste amont. Ne pas prétendre que ce sont les modèles live du compte.`,
+    };
+  }
+  return fallback;
+}
+
+/** Whitelist stricte de l'identité pont : jamais de champ arbitraire. */
+function sanitizeBridgeAccount(data) {
+  const raw = data?.account ?? data?.user ?? data;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const email = truncStr(raw.email, 320);
+  const account = {
+    id: truncStr(raw.id ?? raw.subject ?? raw.sub, 200),
+    name: truncStr(raw.name ?? raw.display_name ?? raw.displayName, 200),
+    username: truncStr(raw.username, 100),
+    email: email && /^[^\s@]+@[^\s@]+$/.test(email) ? email : null,
+    role: truncStr(raw.role, 60),
+    roles: Array.isArray(raw.roles)
+      ? raw.roles.map((r) => truncStr(r, 60)).filter(Boolean).slice(0, 20) : [],
+    created_at: truncStr(raw.created_at ?? raw.createdAt, 40),
+  };
+  return Object.values(account).some((v) => v !== null && !(Array.isArray(v) && !v.length))
+    ? account : null;
+}
+
+async function ecosystemWhoami(ctx) {
+  const subject = typeof ctx.subject === "string" && ctx.subject ? ctx.subject : null;
+  const scopesGranted = Array.isArray(ctx.scopes) ? ctx.scopes.filter((s) => typeof s === "string") : [];
+  const chatScope = hasScope(scopesGranted, "quantum:chat:read");
+  let account = null;
+  const bridge = { attempted: false, ok: false, action: "account.whoami", error_code: null };
+  if (subject && chatScope) {
+    bridge.attempted = true;
+    try {
+      account = sanitizeBridgeAccount(await chatBridgeCall("account.whoami", {}, ctx, { timeoutMs: 15_000 }));
+      // Défense : une identité pont dont l'id ne correspond pas au sujet
+      // du jeton n'est jamais présentée comme celle de l'utilisateur.
+      if (account?.id && account.id !== subject) account = null;
+      if (account) bridge.ok = true;
+      else bridge.error_code = "UPSTREAM_INVALID_RESPONSE";
+    } catch (err) {
+      bridge.error_code = typeof err?.code === "string" ? err.code : "UPSTREAM_ERROR";
+    }
+  }
+  // Wiki-AI : état de liaison serveur en lecture seule (status() ne
+  // modifie rien) ; jamais l'e-mail ni l'id du compte dédié ici.
+  let wiki = { linked: null, configured: false, disabled: false, generation: null,
+    link_scope: "server_dedicated_account", status_known: false };
+  const wikiLink = ctx.wikiWrite?.wikiLink;
+  if (wikiLink && typeof wikiLink.status === "function") {
+    try {
+      const st = await wikiLink.status();
+      wiki = {
+        linked: st?.linked === true,
+        configured: st?.configured !== false,
+        disabled: st?.disabled === true,
+        generation: Number.isInteger(st?.generation) ? st.generation : null,
+        link_scope: "server_dedicated_account",
+        status_known: true,
+      };
+    } catch {
+      wiki = { ...wiki, configured: true };
+    }
+  }
+  // Quantum Search : deviceStatus est une lecture (aucun dispatch).
+  let search = { linked: null, device_linked: null, devices_count: null, status_known: false };
+  if (subject && ctx.searchDevice && typeof ctx.searchDevice.deviceStatus === "function") {
+    try {
+      const st = await ctx.searchDevice.deviceStatus(subject);
+      const count = Array.isArray(st?.devices) ? st.devices.length : null;
+      search = {
+        linked: st?.device_linked === true,
+        device_linked: st?.device_linked === true,
+        devices_count: count,
+        status_known: true,
+      };
+    } catch { /* inconnu honnête, pas un faux non-lié */ }
+  }
+  return {
+    authenticated: subject !== null,
+    subject,
+    client_id: truncStr(ctx.clientId ?? ctx.client_id, 500),
+    scopes_granted: scopesGranted,
+    scopes_effective: expandScopes(scopesGranted),
+    identity_source: account ? "quantum_chat_bridge" : "mcp_token_only",
+    account,
+    bridge,
+    linked_services: {
+      quantum_chat: { scope_granted: chatScope, identity_verified: bridge.ok },
+      wiki_ai: wiki,
+      quantum_search: search,
+    },
+    note: account
+      ? "Identité du compte Quantum confirmée par le pont Chat (account.whoami) ; scopes = ceux accordés à cette autorisation MCP."
+      : !subject
+        ? "Aucun sujet de compte dans le jeton MCP : identité inconnue, ne rien inventer."
+        : !chatScope
+          ? "Scope quantum:chat:read non accordé : identité limitée au jeton MCP (sujet/scopes/client), aucun nom ni e-mail connu. Reconnecter en autorisant Quantum Chat pour l'identité du compte."
+          : `Pont Chat account.whoami indisponible (${bridge.error_code}) : identité limitée au jeton MCP (sujet/scopes/client), aucun nom ni e-mail inventé.`,
+  };
+}
+
 export async function runTool(name, args = {}, ctx) {
   if (isChatWriteTool(name)) return runChatWriteTool(name, args, ctx);
-  if (["releases.list","releases.download_link","chat.models_list","wiki.status","wiki.search","wiki.page_read"].includes(name)) return runServiceTool(name,args,ctx);
+  if (name === "chat.models_list") return chatModelsList(args, ctx);
+  if (["releases.list","releases.download_link","wiki.status","wiki.search","wiki.page_read"].includes(name)) return runServiceTool(name,args,ctx);
   switch (name) {
     case "hub.skills_search":
       return searchSkills(ctx.skillsIndex ?? [], args.query, clampLimit(args.limit, 20, 50));
@@ -943,6 +1184,7 @@ export async function runTool(name, args = {}, ctx) {
     case "ecosystem.parity": return ecosystemParity();
     case "ecosystem.services": return ecosystemServices();
     case "ecosystem.status": return ecosystemStatus(ctx.fetchImpl, ctx.now);
+    case "ecosystem.whoami": return ecosystemWhoami(ctx);
     default:
       throw new Error(`unknown tool: ${name}`);
   }

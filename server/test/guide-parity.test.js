@@ -216,6 +216,7 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
     ["wiki.spaces_list", {}],
     ["wiki.draft_propose", { title: "Titre test", body: "Corps de test assez long." }],
     ["ecosystem.services", {}], ["ecosystem.guide", {}], ["ecosystem.parity", {}],
+    ["ecosystem.whoami", {}],
     ["search.status", {}], ["search.capabilities", {}],
     ["search.device_status", {}], ["search.pairing_start", {}],
     ["search.live_events", {}], ["search.tabs_list", {}],
@@ -237,8 +238,14 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
   }
 });
 
-test("guide v1.5.0: polling média documenté, plus aucun « aucun polling »", () => {
-  assert.equal(GUIDE_VERSION, "1.5.0");
+test("guide v1.6.0: polling média + whoami/modèles pont/tri/draft_status documentés", () => {
+  assert.equal(GUIDE_VERSION, "1.6.0");
+  assert.ok(GUIDE.commandes.ecosysteme.includes("ecosystem.whoami"));
+  assert.ok(GUIDE.exemples.some((e) => e.outil === "ecosystem.whoami"));
+  const texteGuide = JSON.stringify(GUIDE) + JSON.stringify(PARITY);
+  for (const s of ["account.whoami", "models.list", "quantum_chat_bridge", "sort=relevance",
+    "human_validated=false", "direct_publication_no_prior_human_review", "mcp_token_only"])
+    assert.ok(texteGuide.includes(s), `guide: ${s} absent`);
   const texte = JSON.stringify(GUIDE) + JSON.stringify(PARITY) + GUIDE_MARKDOWN;
   for (const n of ["chat.image_status", "chat.video_status"]) {
     assert.ok(GUIDE.commandes.quantum_ai.includes(n), n);

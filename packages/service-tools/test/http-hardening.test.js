@@ -41,3 +41,20 @@ test("decodeEntities hors plage ne lève pas", () => {
   assert.equal(decodeEntities("&#x110000;"), "&#x110000;");
   assert.equal(decodeEntities("caf&#233;"), "café");
 });
+
+test("decodeEntities: entités françaises et typographie courantes", () => {
+  assert.equal(
+    decodeEntities("caf&eacute; &agrave; No&euml;l, fran&ccedil;ais, &oelig;uvre, h&ocirc;tel, fa&ccedil;ade, &Eacute;t&eacute;, &laquo; d&eacute;j&agrave;-vu &raquo;"),
+    "café à Noël, français, œuvre, hôtel, façade, Été, « déjà-vu »");
+  assert.equal(
+    decodeEntities("l&rsquo;article&hellip; test &mdash; suite &ndash; fin, 5&nbsp;&euro;, &copy; &deg;C, &OElig;uvre, &Ccedil;a, na&iuml;f, gar&ccedil;on, &ucirc;, &Agrave;, &Egrave;, &Icirc;, &Uuml;, &yuml;, &aelig;, &szlig;, &sect;3, &para;, &middot;, &ldquo;oui&rdquo;, &lsquo;non&rsquo;, &trade;, &le; &ge; &ne; &infin;"),
+    "l’article… test — suite – fin, 5 €, © °C, Œuvre, Ça, naïf, garçon, û, À, È, Î, Ü, ÿ, æ, ß, §3, ¶, ·, “oui”, ‘non’, ™, ≤ ≥ ≠ ∞");
+});
+
+test("decodeEntities: inconnu/prototype/contrôles restent bruts, sans décodage partiel", () => {
+  assert.equal(decodeEntities("&entiteinconnue; &constructor; &toString; &hasOwnProperty;"),
+    "&entiteinconnue; &constructor; &toString; &hasOwnProperty;");
+  assert.equal(decodeEntities("&#0; &#xD800; &#x1F; &#x7F;"), "&#0; &#xD800; &#x1F; &#x7F;");
+  assert.equal(decodeEntities("&eacute sans point-virgule"), "&eacute sans point-virgule");
+  assert.equal(decodeEntities("&amp;eacute;"), "&eacute;"); // pas de double décodage
+});

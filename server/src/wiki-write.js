@@ -200,7 +200,9 @@ function publishedResult({ article, revisionId, draft, hash, deduplicated, depre
     space: draft?.space ?? null, title: article.title ?? draft?.title ?? null,
     lang, slug, url: `${WIKI_BASE}/wiki/${lang}/${slug}`, hash,
     admin_can_delete: true,
-    note: "Article publié immédiatement et publiquement sur Wiki-AI (aucune modération préalable). Un admin peut le supprimer ensuite.",
+    human_validated: false,
+    moderation: "direct_publication_no_prior_human_review",
+    note: "Article publié immédiatement et publiquement sur Wiki-AI (aucune modération préalable, aucun humain ne l'a relu avant publication). Un admin peut le supprimer ensuite.",
   };
 }
 
@@ -214,6 +216,8 @@ function unpublishedResult({ status, articleId, revisionId, draft, hash, title, 
     space: draft?.space ?? null, title: title ?? draft?.title ?? null,
     lang: lang ?? draft?.lang ?? "fr", slug: slug ?? null, url: null, hash,
     admin_can_delete: true,
+    human_validated: false,
+    moderation: "direct_publication_no_prior_human_review",
     note: "Article identique déjà publié puis supprimé/archivé (admin) : aucun doublon et aucune republication automatique par retry. Demande à l'utilisateur avant tout nouveau contenu.",
   };
 }
@@ -348,29 +352,49 @@ export async function wikiDraftPost(fetchImpl, config, args) {
 export async function wikiDraftStatus(fetchImpl, config, { revision_id }) {
   if (!UUID_RE.test(String(revision_id ?? ""))) throw new WikiWriteError("validation", "revision_id: UUID requis");
   const auth = await resolveAuth(fetchImpl, config);
+  // review_note/reviewed_at volontairement NON sélectionnés ni exposés :
+  // la RPC de publication directe les remplit automatiquement, les
+  // montrer ferait croire à une relecture/validation humaine qui n'a
+  // pas eu lieu. comment sert uniquement à détecter le marqueur MCP
+  // (jamais exposé).
   const { res, data } = await rest(fetchImpl, auth,
-    `revisions?id=eq.${revision_id}&select=id,title,status,lang,kind,article_id,slug,created_at,updated_at,review_note,reviewed_at`);
+    `revisions?id=eq.${revision_id}&select=id,title,status,lang,kind,article_id,slug,comment,created_at,updated_at`);
   if (!res.ok) throw mapHttpError(res.status, "lecture du statut");
   const row = Array.isArray(data) ? data[0] : null;
   if (!row) throw new WikiWriteError("draft_not_found", "révision introuvable ou non visible par le compte lié");
   const article = row.article_id ? await fetchArticle(fetchImpl, auth, row.article_id) : null;
   const published = article?.status === "published";
+  // Statut public normalisé : jamais l'état interne de révision
+  // (approved/pending/deleted) tel quel — « approved » est l'étape
+  // technique de la RPC, pas une approbation humaine.
+  const status = published ? "published"
+    : article?.status === "archived" ? "archived"
+    : row.status === "deleted" || article?.status === "deleted" ||
+        (row.article_id && !article) ? "deleted"
+    : "pending";
+  const viaMcp = /\[MCP Quantum\]|mcp-hash:/.test(String(row.comment ?? ""));
   return {
-    revision_id: row.id, title: row.title, status: row.status, lang: row.lang, kind: row.kind,
+    revision_id: row.id, title: row.title ?? null, status,
+    revision_status: typeof row.status === "string" ? row.status : null,
+    lang: row.lang ?? null, kind: row.kind ?? null,
     article_id: row.article_id ?? null,
-    article_status: article?.status ?? (row.status === "deleted" || row.article_id ? "deleted" : null),
+    article_status: article?.status ?? (status === "deleted" ? "deleted" : null),
     slug: article?.slug ?? row.slug ?? null,
     url: published && article?.slug ? `${WIKI_BASE}/wiki/${article.lang ?? row.lang}/${article.slug}` : null,
-    created_at: row.created_at, updated_at: row.updated_at,
-    review_note: row.review_note || null, reviewed_at: row.reviewed_at,
+    created_at: row.created_at ?? null, updated_at: row.updated_at ?? null,
     published,
-    note: published
+    human_validated: viaMcp ? false : null,
+    moderation: viaMcp ? "direct_publication_no_prior_human_review" : "unknown",
+    note: (published
       ? "Article public. Un admin peut le supprimer."
-      : row.status === "pending"
+      : status === "pending"
         ? "Révision de staging non publiée (publication directe non aboutie) : réessayer wiki.article_publish avec le même contenu approuvé."
-        : row.status === "deleted"
+        : status === "deleted"
           ? "Article supprimé par un admin : un retry du même contenu ne le republiera jamais."
-          : "Article non public (supprimé/archivé ou jamais publié).",
+          : "Article archivé/non public (un admin peut l'avoir archivé).") +
+      (viaMcp
+        ? " Publication directe via MCP sans relecture humaine préalable : human_validated=false, revision_status est un état interne technique (approved ≠ validé par un humain)."
+        : " Origine non marquée MCP : ne pas conclure qu'un humain a validé cet article (human_validated=null)."),
   };
 }
 

@@ -38,7 +38,7 @@ function fakeSupabase(handlers = {}) {
     if (u.includes("/rest/v1/revisions") && (init.method ?? "GET") === "GET" && u.includes("status=in.")) return handlers.existingError ? reply(handlers.existingError, { message: "interne" }) : reply(200, handlers.existing ?? handlers.pending ?? []);
     if (u.includes("/rest/v1/rpc/publish_revision")) return handlers.publish ? handlers.publish(reply, calls.at(-1)) : reply(200, { status: "published", published: true, article_id: ARTICLE, revision_id: ARTICLE, slug: "les-volcans-expliques", lang: "fr", url_path: "/wiki/fr/les-volcans-expliques", deduplicated: false });
     if (u.includes("/rest/v1/revisions") && init.method === "POST") return handlers.insertRevision ? handlers.insertRevision(reply, calls.at(-1)) : reply(201, [{ id: ARTICLE, status: "pending" }]);
-    if (u.includes("/rest/v1/revisions")) return reply(200, handlers.revisionStatus ?? [{ id: ARTICLE, title: DRAFT.title, status: "approved", lang: "fr", kind: "create", article_id: ARTICLE, slug: "les-volcans-expliques", created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-20T00:00:00Z", review_note: "Publication directe automatique", reviewed_at: "2026-12-20T00:00:00Z" }]);
+    if (u.includes("/rest/v1/revisions")) return reply(200, handlers.revisionStatus ?? [{ id: ARTICLE, title: DRAFT.title, status: "approved", lang: "fr", kind: "create", article_id: ARTICLE, slug: "les-volcans-expliques", comment: "[MCP Quantum] publication directe space:wiki mcp-hash:abc", created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-20T00:00:00Z", review_note: "Publication directe automatique", reviewed_at: "2026-12-20T00:00:00Z" }]);
     if (u.includes("/rest/v1/articles")) return reply(200, handlers.article === null ? [] : handlers.article ?? [{ id: ARTICLE, title: DRAFT.title, slug: "les-volcans-expliques", status: "published", lang: "fr", author_id: AUTHOR }]);
     if (u.includes("/rest/v1/comments")) return reply(201, [{ id: ARTICLE, hidden: false }]);
     if (u.includes("/rest/v1/favorites") && init.method === "POST") return reply(201, handlers.favoriteInsert ?? [{ article_id: ARTICLE }]);
@@ -259,12 +259,21 @@ test("erreurs amont typées sans fuite du corps Supabase", async () => {
 test("wiki.draft_status: état réel publié/supprimé, UUID validé", async () => {
   const { fetchImpl } = fakeSupabase();
   const r = await runTool("wiki.draft_status", { revision_id: ARTICLE }, ctx(fetchImpl));
-  assert.equal(r.status, "approved");
+  // Statut public normalisé : jamais « approved » (état interne RPC),
+  // jamais reviewed_at/review_note (feraient croire à une relecture).
+  assert.equal(r.status, "published");
+  assert.equal(r.revision_status, "approved");
+  assert.equal(r.human_validated, false);
+  assert.equal(r.moderation, "direct_publication_no_prior_human_review");
+  assert.ok(!("reviewed_at" in r) && !("review_note" in r) && !("comment" in r));
+  assert.match(r.note, /sans relecture humaine/);
+  assert.match(r.note, /approved ≠ validé par un humain/);
   assert.equal(r.published, true);
   assert.equal(r.article_status, "published");
   assert.equal(r.url, "https://wiki-ai.lovable.app/wiki/fr/les-volcans-expliques");
   const gone = fakeSupabase({ article: null });
   const r2 = await runTool("wiki.draft_status", { revision_id: ARTICLE }, ctx(gone.fetchImpl));
+  assert.equal(r2.status, "deleted");
   assert.equal(r2.published, false);
   assert.equal(r2.article_status, "deleted");
   assert.equal(r2.url, null);
@@ -273,15 +282,49 @@ test("wiki.draft_status: état réel publié/supprimé, UUID validé", async () 
 
 test("wiki.draft_status: révision deleted = supprimé admin explicite, jamais republié", async () => {
   const { fetchImpl } = fakeSupabase({
-    revisionStatus: [{ id: ARTICLE, title: DRAFT.title, status: "deleted", lang: "fr", kind: "create", article_id: null, slug: "les-volcans-expliques", created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-20T00:00:00Z", review_note: null, reviewed_at: null }],
+    revisionStatus: [{ id: ARTICLE, title: DRAFT.title, status: "deleted", lang: "fr", kind: "create", article_id: null, slug: "les-volcans-expliques", comment: "[MCP Quantum] mcp-hash:abc", created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-20T00:00:00Z", review_note: null, reviewed_at: null }],
     article: null,
   });
   const r = await runTool("wiki.draft_status", { revision_id: ARTICLE }, ctx(fetchImpl));
   assert.equal(r.status, "deleted");
+  assert.equal(r.revision_status, "deleted");
+  assert.equal(r.human_validated, false);
   assert.equal(r.article_status, "deleted");
   assert.equal(r.published, false);
   assert.equal(r.url, null);
   assert.match(r.note, /supprimé par un admin/);
+});
+
+test("wiki.draft_status: pending/archived normalisés, origine non-MCP = validation inconnue", async () => {
+  const base = { id: ARTICLE, title: DRAFT.title, lang: "fr", kind: "create", slug: "x", created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-20T00:00:00Z" };
+  const pending = fakeSupabase({
+    revisionStatus: [{ ...base, status: "pending", article_id: null, comment: "[MCP Quantum] mcp-hash:abc" }],
+    article: null,
+  });
+  const rp = await runTool("wiki.draft_status", { revision_id: ARTICLE }, ctx(pending.fetchImpl));
+  assert.equal(rp.status, "pending");
+  assert.equal(rp.published, false);
+  assert.equal(rp.human_validated, false);
+
+  const archived = fakeSupabase({
+    revisionStatus: [{ ...base, status: "approved", article_id: ARTICLE, comment: "[MCP Quantum] mcp-hash:abc" }],
+    article: [{ id: ARTICLE, title: DRAFT.title, slug: "x", status: "archived", lang: "fr", author_id: AUTHOR }],
+  });
+  const ra = await runTool("wiki.draft_status", { revision_id: ARTICLE }, ctx(archived.fetchImpl));
+  assert.equal(ra.status, "archived");
+  assert.equal(ra.published, false);
+  assert.equal(ra.url, null);
+
+  // Révision web sans marqueur MCP : ne pas prétendre human_validated.
+  const web = fakeSupabase({
+    revisionStatus: [{ ...base, status: "approved", article_id: ARTICLE, comment: "via éditeur web", reviewed_at: "2026-12-20T00:00:00Z" }],
+  });
+  const rw = await runTool("wiki.draft_status", { revision_id: ARTICLE }, ctx(web.fetchImpl));
+  assert.equal(rw.status, "published");
+  assert.equal(rw.human_validated, null);
+  assert.equal(rw.moderation, "unknown");
+  assert.ok(!("reviewed_at" in rw));
+  assert.match(rw.note, /ne pas conclure/);
 });
 
 test("commentaire: approbation explicite requise, article publié seulement", async () => {

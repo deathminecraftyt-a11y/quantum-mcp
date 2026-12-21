@@ -1033,7 +1033,8 @@ export function createApp(options = {}) {
               fetchImpl, skillsIndex, chatBase, now, wikiWrite: effectiveWikiWrite,
               wikiLinkStart: (args, subject) => wikiLinkStart(args, subject, base),
               searchDevice: searchDeviceFor(base),
-              subject: claims.sub, scopes: grantedScopes,
+              subject: claims.sub, scopes: grantedScopes, clientId: claims.client_id,
+              bridgeSecret: bridgeOk ? bridgeSecret : "",
             });
             return result({
               content: [{ type: "text", text: JSON.stringify(data, null, 2) }],

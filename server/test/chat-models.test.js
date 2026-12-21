@@ -46,6 +46,7 @@ test("chat.models_list: 401 amont -> repli catalogue statique honnête, pas d'er
   assert.equal(r.source, "static_catalogue_fallback");
   assert.equal(r.upstream_available, false);
   assert.deepEqual(r.upstream_error, { code: "AUTH_REQUIRED", http_status: 401 });
+  assert.equal(r.bridge_error.code, "CHAT_BRIDGE_REJECTED");
   assert.equal(r.total, 5);
   assert.deepEqual(r.models.map((m) => m.model), ["nano", "zenith-4.2", "k3-pro", "ultra", "astra"]);
   assert.equal(r.models.find((m) => m.default).model, "zenith-4.2");
@@ -65,11 +66,11 @@ test("chat.models_list: amont injoignable ou vide -> même repli signalé", asyn
   assert.equal(r2.upstream_error.code, "UPSTREAM_EMPTY");
 });
 
-test("chat.models_list: réponse live annotée, fournisseur != catalogue", async () => {
+test("chat.models_list: réponse live pont annotée, fournisseur != catalogue", async () => {
   const ctx = ctxWith(async (url) =>
     reply(200, { openrouter: ["meta/muse-ember-1.1:free", "openrouter/free"], quantum: ["zenith-4.2"] }, String(url)));
   const r = await runTool("chat.models_list", {}, ctx);
-  assert.equal(r.source, "quantum_chat_api");
+  assert.equal(r.source, "quantum_chat_bridge");
   assert.equal(r.upstream_available, true);
   assert.equal(r.total, 3);
   const provider = r.models.find((m) => m.model === "openrouter/free");

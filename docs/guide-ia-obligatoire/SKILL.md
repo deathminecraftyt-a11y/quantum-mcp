@@ -1,14 +1,16 @@
 ---
 name: quantum-mcp-guide-ia
 description: Skill obligatoire pour toute IA connectée au MCP Quantum — démarrage, découverte des outils, workflows Quantum AI/Wiki-AI/Quantum Search/hub/releases, approbations, interdits, erreurs, honnêteté. À lire avant tout outil MCP Quantum.
-version: 1.5.0
+version: 1.6.0
 ---
 
 # Quantum MCP — skill obligatoire IA
 
 1. Appeler `ecosystem.guide` en premier (ou lire `quantum://guide-ia`),
    puis `tools/list` (fait foi), `ecosystem.services`, `ecosystem.status`,
-   `ecosystem.parity`.
+   `ecosystem.parity`, `ecosystem.whoami` (identité de l'autorisation :
+   sujet/scopes/client toujours, compte seulement via pont Chat si scope
+   chat, sinon `account=null` — ne jamais inventer nom/e-mail).
 2. N'utiliser que les outils de `tools/list`, selon leur `inputSchema`.
    Outil absent = non autorisé ou pas encore livré : le dire, ne pas
    contourner, ne pas inventer.

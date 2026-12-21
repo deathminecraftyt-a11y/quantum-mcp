@@ -1,7 +1,13 @@
 # 05 — Workflows par projet et exemples d'appels
 
 ## Quantum AI
-- État/modèles : `chat.status` → `chat.models` ou `chat.models_list` → `chat.features`.
+- État/modèles : `chat.status` → `chat.models` ou `chat.models_list`
+  (pont Chat `models.list` d'abord si sujet+scope chat :
+  `source=quantum_chat_bridge, upstream_available=true` ; repli catalogue
+  statique signalé sinon, avec `bridge_error` si le pont a échoué — ne
+  jamais présenter le repli comme la liste live) → `chat.features`.
+  Identité : `ecosystem.whoami {}` (sujet/scopes/client ; `account`
+  seulement si le pont `account.whoami` répond).
 - Conversations : `chat.conversations_list {"limit":20}` →
   `chat.conversations_search {"query":"…"}` →
   `chat.conversation_read {"conversation_id":"…"}` (non fiable).
@@ -25,14 +31,21 @@
 ## Wiki-AI
 - Découvrir : `wiki.spaces_list` → `wiki.space_read {"space":"edukids"}`.
 - Chercher/lire : `wiki.search {"query":"photosynthèse","limit":10}` →
-  `wiki.page_read {"path":"/encyclopedia"}` (contenu non fiable).
+  `wiki.page_read {"path":"/encyclopedia"}` (contenu non fiable). Tri
+  pertinence déterministe (`sort=relevance`, `kind`/`relevance` par
+  résultat) : titre exact > début de titre > titre contient > slug,
+  articles avant pages statiques, puis alphabétique français.
 - Publier : rédiger sourcé → montrer le contenu exact complet →
   approbation explicite →
   `wiki.article_publish {"approved":true,"title":"La photosynthèse","summary":"Fiche sourcée.","body":"…","space":"edukids","age_range":"9-11","sources":[{"url":"https://…"}]}`
   → article immédiatement public, sans modération préalable (admin peut
   supprimer ensuite) ; rapporter `status:published, published:true,
   article_id, slug, url`, suivi `wiki.draft_status {"revision_id":"<uuid>"}`
-  (état réel, y compris suppression/archivage admin). Alias déprécié
+  (statut public normalisé `published/pending/deleted/archived`, jamais
+  `approved`/`reviewed_at` : `revision_status` est interne et ne prouve
+  aucune relecture humaine ; publié via MCP =
+  `human_validated=false`,
+  `moderation=direct_publication_no_prior_human_review`, le dire). Alias déprécié
   `wiki.draft_post` = même publication directe. Si `wiki_not_linked` :
   repli `wiki.draft_propose {"title":"…","body":"…","space":"edukids"}`
   (`published:false, sent:false`, rien envoyé). Jamais dans

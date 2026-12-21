@@ -208,11 +208,16 @@ test("wiki.search : articles publiés via index /wiki/fr+/wiki/en (sitemap sans 
     ["wiki-ai.lovable.app/wiki/en", { body: `<html><body>${card("/wiki/en/quantum-mechanics", "Quantum mechanics")}</body></html>` }],
   ]);
   const quantum = await search({ query: "quantum" }, ctx());
+  // Tri pertinence : début de titre (« Quantum mechanics ») avant titre
+  // contenant (« Test MCP Quantum … »), quel que soit l'ordre des index.
+  assert.equal(quantum.sort, "relevance");
   assert.deepEqual(quantum.pages.map((p) => p.path), [
-    "/wiki/fr/test-mcp-quantum-publication-directe-2026-12-20-22h56",
     "/wiki/en/quantum-mechanics",
+    "/wiki/fr/test-mcp-quantum-publication-directe-2026-12-20-22h56",
   ]);
-  assert.equal(quantum.pages[0].title, "Test MCP Quantum — publication directe");
+  assert.deepEqual(quantum.pages.map((p) => [p.kind, p.relevance]),
+    [["article", "title_prefix"], ["article", "title_contains"]]);
+  assert.equal(quantum.pages[1].title, "Test MCP Quantum — publication directe");
   assert.equal((await search({ query: "test" }, ctx())).total, 1);
   // Insensible aux accents, sur le titre comme sur le slug.
   assert.deepEqual((await search({ query: "mecanique quantique" }, ctx())).pages.map((p) => p.path),
@@ -234,6 +239,47 @@ test("wiki.search : articles publiés via index /wiki/fr+/wiki/en (sitemap sans 
   await assert.rejects(
     dead.find((t) => t.name === "wiki.search").handler({ query: "quantum" }, ctx()),
     (e) => e.code === "NOT_FOUND");
+});
+
+test("wiki.search : tri pertinence déterministe exact>début>contient>slug, article>statique, alpha fr", async () => {
+  const card = (path, title) =>
+    `<a class="group" href="${path}"><div><h3 class="t">${title}</h3></div><p>Extrait</p></a>`;
+  // Ordre d'index volontairement inverse du tri attendu.
+  const fr = [
+    card("/wiki/fr/les-volcans", "Les volcans du monde"),          // slug sans volcan? titre contient
+    card("/wiki/fr/volcanologie", "Autre sujet"),                  // slug
+    card("/wiki/fr/un-volcan-endormi", "Un volcan endormi"),       // titre contient
+    card("/wiki/fr/volcans-actifs", "Volcans actifs"),             // début (phrase "volcan" préfixe)
+    card("/wiki/fr/volcan", "Volcan"),                             // exact
+    card("/wiki/fr/zoo-volcan", "Zoo volcan"),                     // contient, alpha après Un
+    card("/wiki/fr/ecole-volcan", "École volcan"),                 // contient, alpha fr avant Un/Zoo
+  ].join("");
+  const tools = await createServiceTools({
+    hubDir: false, chatBaseUrl: false, releasesRepo: false, rateLimit: false,
+    fetchImpl: fakeFetch([
+      ["wiki-ai.lovable.app/sitemap.xml", { body: `<?xml version="1.0"?><urlset><url><loc>https://wiki-ai.lovable.app/volcan</loc></url><url><loc>https://wiki-ai.lovable.app/encyclopedia</loc></url></urlset>` }],
+      ["wiki-ai.lovable.app/wiki/fr", { body: `<html><body>${fr}</body></html>` }],
+      ["wiki-ai.lovable.app/wiki/en", { body: "<html><body></body></html>" }],
+    ]),
+  });
+  const search = tools.find((t) => t.name === "wiki.search").handler;
+  const r = await search({ query: "volcan", limit: 100 }, ctx());
+  assert.equal(r.sort, "relevance");
+  assert.deepEqual(r.pages.map((p) => [p.path, p.kind, p.relevance]), [
+    ["/wiki/fr/volcan", "article", "title_exact"],
+    ["/wiki/fr/volcans-actifs", "article", "title_prefix"],
+    ["/wiki/fr/ecole-volcan", "article", "title_contains"],
+    ["/wiki/fr/les-volcans", "article", "title_contains"],
+    ["/wiki/fr/un-volcan-endormi", "article", "title_contains"],
+    ["/wiki/fr/zoo-volcan", "article", "title_contains"],
+    ["/wiki/fr/volcanologie", "article", "slug"],
+    ["/volcan", "page", "slug"],
+  ]);
+  // Requête vide : articles d'abord, alpha fr, relevance=all.
+  const all = await search({ query: "", limit: 100 }, ctx());
+  assert.ok(all.pages.slice(0, 7).every((p) => p.kind === "article" && p.relevance === "all"));
+  assert.ok(all.pages.slice(7).every((p) => p.kind === "page"));
+  assert.equal(all.pages[0].title, "Autre sujet");
 });
 
 test("scope refusé, journal sans arguments, rate-limit", async () => {

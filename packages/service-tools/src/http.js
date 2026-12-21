@@ -184,18 +184,60 @@ export function createHttpClient({
   return { getText, getJson, clearCache: () => cache.clear() };
 }
 
-const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+// Entités nommées HTML courantes (français + typographie). Table fermée :
+// une entité inconnue reste telle quelle, jamais d'interprétation libre.
+// nbsp -> espace ordinaire (extraction texte, les espaces sont ensuite
+// collapsés par htmlToText).
+const ENTITIES = Object.freeze({
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+  iexcl: "¡", cent: "¢", pound: "£", curren: "¤", yen: "¥", brvbar: "¦",
+  sect: "§", uml: "¨", copy: "©", ordf: "ª", laquo: "«", not: "¬",
+  shy: "\u00ad", reg: "®", macr: "¯", deg: "°", plusmn: "±", sup2: "²",
+  sup3: "³", acute: "´", micro: "µ", para: "¶", middot: "·", cedil: "¸",
+  sup1: "¹", ordm: "º", raquo: "»", frac14: "¼", frac12: "½", frac34: "¾",
+  iquest: "¿",
+  Agrave: "À", Aacute: "Á", Acirc: "Â", Atilde: "Ã", Auml: "Ä", Aring: "Å",
+  AElig: "Æ", Ccedil: "Ç", Egrave: "È", Eacute: "É", Ecirc: "Ê", Euml: "Ë",
+  Igrave: "Ì", Iacute: "Í", Icirc: "Î", Iuml: "Ï", ETH: "Ð", Ntilde: "Ñ",
+  Ograve: "Ò", Oacute: "Ó", Ocirc: "Ô", Otilde: "Õ", Ouml: "Ö", times: "×",
+  Oslash: "Ø", Ugrave: "Ù", Uacute: "Ú", Ucirc: "Û", Uuml: "Ü", Yacute: "Ý",
+  THORN: "Þ", szlig: "ß",
+  agrave: "à", aacute: "á", acirc: "â", atilde: "ã", auml: "ä", aring: "å",
+  aelig: "æ", ccedil: "ç", egrave: "è", eacute: "é", ecirc: "ê", euml: "ë",
+  igrave: "ì", iacute: "í", icirc: "î", iuml: "ï", eth: "ð", ntilde: "ñ",
+  ograve: "ò", oacute: "ó", ocirc: "ô", otilde: "õ", ouml: "ö", divide: "÷",
+  oslash: "ø", ugrave: "ù", uacute: "ú", ucirc: "û", uuml: "ü", yacute: "ý",
+  thorn: "þ", yuml: "ÿ",
+  OElig: "Œ", oelig: "œ", Scaron: "Š", scaron: "š", Yuml: "Ÿ", fnof: "ƒ",
+  ensp: "\u2002", emsp: "\u2003", thinsp: "\u2009", zwnj: "\u200c",
+  zwj: "\u200d", lrm: "\u200e", rlm: "\u200f", ndash: "–", mdash: "—",
+  lsquo: "‘", rsquo: "’", sbquo: "‚", ldquo: "“", rdquo: "”", bdquo: "„",
+  dagger: "†", Dagger: "‡", permil: "‰", lsaquo: "‹", rsaquo: "›",
+  euro: "€", trade: "™", hellip: "…", prime: "′", Prime: "″", bull: "•",
+  minus: "−", lowast: "∗", radic: "√", prop: "∝", infin: "∞", ang: "∠",
+  and: "∧", or: "∨", cap: "∩", cup: "∪", int: "∫", there4: "∴", sim: "∼",
+  cong: "≅", asymp: "≈", ne: "≠", equiv: "≡", le: "≤", ge: "≥", sub: "⊂",
+  sup: "⊃", nsub: "⊄", sube: "⊆", supe: "⊇", oplus: "⊕", otimes: "⊗",
+  perp: "⊥", sdot: "⋅", lceil: "⌈", rceil: "⌉", lfloor: "⌊", rfloor: "⌋",
+  lang: "⟨", rang: "⟩", loz: "◊", spades: "♠", clubs: "♣", hearts: "♥",
+  diams: "♦",
+});
 export function decodeEntities(text) {
-  return String(text).replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (whole, body) => {
-    if (body.startsWith("#x") || body.startsWith("#X")) {
-      const n = Number.parseInt(body.slice(2), 16);
-      return Number.isFinite(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : whole;
-    }
+  return String(text).replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/g, (whole, body) => {
     if (body.startsWith("#")) {
-      const n = Number.parseInt(body.slice(1), 10);
-      return Number.isFinite(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : whole;
+      const hex = body[1] === "x" || body[1] === "X";
+      const n = Number.parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10);
+      // Hors plage, NUL, contrôles (hors tab/retours), DEL/C1 et
+      // surrogates isolés : garder l'entité brute, ne jamais émettre un
+      // caractère de contrôle ou un surrogate orphelin dans du texte lu.
+      const safe = Number.isFinite(n) && n > 0 && n <= 0x10ffff &&
+        !(n >= 0xd800 && n <= 0xdfff) &&
+        !((n < 0x20 && ![0x09, 0x0a, 0x0d].includes(n)) || (n >= 0x7f && n <= 0x9f));
+      return safe ? String.fromCodePoint(n) : whole;
     }
-    return ENTITIES[body] ?? whole;
+    // hasOwn : &constructor; / &toString; ne doivent pas résoudre via le
+    // prototype d'Object.
+    return Object.hasOwn(ENTITIES, body) ? ENTITIES[body] : whole;
   });
 }
 

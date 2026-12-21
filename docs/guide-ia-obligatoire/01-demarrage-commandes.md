@@ -6,7 +6,13 @@ Ordre obligatoire à chaque session :
 3. `ecosystem.services` — catalogue services/URLs
 4. `ecosystem.status` — état en direct (avant de conclure à une panne)
 5. `ecosystem.parity` — disponible maintenant vs cible vs interdit, par projet
-6. Outils du service visé, dans la limite des scopes accordés
+6. `ecosystem.whoami` — à qui appartient l'autorisation (sujet/scopes/client
+   toujours ; identité du compte seulement via le pont Chat `account.whoami`
+   si `quantum:chat:read` est accordé, sinon `account=null`,
+   `identity_source=mcp_token_only` : ne jamais inventer nom/e-mail) +
+   services liés connus (Wiki-AI compte dédié serveur, Quantum Search
+   appareils), sans effet de bord
+7. Outils du service visé, dans la limite des scopes accordés
 
 Découverte :
 - Un outil du guide absent de `tools/list` = non autorisé ou pas encore livré.
@@ -25,7 +31,7 @@ Découverte :
   Prompt : `guide-ia-obligatoire`.
 
 Commandes actuelles (liste exacte du moment : `tools/list`) :
-- Écosystème : `ecosystem.guide`, `ecosystem.parity`, `ecosystem.services`, `ecosystem.status`
+- Écosystème : `ecosystem.guide`, `ecosystem.parity`, `ecosystem.services`, `ecosystem.status`, `ecosystem.whoami`
 - Quantum AI : `chat.status`, `chat.models`, `chat.models_list`, `chat.features`, `chat.conversations_list`, `chat.conversations_search`, `chat.conversation_read`, `chat.conversation_create`, `chat.conversation_rename`, `chat.conversation_archive`, `chat.message_draft` (local, n'envoie rien), `chat.message_send` (approuvé + hash), `chat.image_generate`, `chat.video_generate`, `chat.image_status`, `chat.video_status` (polling lecture des jobs média pending)
 - Wiki-AI : `wiki.status`, `wiki.search`, `wiki.page_read`, `wiki.spaces_list`, `wiki.space_read`, `wiki.draft_propose` (n'envoie rien, repli hors-ligne), `wiki.article_publish` (publication immédiate et publique après approbation du contenu exact, admin peut supprimer ensuite), `wiki.draft_post` (alias déprécié identique), `wiki.draft_status`, `wiki.comment_post` (approuvé, visible immédiatement), `wiki.favorite_add`, `wiki.favorite_remove`, `wiki.link_start`
 - Quantum Search : `search.status`, `search.capabilities`, `search.device_status`, `search.pairing_start`, `search.device_revoke`, `search.session_control`, `search.live_events`, `search.command_status`, `search.tabs_list`, `search.tab_read`, `search.tab_screenshot`, `search.page_search`, `search.history_search`, `search.bookmarks_list`, `search.tab_open`, `search.tab_navigate`, `search.tab_close`, `search.web_search`, `search.page_click`, `search.page_type`, `search.page_scroll`, `search.bookmark_add`, `search.bookmark_remove`

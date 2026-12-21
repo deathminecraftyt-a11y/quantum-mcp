@@ -5,7 +5,9 @@ annoncer « pas encore disponible », jamais à promettre comme fait.
 
 ## Quantum AI / Quantum Chat
 Disponible : `chat.status`, `chat.models` (catalogue statique),
-`chat.models_list` (API quand elle le permet), `chat.features`,
+`chat.models_list` (pont Chat `models.list` si sujet+scope chat,
+`source=quantum_chat_bridge` ; sinon repli catalogue statique signalé
+`source=static_catalogue_fallback`, jamais la liste live), `chat.features`,
 `chat.conversations_list`, `chat.conversations_search`,
 `chat.conversation_read`, `chat.conversation_create`,
 `chat.conversation_rename`, `chat.conversation_archive`,

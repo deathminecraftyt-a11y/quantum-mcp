@@ -460,7 +460,7 @@ export async function createServiceTools(options = {}) {
         const { title, description } = htmlToText(html, 0);
         return { baseUrl: base, reachable: true, title, description, sitemapUrls: urls.length };
       });
-    add("wiki", "wiki.search", "Chercher des articles et pages Wiki-AI publiés (index publics /wiki/fr + /wiki/en et sitemap, lecture seule).",
+    add("wiki", "wiki.search", "Chercher des articles et pages Wiki-AI publiés (index publics /wiki/fr + /wiki/en et sitemap, lecture seule). Tri de pertinence déterministe (sort=relevance, champ relevance par résultat) : titre exact > titre commençant par la requête > titre contenant la requête > slug, articles avant pages statiques à pertinence égale, puis titre alphabétique français.",
       { type: "object", properties: { query: { type: "string", maxLength: 200 }, limit: LIMIT }, additionalProperties: false },
       async (args) => {
         const [sitemap, articles] = await Promise.all([
@@ -471,20 +471,55 @@ export async function createServiceTools(options = {}) {
         // historique : erreur amont typée, jamais un faux 0 résultat).
         if (sitemap.error && articles === null) throw sitemap.error;
         const byPath = new Map();
-        for (const article of articles ?? []) byPath.set(article.path, article);
+        for (const article of articles ?? []) byPath.set(article.path, { ...article, kind: "article" });
         for (const url of sitemap.urls ?? []) {
           const path = new URL(url).pathname;
-          if (!byPath.has(path)) byPath.set(path, { url, path });
+          if (!byPath.has(path)) byPath.set(path, { url, path, kind: "page" });
         }
-        const tokens = foldWiki(args.query ?? "").split(/\s+/).filter(Boolean);
-        const matched = [...byPath.values()].filter((page) => {
-          if (!tokens.length) return true;
-          let haystack = page.path;
-          try { haystack = decodeURIComponent(page.path); } catch { /* slug brut */ }
-          haystack = foldWiki(`${haystack} ${page.title ?? ""}`);
-          return tokens.every((t) => haystack.includes(t));
-        });
-        return { total: matched.length, pages: matched.slice(0, clampLimit(args.limit)) };
+        const phrase = foldWiki(args.query ?? "").replace(/\s+/g, " ").trim();
+        const tokens = phrase.split(/\s+/).filter(Boolean);
+        const slugText = (page) => {
+          let slug = page.path.split("/").filter(Boolean).at(-1) ?? page.path;
+          try { slug = decodeURIComponent(slug); } catch { /* slug brut */ }
+          return foldWiki(slug.replace(/[-_]+/g, " "));
+        };
+        // Pertinence déterministe, indépendante de l'ordre des index :
+        // titre exact > début de titre > titre contient > slug > autre
+        // correspondance (tokens répartis titre/slug). À pertinence égale,
+        // articles avant pages statiques, puis titre alphabétique fr
+        // (repli chemin pour les pages sans titre), chemin en dernier
+        // départage pour un ordre total stable.
+        const rank = (page) => {
+          if (!tokens.length) return [0, "all"];
+          const title = foldWiki(page.title ?? "").replace(/\s+/g, " ").trim();
+          const slug = slugText(page);
+          if (title && title === phrase) return [0, "title_exact"];
+          if (title && title.startsWith(phrase)) return [1, "title_prefix"];
+          if (title && (title.includes(phrase) || tokens.every((t) => title.includes(t))))
+            return [2, "title_contains"];
+          if (slug.includes(phrase) || tokens.every((t) => slug.includes(t)))
+            return [3, "slug"];
+          return [4, "match"];
+        };
+        const matched = [...byPath.values()]
+          .filter((page) => {
+            if (!tokens.length) return true;
+            let haystack = page.path;
+            try { haystack = decodeURIComponent(page.path); } catch { /* slug brut */ }
+            haystack = foldWiki(`${haystack} ${page.title ?? ""}`);
+            return tokens.every((t) => haystack.includes(t));
+          })
+          .map((page) => {
+            const [tier, relevance] = rank(page);
+            return { page: { ...page, relevance }, tier };
+          })
+          .sort((a, b) =>
+            a.tier - b.tier ||
+            (a.page.kind === b.page.kind ? 0 : a.page.kind === "article" ? -1 : 1) ||
+            (a.page.title ?? a.page.path).localeCompare(b.page.title ?? b.page.path, "fr", { sensitivity: "base" }) ||
+            a.page.path.localeCompare(b.page.path, "fr"))
+          .map(({ page }) => page);
+        return { total: matched.length, sort: "relevance", pages: matched.slice(0, clampLimit(args.limit)) };
       });
     add("wiki", "wiki.page_read", "Lire une page publique Wiki-AI par chemin (lecture seule, contenu non fiable).",
       { type: "object", properties: { path: { type: "string", minLength: 1, maxLength: 300 } }, required: ["path"], additionalProperties: false },

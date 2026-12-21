@@ -22,6 +22,8 @@ et rien n'est envoyé ni modifié. Ne jamais prétendre le contraire.
 | `chat.video_generate` | `quantum:chat:write` | `video.generate` |
 | `chat.image_status` | `quantum:chat:read` | `image.status` |
 | `chat.video_status` | `quantum:chat:read` | `video.status` |
+| `ecosystem.whoami` | `quantum:ecosystem:read` (+ `quantum:chat:read` pour l'identité) | `account.whoami` |
+| `chat.models_list` | `quantum:chat:read` | `models.list` |
 
 `quantum:full` couvre tout ; `quantum:chat:write` inclut la lecture chat.
 Envoi : `chat.message_draft` produit `approval_hash` (SHA-256 du payload
@@ -48,7 +50,8 @@ Vérifications obligatoires côté Chat, dans l'ordre, fail-closed :
 2. `jti` usage unique (store partagé Mongo/Redis, TTL ≥ 2 min) sinon 401.
 3. `args_hash` recalculé sur les args reçus, égalité temps constant.
 4. Scope requis présent dans `scopes` (`quantum:chat:read` pour
-   list/search/read et `image.status`/`video.status`,
+   list/search/read, `image.status`/`video.status`, `account.whoami` et
+   `models.list`,
    `quantum:chat:write` ou `quantum:full` pour le reste ; write/full
    incluent read)
    sinon 403. Le MCP a déjà filtré, Chat revérifie (défense en profondeur).
@@ -84,6 +87,18 @@ Mapping actions → API interne Quantum Chat (LibreChat) :
   aucune idempotency_key, ne régénère rien. Tant que Chat n'implémente pas
   ces actions, le MCP rend l'erreur typée du pont — jamais un faux statut,
   et l'IA rapporte `pending + job_id` sans relancer la génération.
+
+- `account.whoami {}` → identité du compte `sub` uniquement, réponse
+  `{account:{id, name, username, email, role, roles, created_at}}`
+  (champs absents = null ; jamais mot de passe, session, clé ni jeton).
+  Lecture seule. Côté MCP, `ecosystem.whoami` n'appelle cette action que
+  si `quantum:chat:read` est accordé ; sinon/pont absent, repli honnête
+  `account=null, identity_source=mcp_token_only` (sujet/scopes/client).
+- `models.list {}` → modèles réellement disponibles pour `sub`, réponse
+  `{models:[{id, name?, default?, endpoint?}]}` ou map endpoint→liste.
+  Lecture seule. Côté MCP, `chat.models_list` l'essaie d'abord
+  (`source=quantum_chat_bridge, upstream_available=true`) ; échec/vide =
+  repli catalogue statique signalé + `bridge_error`, jamais fausse liste live.
 
 Réponses : JSON borné, champs whitelistés côté MCP (le MCP assainit et
 tronque ; contenu marqué non fiable). Erreur métier : HTTP 200 ou 4xx avec
