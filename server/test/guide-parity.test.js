@@ -237,8 +237,8 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
   }
 });
 
-test("guide v1.6.0: polling média documenté, plus aucun « aucun polling »", () => {
-  assert.equal(GUIDE_VERSION, "1.6.0");
+test("guide v1.5.0: polling média documenté, plus aucun « aucun polling »", () => {
+  assert.equal(GUIDE_VERSION, "1.5.0");
   const texte = JSON.stringify(GUIDE) + JSON.stringify(PARITY) + GUIDE_MARKDOWN;
   for (const n of ["chat.image_status", "chat.video_status"]) {
     assert.ok(GUIDE.commandes.quantum_ai.includes(n), n);
