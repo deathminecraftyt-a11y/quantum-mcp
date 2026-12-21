@@ -198,6 +198,17 @@ test("DCR: client_id signé, redirect_uris validées", async () => {
   assert.equal(bad.status, 400);
   const loopback = await postJson(app, "/register", { redirect_uris: ["http://localhost:8765/cb"] });
   assert.equal(loopback.status, 201);
+  const native = await postJson(app, "/register", { redirect_uris: ["quantumsearch://oauth/callback"] });
+  assert.equal(native.status, 201);
+  for (const uri of [
+    "quantumsearch://oauth/autre",
+    "quantumsearch://evil/callback",
+    "quantumsearch://oauth/callback?x=1",
+    "quantumsearch://oauth/callback#fragment",
+    "autreapp://oauth/callback",
+  ]) {
+    assert.equal((await postJson(app, "/register", { redirect_uris: [uri] })).status, 400, uri);
+  }
 });
 
 test("authorize GET: redirection déléguée vers Quantum Chat, aucun mot de passe sur ce domaine", async () => {

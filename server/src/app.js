@@ -48,8 +48,12 @@ function parseBody(headers, body, allowedTypes) {
   }
 }
 
+const QUANTUM_SEARCH_NATIVE_REDIRECT = "quantumsearch://oauth/callback";
+
 function isAllowedRedirectUri(uri) {
   if (!boundedString(uri, MAX_URI_LENGTH)) return false;
+  // Retour natif Quantum Search : une seule URI exacte, aucun schéma libre.
+  if (uri === QUANTUM_SEARCH_NATIVE_REDIRECT) return true;
   try {
     const u = new URL(uri);
     if (u.hash || u.username || u.password) return false;
@@ -528,7 +532,7 @@ export function createApp(options = {}) {
       !redirectUris.every(isAllowedRedirectUri) || new Set(redirectUris).size !== redirectUris.length
     ) {
       return oauthError(base, 400, "invalid_redirect_uri",
-        `redirect_uris: 1 à ${MAX_REDIRECT_URIS} URL https uniques (http loopback accepté), sans fragment ni credentials`);
+        `redirect_uris: 1 à ${MAX_REDIRECT_URIS} URL https uniques (http loopback et quantumsearch://oauth/callback exact acceptés), sans fragment ni credentials`);
     }
     const stringArray = (v) => Array.isArray(v) && v.length <= 8 && v.every((x) => typeof x === "string" && x.length <= 64);
     // Même tolérance qu'en CIMD : un client peut déclarer des grants que
