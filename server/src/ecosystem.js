@@ -9,7 +9,7 @@ import { GUIDE_VERSION } from "./guide.js";
 export const WIKI_BASE = "https://wiki-ai.lovable.app";
 export const CHAT_BASE = "https://quantum-chat-8wlu.onrender.com";
 
-// 15 spaces Wiki-AI (src/lib/quantum/spaces.ts du repo wiki-ai).
+// 16 spaces Wiki-AI (src/lib/quantum/spaces.ts du repo wiki-ai).
 export const WIKI_SPACES = [
   { id: "store", name: "Quantum Store", route: "/store", status: "available", ai: "local", description: "Logiciels libres et commandes d'installation" },
   { id: "tools", name: "Quantum Tools", route: "/tools", status: "available", ai: "local", description: "Utilitaires PDF, image, texte et données 100% locaux" },
@@ -25,6 +25,7 @@ export const WIKI_SPACES = [
   { id: "edukids", name: "EduKids", route: "/edukids", status: "available", ai: "local", description: "Éducation : fiches, quiz/QCM, flashcards, podcasts, coach — installable, sans compte" },
   { id: "wiki", name: "Wiki AI", route: "/encyclopedia", status: "available", ai: "optional", description: "Encyclopédie collaborative bilingue (articles, révisions, modération, quiz)" },
   { id: "settings", name: "Paramètres", route: "/settings", status: "available", ai: "local", description: "Langue et préférences Wiki AI" },
+  { id: "skills", name: "Catalogue Skills", route: "/skills-catalogue", status: "available", ai: "optional", description: "Les 723 skills du hub nlox-ai-hub, cherchables et installables par une IA via le MCP Quantum (hub.skills_search/list/read/install)" },
   { id: "admin", name: "Administrator Tools", route: "/admin-tools", status: "available", ai: "local", description: "Administration protégée par mot de passe" },
 ];
 

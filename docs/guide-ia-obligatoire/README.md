@@ -4,10 +4,10 @@ Toute IA connectée au MCP Quantum **doit lire ce dossier avant d'utiliser les o
 Version machine (même contenu, servie par le MCP) : outil `ecosystem.guide`,
 ressource `quantum://guide-ia`, prompt `guide-ia-obligatoire`.
 Parité utilisateur complète : outil `ecosystem.parity`, ressource `quantum://parite-utilisateur`.
-Version du guide : **1.16.0** (doit rester égale à `GUIDE_VERSION` dans `server/src/guide.js`).
+Version du guide : **1.16.1** (doit rester égale à `GUIDE_VERSION` dans `server/src/guide.js`).
 
 Objectif (Nlox, 2026-12-20) : l'IA peut tout faire comme l'utilisateur dans tout
-l'écosystème Quantum — Quantum AI, Wiki-AI (15 spaces dont EduKids et Wiki),
+l'écosystème Quantum — Quantum AI, Wiki-AI (16 spaces dont EduKids et Wiki),
 Quantum Search, hub skills, releases — selon les autorisations accordées
 (Tout accepter / Choisir / Tout refuser, révocable à tout moment).
 

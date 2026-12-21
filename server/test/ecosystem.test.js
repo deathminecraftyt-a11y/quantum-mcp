@@ -17,9 +17,10 @@ test("catalogue écosystème: 12 scopes, outils search/ecosystem/chat compte pr�
   assert.ok(!hasScope(["quantum:wiki:read"], "quantum:wiki:write"));
 });
 
-test("wiki.spaces_list: 15 spaces dont EduKids et Wiki", async () => {
+test("wiki.spaces_list: 16 spaces dont EduKids et Wiki", async () => {
   const r = await runTool("wiki.spaces_list", {}, ctx);
-  assert.equal(r.total, 15);
+  assert.equal(r.total, 16);
+  assert.ok(r.spaces.some((s) => s.id === "skills" && s.url.endsWith("/skills-catalogue")));
   assert.ok(r.spaces.some((s) => s.id === "edukids" && s.url.endsWith("/edukids")));
   assert.ok(r.spaces.some((s) => s.id === "wiki"));
 });

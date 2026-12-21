@@ -13,7 +13,7 @@
 
 export const CLI_PROJECTS = {
   chat: "Quantum AI / Quantum Chat",
-  wiki: "Wiki-AI + 15 spaces",
+  wiki: "Wiki-AI + 16 spaces",
   search: "Quantum Search",
   hub: "Hub skills Quantum",
   releases: "Releases Quantum",

@@ -30,9 +30,10 @@ texte exact → `chat.message_send` `approved=true` + même hash +
 `CHAT_BRIDGE_NOT_DEPLOYED` = pont non déployé : rien lu/envoyé, le dire,
 ne jamais inventer.
 
-## Wiki-AI — 15 spaces
+## Wiki-AI — 16 spaces
 store, tools, ai, browser, creative, studio, office, lab, signature,
-approvals, chat, edukids, wiki, settings, admin.
+approvals, chat, edukids, wiki, settings, skills (Catalogue Skills
+723, /skills-catalogue, installation via hub.skills_*), admin.
 Disponible : `wiki.status`, `wiki.search`, `wiki.page_read`,
 `wiki.spaces_list`, `wiki.space_read`, `wiki.draft_propose`,
 `wiki.article_publish`, `wiki.draft_post`, `wiki.draft_status`, `wiki.comment_post`,
