@@ -111,6 +111,13 @@ export function createApp(options = {}) {
   const corsOrigins = new Set([
     // Muse's OAuth/MCP client origin (exact, never wildcard).
     "https://agent.meta.ai",
+    // Quantum Search Android : UI en WebViewAssetLoader, origine exacte
+    // ci-dessous. Sans elle le preflight CORS de /search/pair/claim (et
+    // /register, /token, /mcp) est rejeté 403 -> "Failed to fetch"
+    // (bug APK104 2026-12-21). Origine partagée par les apps Android au
+    // loader par défaut : elle n'authentifie rien, code d'appairage,
+    // jeton Bearer et PKCE restent exigés, aucun cookie émis ni lu.
+    "https://appassets.androidplatform.net",
     ...(options.corsOrigins ??
       (process.env.QUANTUM_MCP_CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean)),
   ]);
@@ -1334,69 +1341,69 @@ export function createApp(options = {}) {
       // Vue live lecture seule : GET journal avec Bearer view_token.
       // Aucun contrôle possible (pas de POST ici, scope search:live:view).
       if (path === "/search/live-view/events") {
-        if (method !== "GET") return methodNotAllowed("GET");
+        if (method !== "GET") return withCors(methodNotAllowed("GET"));
         const svc = searchDeviceFor(base);
-        if (!svc) return storeUnavailable(base);
+        if (!svc) return withCors(storeUnavailable(base));
         const limit = await rateCheck(`search-live-view:${ipKey(ip)}`, rateLimits.mcpToolCall);
-        if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+        if (!limit.allowed) return withCors(tooMany(base, limit.retryAfterSec));
         const auth = lower.authorization ?? "";
         const token = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
         const sinceSeq = Number(parsed.searchParams.get("since_seq") ?? 0) || 0;
         const lim = Math.min(300, Math.max(1, Number(parsed.searchParams.get("limit") ?? 100) || 100));
         const out = token ? await svc.liveViewEvents(token, { sinceSeq, limit: lim }) : null;
-        if (!out) return oauthError(base, 401, "invalid_token", "Jeton de vue invalide, expiré ou révoqué");
-        return json(base, 200, out);
+        if (!out) return withCors(oauthError(base, 401, "invalid_token", "Jeton de vue invalide, expiré ou révoqué"));
+        return withCors(json(base, 200, out));
       }
 
       // ---- Relais Quantum Search (appairage + appareil) -------------------
       // Sortant uniquement côté app; jeton d'appareil en Bearer, hashé serveur.
       if (path === "/search/pair/claim" || path.startsWith("/search/device/")) {
-        if (method !== "POST") return methodNotAllowed("POST");
+        if (method !== "POST") return withCors(methodNotAllowed("POST"));
         const svc = searchDeviceFor(base);
-        if (!svc) return storeUnavailable(base);
+        if (!svc) return withCors(storeUnavailable(base));
         const limit = await rateCheck(`search-relay:${ipKey(ip)}`, rateLimits.mcpToolCall);
-        if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+        if (!limit.allowed) return withCors(tooMany(base, limit.retryAfterSec));
         const { data, error } = parseBody(lower, body, ["application/json"]);
-        if (error || !data || typeof data !== "object" || Array.isArray(data)) return oauthError(base, 400, "invalid_request", "JSON invalide");
+        if (error || !data || typeof data !== "object" || Array.isArray(data)) return withCors(oauthError(base, 400, "invalid_request", "JSON invalide"));
         try {
           if (path === "/search/pair/claim") {
             if (data.qr_payload != null && !(typeof data.qr_payload === "string" && data.qr_payload.length <= 4096)) {
-              return oauthError(base, 400, "invalid_request", "qr_payload invalide");
+              return withCors(oauthError(base, 400, "invalid_request", "qr_payload invalide"));
             }
-            if (!boundedString(data.code, 32)) return oauthError(base, 400, "invalid_request", "code requis");
-            return json(base, 200, await svc.pairingClaim(data.code, {
+            if (!boundedString(data.code, 32)) return withCors(oauthError(base, 400, "invalid_request", "code requis"));
+            return withCors(json(base, 200, await svc.pairingClaim(data.code, {
               deviceName: data.device_name, appVersion: data.app_version, capabilities: data.capabilities,
-              qrPayload: typeof data.qr_payload === "string" && data.qr_payload.length <= 4096 ? data.qr_payload : null }));
+              qrPayload: typeof data.qr_payload === "string" && data.qr_payload.length <= 4096 ? data.qr_payload : null })));
           }
           const auth = lower.authorization ?? "";
           const token = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
           const device = await svc.authenticateDevice(data.device_id, token);
-          if (!device) return oauthError(base, 401, "invalid_token", "Appareil inconnu, révoqué ou jeton invalide");
+          if (!device) return withCors(oauthError(base, 401, "invalid_token", "Appareil inconnu, révoqué ou jeton invalide"));
           if (path === "/search/device/heartbeat") {
-            return json(base, 200, await svc.heartbeat(device, { capabilities: data.capabilities, appVersion: data.app_version }));
+            return withCors(json(base, 200, await svc.heartbeat(device, { capabilities: data.capabilities, appVersion: data.app_version })));
           }
-          if (path === "/search/device/poll") return json(base, 200, await svc.poll(device));
+          if (path === "/search/device/poll") return withCors(json(base, 200, await svc.poll(device)));
           if (path === "/search/device/result") {
-            if (!boundedString(data.command_id, 100)) return oauthError(base, 400, "invalid_request", "command_id requis");
-            return json(base, 200, await svc.reportResult(device, data.command_id, {
+            if (!boundedString(data.command_id, 100)) return withCors(oauthError(base, 400, "invalid_request", "command_id requis"));
+            return withCors(json(base, 200, await svc.reportResult(device, data.command_id, {
               ok: data.ok === true, data: data.data, error: data.error, events: data.events,
-              approval: data.approval && typeof data.approval === "object" ? data.approval : null }));
+              approval: data.approval && typeof data.approval === "object" ? data.approval : null })));
           }
           if (path === "/search/device/events") {
             const seq = await svc.appendJournal(device.deviceId, Array.isArray(data.events) ? data.events : []);
-            return json(base, 200, { ok: true, last_seq: seq, session_state: await svc.sessionState(device.deviceId) });
+            return withCors(json(base, 200, { ok: true, last_seq: seq, session_state: await svc.sessionState(device.deviceId) }));
           }
           if (path === "/search/device/session") {
             // Boutons Pause/Reprendre/Arrêter DANS l'app: même état que le MCP.
             const control = data.control;
             if (!["pause", "resume", "stop", "start"].includes(control)) {
-              return oauthError(base, 400, "invalid_request", "control: pause|resume|stop|start");
+              return withCors(oauthError(base, 400, "invalid_request", "control: pause|resume|stop|start"));
             }
-            return json(base, 200, await svc.sessionControl(device.subject, control, device.deviceId, { origin: "device" }));
+            return withCors(json(base, 200, await svc.sessionControl(device.subject, control, device.deviceId, { origin: "device" })));
           }
-          return json(base, 404, { error: "not_found" });
+          return withCors(json(base, 404, { error: "not_found" }));
         } catch (err) {
-          if (err instanceof SearchDeviceError) return oauthError(base, 400, err.code, err.message);
+          if (err instanceof SearchDeviceError) return withCors(oauthError(base, 400, err.code, err.message));
           throw err;
         }
       }

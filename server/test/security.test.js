@@ -488,6 +488,19 @@ test("headers frame/HSTS/nosniff, CORS restreint, Origin validée", async () => 
   const muse = await mcpCall(app, flow.tokens.access_token, "ping", undefined, { origin: "https://agent.meta.ai" });
   assert.equal(muse.status, 200);
   assert.equal(muse.headers["access-control-allow-origin"], "https://agent.meta.ai");
+  // Quantum Search Android (WebViewAssetLoader) : preflight + réponse
+  // d'appairage doivent porter ACAO, sinon fetch = "Failed to fetch"
+  // (bug APK104). Le code invalide reste refusé, juste lisible par l'app.
+  const androidOrigin = "https://appassets.androidplatform.net";
+  const androidPreflight = await app.handle({
+    method: "OPTIONS", url: "/search/pair/claim",
+    headers: { ...HEADERS, origin: androidOrigin },
+  });
+  assert.equal(androidPreflight.status, 204);
+  assert.equal(androidPreflight.headers["access-control-allow-origin"], androidOrigin);
+  const androidClaim = await postJson(app, "/search/pair/claim", { code: "XXXX-XXXX" }, { origin: androidOrigin });
+  assert.equal(androidClaim.status, 400);
+  assert.equal(androidClaim.headers["access-control-allow-origin"], androidOrigin);
 });
 
 test("arguments d'outils validés contre le schéma", async () => {
