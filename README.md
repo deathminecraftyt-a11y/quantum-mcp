@@ -2,7 +2,7 @@
 
 > **État honnête (2026-12-20 soir)** : serveur MCP déployé
 > (https://quantum-mcp-nlox.vercel.app/mcp, OAuth compte Quantum), **86 outils**
-> (guide obligatoire IA v1.11.0 : `ecosystem.guide`), écriture Quantum AI et
+> (guide obligatoire IA v1.13.0 : `ecosystem.guide`), écriture Quantum AI et
 > publication Wiki-AI directe prouvées bout-en-bout, appairage + navigation
 > Quantum Search implémentés côté MCP (pilotage seulement appareil lié +
 > approbation sur l'appareil ; écran appairage/vue live app et publication de

@@ -59,6 +59,9 @@ export const SPACE_DOCUMENT_SPACES = Object.keys(SPACE_DOCUMENT_RULES);
 export const SPACE_DOCUMENT_FORBIDDEN = ["admin", "settings", "signature", "approvals", "chat", "browser", "wiki"];
 export const SPACE_DOCUMENT_MAX_BYTES = 262144;
 export const SPACE_DOCUMENT_MAX_VERSION = 2147483647;
+// Quota MCP (défense en profondeur ; le RPC serveur doit aussi l'imposer) :
+// nombre max de documents personnels vivants du compte lié.
+export const SPACE_DOCUMENT_MAX_DOCUMENTS = 100;
 
 const MAX_RESPONSE_BYTES = 1048576; // payload 256 Kio + enveloppe, marge large
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -232,6 +235,43 @@ export function assertPayloadSafe(payload) {
       `payload: ${bytes} octets > 256 Kio maximum (fichiers/médias: pas encore côté serveur)`);
   }
   return { bytes, sha256: createHash("sha256").update(json).digest("hex") };
+}
+
+// Approbation liée au contenu exact (même modèle que chat.message_draft) :
+// 1er appel sans approval_hash = RIEN n'est écrit, le serveur rend le hash
+// canonique de l'action exacte ; l'IA montre le contenu, obtient
+// l'approbation humaine, puis rappelle avec approved=true + ce hash.
+// Tout payload/space/doc_key/base_version modifié entre les deux = refus.
+// (Le hash seul ne prouve pas l'humain — la règle du guide reste la
+// barrière — mais il lie cryptographiquement l'exécution au contenu montré.)
+function canonicalJson(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  return `{${Object.keys(value).sort()
+    .map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(",")}}`;
+}
+export function spaceDocApprovalHash(action, ref, baseVersion, payload) {
+  return createHash("sha256").update(canonicalJson({
+    action, space: ref.space, doc_key: ref.doc_key,
+    base_version: baseVersion, payload: payload ?? null,
+  })).digest("hex");
+}
+function approvalGate(args, action, ref, baseVersion, payload, extra = {}) {
+  const hash = spaceDocApprovalHash(action, ref, baseVersion, payload);
+  if (args?.approval_hash === undefined || args?.approval_hash === null) {
+    return {
+      status: "approval_pending", written: false, deleted: false,
+      space: ref.space, doc_key: ref.doc_key, base_version: baseVersion,
+      approval_hash: hash, ...extra,
+      note: "RIEN n'a été écrit/supprimé. Montre le space, le doc_key, la base_version et le contenu exact à l'utilisateur ; après son approbation explicite, rappelle le même outil avec les mêmes arguments + approved=true + ce approval_hash. Tout contenu modifié sera refusé (approval_hash_mismatch).",
+    };
+  }
+  assertApproved(args, action);
+  if (typeof args.approval_hash !== "string" || args.approval_hash !== hash) {
+    throw new WikiSpaceDocError("approval_hash_mismatch",
+      "approval_hash ne correspond pas au contenu exact : rien n'a été écrit/supprimé. Rappelle sans approval_hash pour obtenir le hash du contenu à faire approuver.");
+  }
+  return null;
 }
 
 function assertApproved(args, what) {
@@ -607,9 +647,20 @@ function validateMutationRow(row, ref, baseVersion, what) {
 export async function wikiSpaceDocumentsWrite(fetchImpl, config, args = {}) {
   const a = requireArgsObject(args);
   const ref = validateSpaceDocRef(a);
-  assertApproved(a, "wiki.space_documents_write");
   const baseVersion = assertBaseVersion(a);
   const { bytes, sha256 } = assertPayloadSafe(a.payload);
+  const pending = approvalGate(a, "wiki.space_documents_write", ref, baseVersion,
+    a.payload, { payload_bytes: bytes, payload_sha256: sha256 });
+  if (pending) return pending;
+  if (baseVersion === 0) {
+    // Quota avant création (course résiduelle assumée : le RPC serveur
+    // reste l'autorité ; ici on refuse proprement au-delà de 100 docs).
+    const existing = await wikiSpaceDocumentsList(fetchImpl, config, { limit: SPACE_DOCUMENT_MAX_DOCUMENTS });
+    if (existing.returned >= SPACE_DOCUMENT_MAX_DOCUMENTS) {
+      throw new WikiSpaceDocError("quota_exceeded",
+        `quota documents spaces atteint (${SPACE_DOCUMENT_MAX_DOCUMENTS} documents du compte lié) : supprime un document avant d'en créer un autre, rien n'a été écrit`);
+    }
+  }
   const auth = await resolveAuth(config);
   const { res, data } = await rest(fetchImpl, auth, "rpc/space_doc_put", {
     method: "POST",
@@ -637,11 +688,12 @@ export async function wikiSpaceDocumentsWrite(fetchImpl, config, args = {}) {
 export async function wikiSpaceDocumentsDelete(fetchImpl, config, args = {}) {
   const a = requireArgsObject(args);
   const ref = validateSpaceDocRef(a);
-  assertApproved(a, "wiki.space_documents_delete");
   const baseVersion = assertBaseVersion(a);
   if (baseVersion < 1) {
     throw new WikiSpaceDocError("validation", "base_version >= 1 requis pour supprimer (version lue)");
   }
+  const pending = approvalGate(a, "wiki.space_documents_delete", ref, baseVersion, null);
+  if (pending) return pending;
   const auth = await resolveAuth(config);
   const { res, data } = await rest(fetchImpl, auth, "rpc/space_doc_delete", {
     method: "POST",

@@ -26,6 +26,10 @@ import { createSearchDeviceService, SearchDeviceError } from "./search-device.js
 import { createCloudBrowser } from "./search-cloud.js";
 import { createRunLedger } from "./search-live.js";
 import { publicPageHeaders, renderAuthorizeErrorPage, renderLandingPage } from "./public-page.js";
+import {
+  REVOCATION_KINDS, applyRevocationEvent, isRevoked,
+  revocationBlocks, revocationKeysFor,
+} from "./revocation.js";
 
 const MAX_BODY = 256 * 1024;
 const MAX_REDIRECT_URIS = 10;
@@ -178,9 +182,19 @@ export function createApp(options = {}) {
       String(wikiEnv.QUANTUM_WIKI_LINK_OPERATOR_SUBJECTS ?? "").split(","))
       .map((v) => String(v).trim()).filter(Boolean),
   );
+  // Fail-closed (2026-12-21) : liste vide = AUCUN opérateur, pas « tout le
+  // monde ». Avant, tout compte Quantum authentifié pouvait obtenir un lien
+  // de liaison/déliaison du compte Wiki-AI dédié. La liaison existante
+  // continue de fonctionner (publication) ; seule la gestion du lien exige
+  // QUANTUM_WIKI_LINK_OPERATOR_SUBJECTS côté hébergeur. Échappatoire
+  // explicite et documentée pour un déploiement mono-compte assumé :
+  // QUANTUM_WIKI_LINK_ALLOW_ANY_OPERATOR=1.
+  const wikiAllowAnyOperator = options.wikiAllowAnyOperator ??
+    String(wikiEnv.QUANTUM_WIKI_LINK_ALLOW_ANY_OPERATOR ?? "") === "1";
+  const wikiOperatorConfigured = wikiOperatorSubjects.size > 0 || wikiAllowAnyOperator;
   const wikiOperatorAllowed = (subject) =>
     typeof subject === "string" && subject.length > 0 &&
-    (wikiOperatorSubjects.size === 0 || wikiOperatorSubjects.has(subject));
+    (wikiAllowAnyOperator || wikiOperatorSubjects.has(subject));
 
   async function wikiLinkStart(args, subject, base) {
     if (args?.approved !== true) {
@@ -192,6 +206,12 @@ export function createApp(options = {}) {
       throw new WikiLinkError(
         "wiki_link_not_configured",
         "liaison Wiki-AI non configurée côté serveur (fail-closed) : configurer Upstash, la clé dédiée et le compte Wiki-AI autorisé côté hébergeur, jamais dans le chat ni Git",
+      );
+    }
+    if (!wikiOperatorConfigured) {
+      throw new WikiLinkError(
+        "wiki_link_operator_not_configured",
+        "opérateur de liaison Wiki-AI non configuré côté serveur (fail-closed) : définir QUANTUM_WIKI_LINK_OPERATOR_SUBJECTS côté hébergeur avec le sujet Quantum de l'opérateur ; la liaison existante et la publication ne sont pas affectées",
       );
     }
     if (!wikiOperatorAllowed(subject)) {
@@ -689,6 +709,17 @@ export function createApp(options = {}) {
     const consentScopes = parseScopes(pending.scope) ?? [];
     let granted = [];
     if (assertion.decision === "allow") {
+      // Tombstone de révocation : une authentification antérieure ou égale
+      // à l'événement (compte gelé/supprimé, mot de passe changé sans
+      // ré-authentification) ne reçoit aucun code. Fail-closed si store KO.
+      let revokedNow;
+      try {
+        revokedNow = await isRevoked(store, secret, {
+          sub: assertion.sub, clientId: assertion.client_id,
+          authTimeSec: typeof assertion.auth_time === "number" ? assertion.auth_time : assertion.iat,
+        });
+      } catch { return storeUnavailable(base); }
+      if (revokedNow) return invalid("compte ou client révoqué : reconnecte-toi à Quantum Chat");
       granted = parseScopes(assertion.scope);
       // The user may grant any scope that was offered at consent (the
       // whole catalogue), including write/full scopes the client did
@@ -743,6 +774,63 @@ export function createApp(options = {}) {
     return grantedRedirect;
   }
 
+  /**
+   * POST /bridge/revocation (alias /bridge/revoke) : événement de
+   * révocation signé par Quantum Chat (même secret de pont que le
+   * consentement, aucun nouveau secret). Contrat aligné sur l'émetteur
+   * Chat réel (quantumIdentity.js, déployé 2026-12-21) : JSON
+   * {event: <jeton>}, typ="quantum_revocation_event", kind absent =
+   * "subject", exp long (30 j, l'outbox peut réessayer ; la monotonie
+   * d'epoch + revoked_before borné à la réception rendent le rejeu
+   * inoffensif). Forme historique {assertion} + typ="revocation_event"
+   * acceptée aussi. Détail : docs/12-revocation-continuer-quantum.md.
+   */
+  async function bridgeRevoke(base, form) {
+    const invalid = (d) => oauthError(base, 400, "invalid_request", d);
+    if (!bridgeOk) return oauthError(base, 503, "server_error", "pont Quantum Chat non configuré");
+    const token = isPlainObject(form) ? (form.event ?? form.assertion) : null;
+    if (!boundedString(token, MAX_TOKEN_LENGTH)) {
+      return invalid("event requis");
+    }
+    const ev = verify(token, bridgeSecret, {
+      typ: "quantum_revocation_event", nowSec: nowSec(), requireExp: true,
+      iss: "quantum-chat", aud: "quantum-mcp",
+    }) ?? verify(token, bridgeSecret, {
+      typ: "revocation_event", nowSec: nowSec(), requireExp: true,
+      iss: "quantum-chat", aud: "quantum-mcp",
+    });
+    if (ev && ev.kind === undefined) ev.kind = "subject";
+    if (!ev || !boundedString(ev.jti, 128) || !boundedString(ev.event_id, 128) ||
+        !boundedString(ev.sub, 256) || !REVOCATION_KINDS.includes(ev.kind)) {
+      return invalid("événement de révocation invalide ou expiré");
+    }
+    if (typeof ev.iat !== "number" || ev.exp - ev.iat > 31 * 24 * 3600) {
+      return invalid("assertion trop longue (30 j max, outbox Chat)");
+    }
+    if (ev.kind === "subject_client" && !boundedString(ev.client_id, MAX_CLIENT_ID_LENGTH)) {
+      return invalid("client_id requis pour subject_client");
+    }
+    if (ev.kind === "family" && !boundedString(ev.fid, 128)) return invalid("fid requis pour family");
+    if (ev.kind === "device" && !boundedString(ev.device_id, 100)) return invalid("device_id requis pour device");
+    if (ev.revoked_before !== undefined &&
+        (typeof ev.revoked_before !== "number" || ev.revoked_before < 0 || ev.revoked_before > nowSec() + 60)) {
+      return invalid("revoked_before invalide");
+    }
+    if (ev.epoch !== undefined && (!Number.isInteger(ev.epoch) || ev.epoch < 0)) {
+      return invalid("epoch invalide");
+    }
+    try {
+      const result = await applyRevocationEvent(store, secret, ev, nowSec());
+      console.warn(JSON.stringify({ event: "revocation_applied", kind: ev.kind, duplicate: result.duplicate }));
+      return json(base, 200, {
+        ok: true, applied: true, duplicate: result.duplicate, kind: ev.kind,
+        revoked_before: result.revokedBefore, epoch: result.epoch,
+      });
+    } catch {
+      return storeUnavailable(base);
+    }
+  }
+
   async function revokeFamily(fid, absoluteExp) {
     const family = await store.get(familyKey(fid));
     if (!family) return;
@@ -780,6 +868,12 @@ export function createApp(options = {}) {
       }
       const scopes = parseScopes(payload.scope);
       if (!scopes) return fail(400, "invalid_grant", "scope du code invalide");
+      try {
+        if (await isRevoked(store, secret, {
+          sub: payload.sub, clientId: payload.client_id, fid: payload.fid,
+          authTimeSec: payload.auth_time ?? payload.iat,
+        })) return fail(400, "invalid_grant", "compte, client ou session révoqué");
+      } catch { return storeUnavailable(base); }
       let marker;
       try {
         marker = await store.consume(codeKey(payload.jti));
@@ -849,6 +943,12 @@ export function createApp(options = {}) {
         }
         scopes = asked;
       }
+      try {
+        if (await isRevoked(store, secret, {
+          sub: payload.sub, clientId: payload.client_id, fid: payload.fid,
+          authTimeSec: payload.auth_time ?? payload.iat,
+        })) return fail(400, "invalid_grant", "compte, client ou session révoqué");
+      } catch { return storeUnavailable(base); }
       const generation = (payload.generation ?? 0) + 1;
       const { tokens, refreshJti } = issueTokens({
         base, sub: payload.sub, clientId: payload.client_id, scopes,
@@ -923,7 +1023,7 @@ export function createApp(options = {}) {
     // Rate limits count messages, not HTTP requests — batching is no bypass.
     const toolCalls = messages.filter((m) => isPlainObject(m) && m.method === "tools/call" && m.id !== undefined).length;
     const notifications = messages.filter((m) => isPlainObject(m) && m.id === undefined).length;
-    let revoked, family, overall, calls, notifs;
+    let revoked, family, tombstones, overall, calls, notifs;
     try {
       // Latence (live 2026-12-21, plancher ~0,8 s/requête depuis la VM
       // Muse, store ~104 ms) : lectures d'auth (MGET, 1 aller-retour
@@ -934,8 +1034,12 @@ export function createApp(options = {}) {
       // (ip+compte+client hachés) : pas de probing gratuit, aucun
       // impact sur les autres acteurs. Fail-closed si le store tombe.
       const batchValid = messages.length >= 1 && messages.length <= maxBatch;
-      [[revoked, family], overall, calls, notifs] = await Promise.all([
-        store.getMany([accessRevokedKey(claims.jti), familyKey(claims.fid)]),
+      [[revoked, family, ...tombstones], overall, calls, notifs] = await Promise.all([
+        store.getMany([
+          accessRevokedKey(claims.jti), familyKey(claims.fid),
+          // Registre de révocation durable : même phase MGET, chaque requête.
+          ...revocationKeysFor(secret, { sub: claims.sub, clientId: claims.client_id, fid: claims.fid }),
+        ]),
         batchValid ? rateCheck(`mcp:${actorKey}`, rateLimits.mcp, messages.length) : null,
         batchValid && toolCalls ? rateCheck(`mcp-tools:${actorKey}`, rateLimits.mcpToolCall, toolCalls) : null,
         batchValid && notifications ? rateCheck(`mcp-notif:${actorKey}`, rateLimits.mcpNotification, notifications) : null,
@@ -944,6 +1048,7 @@ export function createApp(options = {}) {
       return storeUnavailable(base);
     }
     if (revoked) return unauthorized();
+    if (revocationBlocks(tombstones, claims.auth_time ?? claims.iat)) return unauthorized();
     if (!family || family.revoked || family.absoluteExp <= nowSec() ||
         family.subHash !== hashId(secret, claims.sub) ||
         family.clientHash !== hashId(secret, claims.client_id) ||
@@ -1122,6 +1227,7 @@ export function createApp(options = {}) {
         store_latency_ms: deep.latencyMs ?? null,
         store_health_cached: deep.cached === true,
         wiki_link_configured: wikiLinkConfigured,
+        wiki_link_operator_configured: wikiOperatorConfigured,
       });
     }
     if (!secretOk || storeConfigError) {
@@ -1176,6 +1282,20 @@ export function createApp(options = {}) {
         if (error === "content_type") return oauthError(base, 415, "invalid_request", "Content-Type form requis");
         if (error) return oauthError(base, 400, "invalid_request", "corps invalide");
         return await bridgeCallback(base, data);
+      }
+      if (path === "/bridge/revocation" || path === "/bridge/revoke") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        // Serveur-à-serveur Chat -> MCP : signature HMAC = authentification,
+        // aucune Origin navigateur admise (absente ou Chat seulement).
+        if (origin && origin !== "null" && origin !== new URL(chatBase).origin) {
+          return oauthError(base, 403, "forbidden", "Origin non autorisée");
+        }
+        const limit = await rateCheck(`bridge-revoke:${ipKey(ip)}`, rateLimits.bridgeCallback);
+        if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+        const { data, error } = parseBody(lower, body, ["application/x-www-form-urlencoded", "application/json"]);
+        if (error === "content_type") return oauthError(base, 415, "invalid_request", "Content-Type form ou JSON requis");
+        if (error) return oauthError(base, 400, "invalid_request", "corps invalide");
+        return await bridgeRevoke(base, data);
       }
       if (path === "/token") {
         if (method !== "POST") return methodNotAllowed("POST");

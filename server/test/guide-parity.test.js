@@ -238,8 +238,8 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
   }
 });
 
-test("guide v1.12.0: Wiki structuré/quiz + polling média/whoami/tri + page_snapshot documentés", () => {
-  assert.equal(GUIDE_VERSION, "1.12.0");
+test("guide v1.13.0: Wiki structuré/quiz + polling média/whoami/tri + page_snapshot documentés", () => {
+  assert.equal(GUIDE_VERSION, "1.13.0");
   assert.ok(GUIDE.commandes.quantum_search.includes("search.page_snapshot"));
   assert.ok(GUIDE.exemples.some((e) => e.outil === "search.page_snapshot" && e.arguments.tab_id));
   assert.match(JSON.stringify(GUIDE.workflows.quantum_search), /search\.page_snapshot/);

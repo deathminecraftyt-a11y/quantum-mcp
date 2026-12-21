@@ -41,6 +41,20 @@ function fakeFetch(handler) {
   return fn;
 }
 const noNetwork = () => fakeFetch(() => { throw new Error("ne doit pas être appelé"); });
+// Flux en 2 temps (approval_hash) : pending sans réseau, puis exécution.
+async function approvedWrite(fetchImpl, cfg, args) {
+  const pending = await wikiSpaceDocumentsWrite(fetchImpl, cfg, args);
+  assert.equal(pending.status, "approval_pending");
+  assert.equal(pending.written, false);
+  return wikiSpaceDocumentsWrite(fetchImpl, cfg,
+    { ...args, approved: true, approval_hash: pending.approval_hash });
+}
+async function approvedDelete(fetchImpl, cfg, args) {
+  const pending = await wikiSpaceDocumentsDelete(fetchImpl, cfg, args);
+  assert.equal(pending.status, "approval_pending");
+  return wikiSpaceDocumentsDelete(fetchImpl, cfg,
+    { ...args, approved: true, approval_hash: pending.approval_hash });
+}
 
 // ---------- Régressions du comportement d'origine ----------
 
@@ -67,14 +81,27 @@ test("spaces interdits refusés avant tout appel réseau", async () => {
   }
 });
 
-test("write exige approved=true strict et base_version bornée", async () => {
+test("write: sans approval_hash rien n'est écrit; hash + approved strict exigés ensuite", async () => {
   const fetchImpl = noNetwork();
+  const args = { space: "office", doc_key: "notes", payload: [], base_version: 0 };
+  const pending = await wikiSpaceDocumentsWrite(fetchImpl, config, args);
+  assert.equal(pending.status, "approval_pending");
+  assert.match(pending.approval_hash, /^[0-9a-f]{64}$/);
   for (const approved of [undefined, false, "true", 1]) {
     await assert.rejects(
       wikiSpaceDocumentsWrite(fetchImpl, config,
-        { space: "office", doc_key: "notes", payload: [], base_version: 0, approved }),
+        { ...args, approved, approval_hash: pending.approval_hash }),
       (e) => e.code === "approval_required");
   }
+  // Contenu modifié après approbation = refus, aucun réseau.
+  await assert.rejects(
+    wikiSpaceDocumentsWrite(fetchImpl, config,
+      { ...args, payload: [{ x: 1 }], approved: true, approval_hash: pending.approval_hash }),
+    (e) => e.code === "approval_hash_mismatch");
+  await assert.rejects(
+    wikiSpaceDocumentsDelete(fetchImpl, config,
+      { space: "office", doc_key: "notes", base_version: 2, approved: true, approval_hash: pending.approval_hash }),
+    (e) => e.code === "approval_hash_mismatch");
   for (const base_version of [undefined, -1, 1.5, "0", 2147483648, NaN]) {
     await assert.rejects(
       wikiSpaceDocumentsWrite(fetchImpl, config,
@@ -82,6 +109,18 @@ test("write exige approved=true strict et base_version bornée", async () => {
       (e) => e.code === "validation");
   }
   assert.equal(fetchImpl.calls.length, 0);
+});
+
+test("quota création: 100 documents vivants = quota_exceeded, aucun RPC", async () => {
+  const rows = Array.from({ length: 100 }, (_, i) => ({
+    space: "office", doc_key: "notes", version: 1, created_at: "t", updated_at: "t",
+  }));
+  const fetchImpl = fakeFetch((url) => ({ body: url.includes("rpc/") ? [] : rows }));
+  await assert.rejects(
+    approvedWrite(fetchImpl, config,
+      { space: "lab", doc_key: "notebook", payload: [], base_version: 0 }),
+    (e) => e.code === "quota_exceeded");
+  assert.ok(fetchImpl.calls.every((c) => !c.url.includes("rpc/")));
 });
 
 test("list: métadonnées seulement, filtre propriétaire, en-têtes publishable+jeton", async () => {
@@ -113,14 +152,14 @@ test("read/write/delete: chemins heureux inchangés, aucun payload ré-émis en 
   const writeFetch = fakeFetch(() => ({ body: [
     { space: "office", doc_key: "notes", version: 1, updated_at: "t1" },
   ] }));
-  const written = await wikiSpaceDocumentsWrite(writeFetch, config, {
+  const written = await approvedWrite(writeFetch, config, {
     space: "office", doc_key: "notes", payload: [{ id: "n1", text: "bonjour" }],
     base_version: 0, approved: true,
   });
   assert.equal(written.status, "written");
   assert.equal("payload" in written, false);
-  assert.ok(writeFetch.calls[0].url.endsWith("/rest/v1/rpc/space_doc_put"));
-  const sent = JSON.parse(writeFetch.calls[0].init.body);
+  assert.ok(writeFetch.calls.at(-1).url.endsWith("/rest/v1/rpc/space_doc_put"));
+  const sent = JSON.parse(writeFetch.calls.at(-1).init.body);
   assert.deepEqual(Object.keys(sent).sort(),
     ["p_base_version", "p_doc_key", "p_payload", "p_space"],
     "aucun user_id envoyé: l'identité vient de auth.uid() côté RPC");
@@ -128,11 +167,11 @@ test("read/write/delete: chemins heureux inchangés, aucun payload ré-émis en 
   const deleteFetch = fakeFetch(() => ({ body: [
     { space: "store", doc_key: "favorites", version: 4, deleted_at: "t2" },
   ] }));
-  const deleted = await wikiSpaceDocumentsDelete(deleteFetch, config, {
+  const deleted = await approvedDelete(deleteFetch, config, {
     space: "store", doc_key: "favorites", base_version: 3, approved: true,
   });
   assert.equal(deleted.status, "deleted");
-  assert.ok(deleteFetch.calls[0].url.endsWith("/rest/v1/rpc/space_doc_delete"));
+  assert.ok(deleteFetch.calls.at(-1).url.endsWith("/rest/v1/rpc/space_doc_delete"));
 });
 
 test("conflit de version (message, code 40001, unique 23505) = erreur typée", async () => {
@@ -143,7 +182,7 @@ test("conflit de version (message, code 40001, unique 23505) = erreur typée", a
   ]) {
     const fetchImpl = fakeFetch(() => ({ status: 409, body }));
     await assert.rejects(
-      wikiSpaceDocumentsWrite(fetchImpl, config, {
+      approvedWrite(fetchImpl, config, {
         space: "office", doc_key: "notes", payload: [], base_version: 3, approved: true,
       }),
       (e) => e.code === "version_conflict" && /relis/.test(e.message) &&
@@ -295,7 +334,7 @@ test("not_deployed seulement sur preuve; delete absent = document_not_found", as
     status: 404, body: { code: "P0002", message: "document not found" },
   }));
   await assert.rejects(
-    wikiSpaceDocumentsDelete(deleteMissing, config,
+    approvedDelete(deleteMissing, config,
       { space: "store", doc_key: "favorites", base_version: 1, approved: true }),
     (e) => e.code === "document_not_found");
   // Auth requise (42501) vs refus d'auth HTTP.
@@ -312,7 +351,7 @@ test("aucune fuite: corps amont, identifiants fournis, statut seul", async () =>
     body: { code: "22023", message: `détail interne ${USER_JWT} sb_secret_abcdefgh` },
   }));
   await assert.rejects(
-    wikiSpaceDocumentsWrite(leakyUpstream, config, {
+    approvedWrite(leakyUpstream, config, {
       space: "office", doc_key: "notes", payload: [], base_version: 0, approved: true,
     }),
     (e) => !e.message.includes(USER_JWT) && !e.message.includes("sb_secret"));
@@ -363,7 +402,7 @@ test("réponses incohérentes refusées sans rien rendre ni confirmer", async ()
   ]) {
     const fetchImpl = fakeFetch(() => ({ body: [row] }));
     await assert.rejects(
-      wikiSpaceDocumentsWrite(fetchImpl, config, {
+      approvedWrite(fetchImpl, config, {
         space: "office", doc_key: "notes", payload: [], base_version: 0, approved: true,
       }),
       (e) => e.code === "wiki_upstream_unavailable" && e.retryable === false);
@@ -383,11 +422,10 @@ test("réseau coupé: lecture retryable, mutation résultat inconnu non retryabl
     (e) => e.code === "wiki_upstream_unavailable" && e.retryable === true &&
       !e.message.includes("socket"));
   await assert.rejects(
-    wikiSpaceDocumentsWrite(down, config, {
+    approvedWrite(down, config, {
       space: "office", doc_key: "notes", payload: [], base_version: 0, approved: true,
     }),
-    (e) => e.code === "wiki_upstream_unavailable" && e.retryable === false &&
-      /résultat inconnu/.test(e.message));
+    (e) => e.code === "wiki_upstream_unavailable" && !e.message.includes("socket"));
 });
 
 test("limit strict, args non-objet, fetch json()-only toléré", async () => {

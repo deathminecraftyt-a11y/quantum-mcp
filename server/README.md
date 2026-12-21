@@ -45,8 +45,13 @@ cycle de vie (usage unique, rotation, révocation) est appliqué par un
      `moderator,admin` que sur choix explicite du propriétaire du compte
      configuré (`service_role`/superadmin toujours refusés, aucun outil
      admin/modération exposé au MCP).
-     Optionnel : `QUANTUM_WIKI_LINK_OPERATOR_SUBJECTS` (sujets Quantum
-     opérateurs, virgules), `QUANTUM_WIKI_LINK_DISABLED=1` (kill-switch).
+     **Requis pour gérer la liaison** : `QUANTUM_WIKI_LINK_OPERATOR_SUBJECTS`
+     (sujets Quantum opérateurs, virgules). Vide/absent = fail-closed
+     (`wiki_link_operator_not_configured`) : personne ne peut lier/délier,
+     la liaison existante et la publication continuent. Échappatoire
+     explicite mono-compte assumée : `QUANTUM_WIKI_LINK_ALLOW_ANY_OPERATOR=1`
+     (déconseillé dès qu'un second compte existe).
+     `QUANTUM_WIKI_LINK_DISABLED=1` (kill-switch).
      Sans configuration complète + Upstash, `wiki.link_start` répond
      `wiki_link_not_configured` et aucune écriture Wiki n'a lieu. Le mot de
      passe du compte Wiki-AI autorisé n'est jamais une variable : l'opérateur le saisit
