@@ -100,6 +100,10 @@ test("backend non branché : erreurs typées honnêtes avec hint, par projet", a
     (e) => e instanceof CommunityError
       && e.code === "community_backend_not_deployed"
       && e.retryable === false && /docs\/13/.test(e.hint));
+  // Chat : pont vivant mais action community.* refusée 403 (live 2026-12-21).
+  const chat403 = { ...chatCtx, fetchImpl: async () => jsonRes({ error: "forbidden" }, 403) };
+  await assert.rejects(runTool("chat.community_catalog", {}, chat403),
+    (e) => e.code === "community_backend_not_deployed");
   // Wiki : RPC absente (PGRST202).
   const wikiCtx = {
     fetchImpl: async () => jsonRes({ code: "PGRST202", message: "function missing" }, 404),

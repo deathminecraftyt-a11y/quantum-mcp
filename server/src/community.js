@@ -519,7 +519,13 @@ async function chatTransport(action, backendArgs, ctx, idempotencyKey) {
         "Ajout communautaire Quantum AI introuvable (id inconnu ou retiré).",
         { hint: "Cherche l'id exact via chat.community_catalog." });
     }
-    if (code === "FORBIDDEN" || code === "COMMUNITY_FORBIDDEN" || code === "CHAT_BRIDGE_REJECTED") {
+    if (code === "CHAT_BRIDGE_REJECTED") {
+      // Vérifié live 2026-12-21 : le pont répond (models.list OK) mais
+      // refuse community.* en 401/403 = action absente de son allowlist.
+      // Étiquette honnête not_deployed plutôt que forbidden trompeur.
+      throw notDeployed("chat", "le pont Quantum Chat refuse l'action community.* (absente de son allowlist ou non autorisée côté Chat)");
+    }
+    if (code === "FORBIDDEN" || code === "COMMUNITY_FORBIDDEN") {
       throw new CommunityError("community_forbidden",
         "Quantum Chat a refusé l'action communautaire (compte, auteur ou scope).",
         { hint: "Retirer une publication = auteur seul ; vérifie les scopes accordés." });
