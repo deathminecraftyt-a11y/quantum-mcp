@@ -265,6 +265,7 @@ const VIEW_TTL_SEC = 300;
 export function createLiveViewTokens({ store, now = () => Date.now() } = {}) {
   if (!store) throw new Error("search-live: store requis");
   const key = (tokenHash) => `search-live-view:${tokenHash}`;
+  const deviceIndexKey = (deviceId) => `search-live-view-device:${deviceId}`;
   return {
     /** Émet un jeton de vue (affiché une fois, stocké hashé). Lecture seule. */
     async issue(subject, deviceId, { ttlSec = VIEW_TTL_SEC } = {}) {
@@ -274,6 +275,8 @@ export function createLiveViewTokens({ store, now = () => Date.now() } = {}) {
         subject, device_id: deviceId, scope: "search:live:view",
         expires_at: now() + ttl * 1000,
       }, ttl);
+      const idx = (await store.get(deviceIndexKey(deviceId))) ?? [];
+      await store.set(deviceIndexKey(deviceId), [...new Set([...idx, hash(token)])], 900);
       return { view_token: token, scope: "search:live:view", expires_in_sec: ttl,
         note: "Jeton de VUE uniquement (aucun contrôle), à traiter comme un secret, expire vite. Contrairement au streaming_url TinyFish, il ne permet pas de piloter la session." };
     },
@@ -287,6 +290,13 @@ export function createLiveViewTokens({ store, now = () => Date.now() } = {}) {
       if (typeof token !== "string") return false;
       await store.delete(key(hash(token)));
       return true;
+    },
+    /** Révoque tous les jetons de vue d'un appareil (stop/révocation). */
+    async revokeAllForDevice(deviceId) {
+      const idx = (await store.get(deviceIndexKey(deviceId))) ?? [];
+      for (const h of idx) await store.delete(key(h));
+      await store.delete(deviceIndexKey(deviceId));
+      return idx.length;
     },
     // Comparaison constante exposée pour les routes qui comparent des hash.
     hashesEqual(a, b) {

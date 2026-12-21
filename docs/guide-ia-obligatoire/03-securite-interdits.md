@@ -6,7 +6,7 @@ Approbations :
   `wiki.comment_post`, `wiki.favorite_add`, `wiki.favorite_remove`, `wiki.link_start`, `wiki.quiz_submit`,
   `chat.conversation_create`, `chat.conversation_rename`,
   `chat.conversation_archive`, `chat.message_send`, `chat.image_generate`,
-  `chat.video_generate`, `search.pairing_start`, `search.device_revoke`,
+  `chat.video_generate`, `search.pairing_start`, `search.pairing_status`, `search.live_view_token`, `search.device_revoke`,
   `search.session_control`, `search.tab_open`, `search.tab_navigate`,
   `search.tab_close`, `search.web_search`, `search.page_click`,
   `search.page_type`, `search.page_scroll`, `search.bookmark_add`,

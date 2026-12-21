@@ -38,8 +38,8 @@
 //     ressuscite pas l'accès. Jeton à expiration absolue (90 j, non
 //     glissante). Le serveur ne voit jamais de mot de passe, de cookie ni
 //     de contenu d'onglet privé.
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { sanitizeSnapshot } from "./search-live.js";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { sanitizeSnapshot, createLiveViewTokens } from "./search-live.js";
 
 export const SEARCH_RELAY_PROTOCOL = "quantum-search-relay/1";
 const PAIRING_TTL_SEC = 600;
@@ -388,7 +388,8 @@ export function approvalSummary(action, args = {}) {
   return out;
 }
 
-export function createSearchDeviceService({ store, now = () => Date.now(), baseUrl = null } = {}) {
+export function createSearchDeviceService({ store, now = () => Date.now(), baseUrl = null, signingSecret = null } = {}) {
+  const liveViewTokens = createLiveViewTokens({ store, now });
   if (!store) throw new Error("search-device: store requis");
   const nowIso = () => new Date(now()).toISOString();
   const pairKey = (code) => `search-pair:${hash(normalizeCode(code))}`;
@@ -399,6 +400,38 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
   const commandKey = (id) => `search-command:${id}`;
   const journalKey = (id) => `search-journal:${id}`;
   const sessionKey = (id) => `search-session:${id}`;
+  const pairingStatusKey = (id) => `search-pairing-status:${id}`;
+  // Code sans biais modulo : rejection sampling (256 % 31 != 0).
+  function randomCodeChars(n) {
+    const limit = 256 - (256 % CODE_ALPHABET.length);
+    const out = [];
+    while (out.length < n) {
+      for (const b of randomBytes(n * 2)) {
+        if (b < limit) out.push(CODE_ALPHABET[b % CODE_ALPHABET.length]);
+        if (out.length === n) break;
+      }
+    }
+    return out;
+  }
+  function signQr(payload) {
+    if (!signingSecret) return null;
+    const canonical = JSON.stringify([payload.protocol, payload.v, payload.pairing_id, payload.claim_url, payload.code, payload.exp, payload.account ?? null]);
+    return createHmac("sha256", signingSecret).update(canonical).digest("base64url");
+  }
+  function verifyQr(qrPayload, pending) {
+    let q;
+    try { q = typeof qrPayload === "string" ? JSON.parse(qrPayload) : qrPayload; } catch { return false; }
+    if (!q || typeof q !== "object") return false;
+    if (q.protocol !== "quantum-search-pairing/1" || q.v !== 2) return false;
+    if (q.pairing_id !== pending.pairingId) return false;
+    if (!Number.isFinite(q.exp) || q.exp <= now() || q.exp !== pending.expiresAt) return false;
+    if (typeof q.claim_url !== "string" || !q.claim_url.endsWith("/search/pair/claim")) return false;
+    if (normalizeCode(q.code) !== pending.codeNormalized) return false;
+    if (!signingSecret || typeof q.sig !== "string") return false;
+    const expected = signQr(q);
+    const a = Buffer.from(q.sig); const b = Buffer.from(expected);
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
 
   const isRevoked = async (id) => Boolean(await store.get(revokedKey(id)));
   async function freshDevice(id) {
@@ -444,24 +477,50 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     protocol: SEARCH_RELAY_PROTOCOL,
 
     async pairingStart(subject, { accountLabel = null } = {}) {
-      const bytes = randomBytes(8);
-      const chars = [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]);
+      const chars = randomCodeChars(8);
       const code = `${chars.slice(0, 4).join("")}-${chars.slice(4).join("")}`;
-      await store.set(pairKey(code), { subject, expiresAt: now() + PAIRING_TTL_SEC * 1000, attempts: 0 }, PAIRING_TTL_SEC);
+      const pairingId = `pair_${randomBytes(9).toString("base64url")}`;
+      const expiresAt = now() + PAIRING_TTL_SEC * 1000;
+      await store.set(pairKey(code), { subject, pairingId, codeNormalized: normalizeCode(code), expiresAt, attempts: 0 }, PAIRING_TTL_SEC);
+      await store.set(pairingStatusKey(pairingId), { subject, status: "pending", expiresAt, deviceId: null }, PAIRING_TTL_SEC + 3600);
       const claimUrl = baseUrl ? `${baseUrl.replace(/\/$/, "")}/search/pair/claim` : "/search/pair/claim";
+      const qr = { protocol: "quantum-search-pairing/1", v: 2, pairing_id: pairingId, claim_url: claimUrl, code: normalizeCode(code), account: accountLabel ?? `compte Quantum ${hash(subject).slice(0, 8)}`, exp: expiresAt };
+      qr.sig = signQr(qr);
       return {
-        protocol: SEARCH_RELAY_PROTOCOL, code, expires_in_sec: PAIRING_TTL_SEC,
-        claim_url: claimUrl,
-        qr_payload: JSON.stringify({ protocol: "quantum-search-pairing/1", claim_url: claimUrl, code: normalizeCode(code), account: accountLabel }),
-        instructions: "Dans Quantum Search : Réglages > IA / MCP > Lier cet appareil, scanne le QR ou tape le code, puis confirme le compte affiché. Code à usage unique, expire dans 10 minutes.",
+        protocol: SEARCH_RELAY_PROTOCOL, code, pairing_id: pairingId, expires_in_sec: PAIRING_TTL_SEC,
+        claim_url: claimUrl, qr_signed: Boolean(qr.sig),
+        qr_payload: JSON.stringify(qr),
+        instructions: "Dans Quantum Search : Réglages > IA / MCP > Lier cet appareil, scanne le QR ou tape le code, puis confirme le compte affiché. Code à usage unique, expire dans 10 minutes. Suis l'état avec search.pairing_status.",
       };
     },
 
+    /** État d'un appairage pour l'initiateur (pending/claimed/expired/unknown). */
+    async pairingStatus(subject, pairingId) {
+      const rec = pairingId ? await store.get(pairingStatusKey(pairingId)) : null;
+      if (!rec || rec.subject !== subject) return { status: "unknown", pairing_id: pairingId ?? null };
+      const status = rec.status === "pending" && rec.expiresAt <= now() ? "expired" : rec.status;
+      return { status, pairing_id: pairingId, device_id: rec.deviceId ?? null,
+        expires_at: new Date(rec.expiresAt).toISOString(),
+        note: status === "claimed" ? "Appareil lié : vérifie avec search.device_status."
+          : status === "pending" ? "En attente du scan/saisie du code dans Quantum Search."
+          : "Code expiré : relance search.pairing_start." };
+    },
+
     /** Réclamation par l'app (endpoint public, code = preuve). Usage unique. */
-    async pairingClaim(code, { deviceName, appVersion, capabilities } = {}) {
-      const pending = await store.consume(pairKey(code));
+    async pairingClaim(code, { deviceName, appVersion, capabilities, qrPayload = null } = {}) {
+      const pending = await store.get(pairKey(code));
       if (!pending) throw new SearchDeviceError("pairing-unknown-code", "Code inconnu, expiré ou déjà utilisé.");
       if (pending.expiresAt <= now()) throw new SearchDeviceError("pairing-expired", "Code expiré : génère un nouveau code.");
+      // QR présenté = signature HMAC exigée (intégrité compte/exp) ; code
+      // manuel seul reste la preuve (usage unique, TTL court, rate-limité).
+      // Vérification AVANT consommation : un QR altéré ne brûle pas le code.
+      if (qrPayload != null && !verifyQr(qrPayload, pending)) {
+        throw new SearchDeviceError("pairing-qr-invalid", "QR invalide, altéré ou expiré : régénère un code.");
+      }
+      const consumed = await store.consume(pairKey(code));
+      if (!consumed || consumed.pairingId !== pending.pairingId) {
+        throw new SearchDeviceError("pairing-unknown-code", "Code inconnu, expiré ou déjà utilisé.");
+      }
       const deviceId = `dev_${randomBytes(9).toString("base64url")}`;
       const deviceToken = randomBytes(32).toString("base64url");
       const device = {
@@ -487,6 +546,10 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       // Session "running" uniquement après confirmation sur l'appareil
       // (le claim) ; si cette écriture échoue, sessionState = stopped.
       await store.set(sessionKey(deviceId), { state: "running", updatedAt: nowIso() }, DEVICE_TTL_SEC);
+      if (pending.pairingId) {
+        await store.set(pairingStatusKey(pending.pairingId),
+          { subject: pending.subject, status: "claimed", expiresAt: pending.expiresAt, deviceId }, 3600);
+      }
       return { device_id: deviceId, device_token: deviceToken, protocol: SEARCH_RELAY_PROTOCOL,
         note: "Jeton d'appareil à stocker dans le coffre de l'app (jamais affiché, jamais journalisé). Révocable à tout moment, expire au plus tard dans 90 jours." };
     },
@@ -526,18 +589,27 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       await store.set(deviceKey(deviceId), d, DEVICE_TTL_SEC);
       await store.set(sessionKey(deviceId), { state: "stopped", updatedAt: nowIso() }, DEVICE_TTL_SEC);
       await store.delete(queueKey(deviceId));
+      await liveViewTokens.revokeAllForDevice(deviceId);
       return { revoked: true, device_id: deviceId };
     },
 
-    async sessionControl(subject, control, deviceId = null) {
+    async sessionControl(subject, control, deviceId = null, { origin = "mcp" } = {}) {
       if (!["pause", "resume", "stop", "start"].includes(control)) {
         throw new SearchDeviceError("VALIDATION_ERROR", "control: pause|resume|stop|start");
       }
       const device = await pickDevice(subject, deviceId);
       if (!device) return notLinked();
       const state = control === "pause" ? "paused" : control === "stop" ? "stopped" : "running";
-      await store.set(sessionKey(device.device_id), { state, updatedAt: nowIso() }, DEVICE_TTL_SEC);
-      if (state === "stopped") await store.delete(queueKey(device.device_id));
+      // Kill-switch collant : pause/stop posés SUR L'APPAREIL ne peuvent pas
+      // être levés par l'IA via MCP ; seul l'appareil reprend.
+      const current = await store.get(sessionKey(device.device_id));
+      if (origin === "mcp" && state === "running" && current?.origin === "device"
+          && ["paused", "stopped"].includes(current.state)) {
+        return { device_id: device.device_id, session_state: current.state, status: "blocked",
+          note: "Pause/arrêt posé sur l'appareil : seule l'app Quantum Search peut reprendre (kill-switch utilisateur)." };
+      }
+      await store.set(sessionKey(device.device_id), { state, origin, updatedAt: nowIso() }, DEVICE_TTL_SEC);
+      if (state === "stopped") { await store.delete(queueKey(device.device_id)); await liveViewTokens.revokeAllForDevice(device.device_id); }
       await this.appendJournal(device.device_id, [{ type: "session", state, narration: `Session ${state} (MCP)` }]);
       return { device_id: device.device_id, session_state: state };
     },
@@ -564,13 +636,14 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       const command = {
         commandId, deviceId: device.device_id, subject, action, args,
         requiresApproval: DEVICE_ACTIONS[action].approval,
-        approvalHash: approvalHash(action, args),
+        approvalHash: hash(JSON.stringify([commandId, device.device_id, action, Object.keys(args).sort().map((k) => [k, args[k] ?? null])])),
         approvalSummary: approvalSummary(action, args),
         status: "pending", createdAt: nowIso(), result: null,
       };
       await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
       const queue = (await store.get(queueKey(device.device_id))) ?? [];
       await store.set(queueKey(device.device_id), [...queue, commandId].slice(-50), COMMAND_TTL_SEC);
+      await this.appendJournal(device.device_id, [{ type: "dispatch", action, narration: `Commande IA: ${action}${command.requiresApproval ? " (approbation appareil requise)" : " (lecture, journalisée)"}` }]);
       const deadline = now() + Math.max(0, Math.min(waitMs, 25_000));
       for (let i = 0; i < 120 && now() < deadline; i++) {
         const current = await store.get(commandKey(commandId));
@@ -599,14 +672,17 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       while (queue.length) {
         const commandId = queue.shift();
         const command = await store.get(commandKey(commandId));
-        if (!command || command.status !== "pending" || command.deviceId !== id) continue;
+        if (!command || command.status !== "pending" || command.deviceId !== id || command.deliveredAt) continue;
         // Re-validation à la délivrance : une commande mise en file avant
         // un durcissement (ou altérée) ne part jamais telle quelle.
         try {
           assertCommandArgsSafe(command.action, command.args ?? {});
-          if (command.approvalHash && command.approvalHash !== approvalHash(command.action, command.args ?? {})) {
+          const expectedHash = hash(JSON.stringify([command.commandId, id, command.action, Object.keys(command.args ?? {}).sort().map((k) => [k, (command.args ?? {})[k] ?? null])]));
+          if (command.approvalHash && command.approvalHash !== expectedHash) {
             throw new SearchDeviceError("POLICY_BLOCKED", "Hash d'approbation incohérent.");
           }
+          command.requiresApproval = DEVICE_ACTIONS[command.action].approval;
+          command.approvalSummary = approvalSummary(command.action, command.args ?? {});
           if (now() - Date.parse(command.createdAt) > COMMAND_TTL_SEC * 1000) continue;
         } catch {
           command.status = "failed";
@@ -615,11 +691,13 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
           await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
           continue;
         }
+        command.deliveredAt = nowIso();
+        await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
         await store.set(queueKey(id), queue, COMMAND_TTL_SEC);
         return { session_state: state, command: {
           command_id: command.commandId, action: command.action, args: command.args,
           requires_approval: command.requiresApproval,
-          approval_hash: command.approvalHash ?? approvalHash(command.action, command.args ?? {}),
+          approval_hash: command.approvalHash,
           approval_summary: command.approvalSummary ?? approvalSummary(command.action, command.args ?? {}),
           created_at: command.createdAt } };
       }
@@ -628,13 +706,30 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     },
 
     /** L'app rend le résultat + événements live du journal. */
-    async reportResult(device, commandId, { ok, data, error, events } = {}) {
+    async reportResult(device, commandId, { ok, data, error, events, approval = null } = {}) {
       const id = device.device_id ?? device.deviceId;
       if (!(await freshDevice(id))) throw new SearchDeviceError("device-revoked", "Appareil révoqué ou expiré.");
       const command = await store.get(commandKey(commandId));
       if (!command || command.deviceId !== id) throw new SearchDeviceError("unknown-command", "Commande inconnue pour cet appareil.");
       if (command.status !== "pending") return { accepted: false, status: command.status };
-      if ((await this.sessionState(id)) === "stopped") return { accepted: false, status: "stopped" };
+      const sess = await this.sessionState(id);
+      if (sess === "stopped") return { accepted: false, status: "stopped" };
+      if (sess === "paused" && ok) return { accepted: false, status: "paused" };
+      // Reçu d'approbation serveur : une action mutante réussie exige la
+      // preuve que l'appareil a fait approuver CETTE action exacte.
+      if (ok && command.requiresApproval) {
+        const receiptOk = approval && approval.decision === "approved_once"
+          && typeof approval.approval_hash === "string"
+          && approval.approval_hash === command.approvalHash;
+        if (!receiptOk) {
+          command.status = "failed";
+          command.result = { error: "Résultat refusé : reçu d'approbation absent ou hash différent (approval_denied)." };
+          command.finishedAt = nowIso();
+          await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
+          await this.appendJournal(id, [{ type: "blocked", action: command.action, narration: "Résultat mutante refusé : reçu d'approbation absent/invalide." }]);
+          return { accepted: false, status: "failed", error: "approval_receipt_missing" };
+        }
+      }
       command.status = ok ? "done" : "failed";
       try {
         command.result = ok ? (command.action === "page.snapshot" ? sanitizeSnapshot(data, { maxElements: command.args?.maxElements ?? 200 }) : sanitizeResult(data)) : { error: bounded(scrubSecrets(String(error ?? "échec appareil")), 300) };
@@ -676,6 +771,32 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       const events = journal.filter((e) => e.seq > (Number(sinceSeq) || 0)).slice(0, Math.min(300, Math.max(1, limit)));
       return { device_id: device.device_id, session_state: await this.sessionState(device.device_id),
         last_seq: journal.length ? journal[journal.length - 1].seq : 0, events };
+    },
+
+    /** Jeton vue live lecture seule (approuvé, TTL 30-900 s, jamais contrôle). */
+    async liveViewToken(subject, { deviceId = null, ttlSec = 300, approved = false } = {}) {
+      if (approved !== true) throw new SearchDeviceError("APPROVAL_REQUIRED", "Montre la demande de vue live à l'utilisateur et n'appelle qu'après approbation explicite (approved=true).");
+      const device = await pickDevice(subject, deviceId);
+      if (!device) return notLinked();
+      if ((await this.sessionState(device.device_id)) === "stopped") {
+        return { status: "stopped", device_id: device.device_id, note: "Session arrêtée : aucun jeton de vue émis (fail-closed)." };
+      }
+      const issued = await liveViewTokens.issue(subject, device.device_id, { ttlSec });
+      return { ...issued, device_id: device.device_id, scope: "search:live:view", control: false,
+        events_url: baseUrl ? `${baseUrl.replace(/\/$/, "")}/search/live-view/events` : "/search/live-view/events",
+        note: "Vue lecture seule du journal live (Bearer view_token). Aucun contrôle possible avec ce jeton ; révoqué à l'arrêt/révocation de l'appareil." };
+    },
+
+    /** Lecture journal via jeton de vue (route GET, aucun contrôle). */
+    async liveViewEvents(token, { sinceSeq = 0, limit = 100 } = {}) {
+      const rec = await liveViewTokens.verify(token);
+      if (!rec) return null;
+      if (!(await freshDevice(rec.device_id))) return null;
+      if ((await this.sessionState(rec.device_id)) === "stopped") return null;
+      const journal = (await store.get(journalKey(rec.device_id))) ?? [];
+      const events = journal.filter((e) => e.seq > (Number(sinceSeq) || 0)).slice(0, Math.min(300, Math.max(1, limit)));
+      return { device_id: rec.device_id, session_state: await this.sessionState(rec.device_id),
+        last_seq: journal.length ? journal[journal.length - 1].seq : 0, events, control: false };
     },
 
     async heartbeat(device, { capabilities, appVersion } = {}) {
@@ -749,7 +870,9 @@ function sanitizeResult(data, depth = 0) {
     const s = scrubSecrets(data.slice(0, 50_000));
     return /^https?:\/\//i.test(s.trim()) ? redactUrlLight(s.trim()) : s;
   }
-  if (!data || typeof data !== "object" || depth > 6) return data ?? null;
+  if (depth > 6) return "[tronqué]";
+  if (!data || typeof data !== "object") return data ?? null;
+  if (resultEntryForbidden(data)) return { blocked: true, note: "Entrée sensible/privée retirée." };
   if (Array.isArray(data)) {
     return data.filter((v) => !resultEntryForbidden(v)).slice(0, 200)
       .map((v) => sanitizeResult(v, depth + 1));

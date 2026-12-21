@@ -238,13 +238,14 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
   }
 });
 
-test("guide v1.9.0: Wiki structuré/quiz + polling média/whoami/tri + page_snapshot documentés", () => {
-  assert.equal(GUIDE_VERSION, "1.9.0");
+test("guide v1.10.0: Wiki structuré/quiz + polling média/whoami/tri + page_snapshot documentés", () => {
+  assert.equal(GUIDE_VERSION, "1.10.0");
   assert.ok(GUIDE.commandes.quantum_search.includes("search.page_snapshot"));
   assert.ok(GUIDE.exemples.some((e) => e.outil === "search.page_snapshot" && e.arguments.tab_id));
   assert.match(JSON.stringify(GUIDE.workflows.quantum_search), /search\.page_snapshot/);
   assert.match(PARITY.etat_reel, /search\.page_snapshot/);
-  assert.match(PARITY.etat_reel, /non branchés|PAS branchés/);
+  assert.match(PARITY.etat_reel, /live-view lecture seule branchés/);
+  for (const n of ["search.pairing_status","search.live_view_token","wiki.space_documents_list","wiki.space_documents_read","wiki.space_documents_write","wiki.space_documents_delete"]) assert.ok(GUIDE.exemples.some((e) => e.outil === n), `exemple ${n}`);
   for (const n of ["wiki.article_read","wiki.categories_list","wiki.comments_list","wiki.favorites_list","wiki.quiz_get","wiki.quiz_submit","wiki.article_history","wiki.media_list","wiki.profile_read"]) {
     assert.ok(GUIDE.commandes.wiki_ai.includes(n), n);
     assert.ok(GUIDE.exemples.some((e) => e.outil === n), `exemple ${n}`);

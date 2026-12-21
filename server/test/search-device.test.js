@@ -7,7 +7,7 @@ import { TOOLS, toolByName, runTool } from "../src/tools.js";
 import { createApp } from "../src/app.js";
 
 function svc() {
-  return createSearchDeviceService({ store: new MemoryStore(), baseUrl: "https://quantum-mcp.example" });
+  return createSearchDeviceService({ store: new MemoryStore(), baseUrl: "https://quantum-mcp.example", signingSecret: "test-signing-secret-0123456789-abcdef" });
 }
 async function paired(service, subject = "user-1") {
   const start = await service.pairingStart(subject);
@@ -61,7 +61,7 @@ test("commande bout en bout: dispatch -> poll -> résultat + journal live expurg
   assert.equal(polled.command.action, "tab.navigate");
   assert.equal(polled.command.requires_approval, true);
   await service.reportResult(device, polled.command.command_id, {
-    ok: true, data: { tabId: "tab-1", url: "https://exemple.fr/page?token=secret123" },
+    ok: true, approval: { decision: "approved_once", approval_hash: polled.command.approval_hash }, data: { tabId: "tab-1", url: "https://exemple.fr/page?token=secret123" },
     events: [{ type: "narration", narration: "Je navigue", url: "https://exemple.fr/?auth=xyz" },
              { type: "cursor", cursor: { x: 2, y: 0.5 } }],
   });
@@ -69,9 +69,9 @@ test("commande bout en bout: dispatch -> poll -> résultat + journal live expurg
   assert.equal(done.status, "done");
   assert.ok(!JSON.stringify(done).includes("secret123"));
   const live = await service.liveEvents("user-1", {});
-  assert.equal(live.events.length, 2);
+  assert.equal(live.events.length, 3); // dispatch journalisé + 2 événements appareil
   assert.ok(!JSON.stringify(live).includes("auth=xyz"));
-  assert.deepEqual(live.events[1].cursor, { x: 1, y: 0.5 });
+  assert.deepEqual(live.events[2].cursor, { x: 1, y: 0.5 });
   // Double résultat refusé (idempotent).
   assert.equal((await service.reportResult(device, pending.command_id, { ok: true, data: {} })).accepted, false);
 });
@@ -319,4 +319,75 @@ test("résultats : favoris/onglets sensibles et privés retirés, query expurgé
   assert.ok(!s.includes("SECRETVALUE") && !s.includes("belfius") && !s.includes("abcdefgh12345678"), s);
   assert.equal(done.result.bookmarks.length, 1);
   assert.equal(done.untrusted_content, true);
+});
+
+test("QR signé + pairing_status pending->claimed, QR altéré refusé", async () => {
+  const service = svc();
+  const start = await service.pairingStart("user-qr");
+  assert.equal(start.qr_signed, true);
+  assert.equal((await service.pairingStatus("user-qr", start.pairing_id)).status, "pending");
+  assert.equal((await service.pairingStatus("autre", start.pairing_id)).status, "unknown");
+  const qr = JSON.parse(start.qr_payload);
+  const altered = JSON.stringify({ ...qr, account: "attaquant" });
+  await assert.rejects(() => service.pairingClaim(start.code, { qrPayload: altered }), /QR invalide/);
+  const alteredSigned = JSON.stringify({ ...qr, exp: qr.exp + 999999 });
+  await assert.rejects(() => service.pairingClaim(start.code, { qrPayload: alteredSigned }), /QR invalide/);
+  // QR altéré ne brûle pas le code: claim valide ensuite OK
+  const claimOk = await service.pairingClaim(start.code, { qrPayload: start.qr_payload });
+  assert.ok(claimOk.device_token);
+  const start2 = await service.pairingStart("user-qr");
+  const claim = await service.pairingClaim(start2.code, { qrPayload: start2.qr_payload, deviceName: "T" });
+  assert.ok(claim.device_token);
+  const st = await service.pairingStatus("user-qr", start2.pairing_id);
+  assert.equal(st.status, "claimed");
+  assert.equal(st.device_id, claim.device_id);
+});
+
+test("reçu approbation: mutante sans reçu/hash faux refusée, refus utilisateur accepté", async () => {
+  const service = svc();
+  const { device } = await paired(service);
+  const p1 = await service.dispatch("user-1", "tab.open", { url: "https://exemple.fr/" }, { waitMs: 0 });
+  const c1 = (await service.poll(device)).command;
+  const r1 = await service.reportResult(device, c1.command_id, { ok: true, data: {} });
+  assert.equal(r1.accepted, false);
+  assert.equal((await service.commandStatus("user-1", p1.command_id)).status, "failed");
+  const p2 = await service.dispatch("user-1", "tab.open", { url: "https://exemple.fr/2" }, { waitMs: 0 });
+  const c2 = (await service.poll(device)).command;
+  const r2 = await service.reportResult(device, c2.command_id, { ok: true, data: {}, approval: { decision: "approved_once", approval_hash: "0".repeat(64) } });
+  assert.equal(r2.accepted, false);
+  const p3 = await service.dispatch("user-1", "tab.open", { url: "https://exemple.fr/3" }, { waitMs: 0 });
+  const c3 = (await service.poll(device)).command;
+  const r3 = await service.reportResult(device, c3.command_id, { ok: false, error: "approval_denied" });
+  assert.equal(r3.accepted, true);
+  assert.equal((await service.commandStatus("user-1", p3.command_id)).status, "failed");
+});
+
+test("live-view: approbation requise, lecture seule, révoqué à stop/révocation", async () => {
+  const service = svc();
+  const { device, claim } = await paired(service);
+  await assert.rejects(() => service.liveViewToken("user-1", {}), /approbation/);
+  const issued = await service.liveViewToken("user-1", { approved: true, ttlSec: 60 });
+  assert.equal(issued.control, false);
+  assert.ok(issued.view_token);
+  await service.appendJournal(claim.device_id, [{ type: "narration", narration: "vue" }]);
+  const view = await service.liveViewEvents(issued.view_token, {});
+  assert.equal(view.events.length, 1);
+  assert.equal(await service.liveViewEvents("jeton-invente-1234567890", {}), null);
+  await service.sessionControl("user-1", "stop");
+  assert.equal(await service.liveViewEvents(issued.view_token, {}), null);
+  await service.sessionControl("user-1", "start");
+  const issued2 = await service.liveViewToken("user-1", { approved: true });
+  await service.revokeDevice("user-1", claim.device_id);
+  assert.equal(await service.liveViewEvents(issued2.view_token, {}), null);
+});
+
+test("kill-switch appareil collant: MCP ne peut pas relancer après stop appareil", async () => {
+  const service = svc();
+  const { claim } = await paired(service);
+  await service.sessionControl("user-1", "stop", claim.device_id, { origin: "device" });
+  const r = await service.sessionControl("user-1", "start");
+  assert.equal(r.session_state, "stopped");
+  assert.equal(r.status, "blocked");
+  const r2 = await service.sessionControl("user-1", "start", claim.device_id, { origin: "device" });
+  assert.equal(r2.session_state, "running");
 });

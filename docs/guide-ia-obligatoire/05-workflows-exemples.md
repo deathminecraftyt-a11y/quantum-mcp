@@ -91,3 +91,5 @@
   pour relire ce dossier.
 
 - Lier/délier le compte Wiki-AI autorisé : après approbation explicite, `wiki.link_start {"approved":true}` rend un lien opérateur à usage unique (10 min) ; l'utilisateur saisit lui-même le mot de passe du compte Wiki-AI autorisé sur `/wiki/link`, jamais dans le chat. Compte personnel admin/modérateur seulement sur choix explicite du propriétaire et autorisation serveur ; aucun outil admin/modération exposé.
+
+Documents spaces Wiki-AI privés : `wiki.space_documents_list`, `wiki.space_documents_read`, `wiki.space_documents_write`, `wiki.space_documents_delete` (écriture approuvée + base_version ; `space_documents_not_deployed` honnête si migration serveur absente). Appairage : `search.pairing_status` ; vue live lecture seule : `search.live_view_token` (jamais de contrôle).

@@ -126,7 +126,7 @@ export function createApp(options = {}) {
   const toolsListCache = new Map();
   // Relais Quantum Search (appairage + navigation directe). baseUrl résolu
   // par requête pour le QR : le service est créé paresseusement avec le base.
-  const searchDeviceFor = (base) => store ? createSearchDeviceService({ store, now, baseUrl: base }) : null;
+  const searchDeviceFor = (base) => store ? createSearchDeviceService({ store, now, baseUrl: base, signingSecret: secretOk ? secret : null }) : null;
 
   // Liaison Wiki-AI : fail-closed. Le service n'existe que si l'inspection
   // complète passe (Upstash + clé dédiée distincte + compte dédié). Le mot
@@ -1331,6 +1331,23 @@ export function createApp(options = {}) {
         return methodNotAllowed(path === "/wiki/link" ? "GET, POST" : "POST");
       }
 
+      // Vue live lecture seule : GET journal avec Bearer view_token.
+      // Aucun contrôle possible (pas de POST ici, scope search:live:view).
+      if (path === "/search/live-view/events") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        const svc = searchDeviceFor(base);
+        if (!svc) return storeUnavailable(base);
+        const limit = await rateCheck(`search-live-view:${ipKey(ip)}`, rateLimits.mcpToolCall);
+        if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+        const auth = lower.authorization ?? "";
+        const token = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
+        const sinceSeq = Number(parsed.searchParams.get("since_seq") ?? 0) || 0;
+        const lim = Math.min(300, Math.max(1, Number(parsed.searchParams.get("limit") ?? 100) || 100));
+        const out = token ? await svc.liveViewEvents(token, { sinceSeq, limit: lim }) : null;
+        if (!out) return oauthError(base, 401, "invalid_token", "Jeton de vue invalide, expiré ou révoqué");
+        return json(base, 200, out);
+      }
+
       // ---- Relais Quantum Search (appairage + appareil) -------------------
       // Sortant uniquement côté app; jeton d'appareil en Bearer, hashé serveur.
       if (path === "/search/pair/claim" || path.startsWith("/search/device/")) {
@@ -1340,12 +1357,16 @@ export function createApp(options = {}) {
         const limit = await rateCheck(`search-relay:${ipKey(ip)}`, rateLimits.mcpToolCall);
         if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
         const { data, error } = parseBody(lower, body, ["application/json"]);
-        if (error) return oauthError(base, 400, "invalid_request", "JSON invalide");
+        if (error || !data || typeof data !== "object" || Array.isArray(data)) return oauthError(base, 400, "invalid_request", "JSON invalide");
         try {
           if (path === "/search/pair/claim") {
+            if (data.qr_payload != null && !(typeof data.qr_payload === "string" && data.qr_payload.length <= 4096)) {
+              return oauthError(base, 400, "invalid_request", "qr_payload invalide");
+            }
             if (!boundedString(data.code, 32)) return oauthError(base, 400, "invalid_request", "code requis");
             return json(base, 200, await svc.pairingClaim(data.code, {
-              deviceName: data.device_name, appVersion: data.app_version, capabilities: data.capabilities }));
+              deviceName: data.device_name, appVersion: data.app_version, capabilities: data.capabilities,
+              qrPayload: typeof data.qr_payload === "string" && data.qr_payload.length <= 4096 ? data.qr_payload : null }));
           }
           const auth = lower.authorization ?? "";
           const token = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
@@ -1358,7 +1379,8 @@ export function createApp(options = {}) {
           if (path === "/search/device/result") {
             if (!boundedString(data.command_id, 100)) return oauthError(base, 400, "invalid_request", "command_id requis");
             return json(base, 200, await svc.reportResult(device, data.command_id, {
-              ok: data.ok === true, data: data.data, error: data.error, events: data.events }));
+              ok: data.ok === true, data: data.data, error: data.error, events: data.events,
+              approval: data.approval && typeof data.approval === "object" ? data.approval : null }));
           }
           if (path === "/search/device/events") {
             const seq = await svc.appendJournal(device.deviceId, Array.isArray(data.events) ? data.events : []);
@@ -1370,7 +1392,7 @@ export function createApp(options = {}) {
             if (!["pause", "resume", "stop", "start"].includes(control)) {
               return oauthError(base, 400, "invalid_request", "control: pause|resume|stop|start");
             }
-            return json(base, 200, await svc.sessionControl(device.subject, control, device.deviceId));
+            return json(base, 200, await svc.sessionControl(device.subject, control, device.deviceId, { origin: "device" }));
           }
           return json(base, 404, { error: "not_found" });
         } catch (err) {
