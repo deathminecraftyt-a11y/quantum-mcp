@@ -27,7 +27,7 @@ commande libre**.
   (`insufficient_scope` sinon), arguments validés contre l'`inputSchema`
   cible, approbations des écritures inchangées (`approved=true`,
   `approval_hash`, approbation sur l'appareil Search).
-- Ajouts communautaires (guide v1.18.0) : sous-commande
+- Ajouts communautaires (guide v1.19.0) : sous-commande
   `quantum <chat|wiki|search> community <catalog|read|publish|install|remove|withdraw>`
   vers `<projet>.community_*`, mêmes garde-fous (allowlist, scope cible
   re-contrôlé, approbations inchangées, récursion interdite). Registre

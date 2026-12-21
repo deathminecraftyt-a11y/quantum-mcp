@@ -268,3 +268,72 @@ test("élicitation : publier/retirer sensibles, 1er appel publish préparatoire"
     assert.equal(needsElicitation(toolByName(`${p}.community_catalog`), {}), false);
   }
 });
+
+test("chat branché : cycle publish/install/remove/withdraw via pont, clés signées", async () => {
+  const seen = [];
+  const ctx = {
+    fetchImpl: async (url, init) => {
+      const body = JSON.parse(init.body);
+      seen.push(body);
+      assert.ok(body.assertion, "assertion signée");
+      if (body.action === "community.publish") {
+        return jsonRes({ published: true, deduplicated: false, addon: addonRow({
+          addon_id: "addon-chat-1", kind: body.args.kind, title: body.args.title,
+          version: body.args.version }) });
+      }
+      if (body.action === "community.install") return jsonRes({ installed: true, already: false });
+      if (body.action === "community.remove") return jsonRes({ installed: false, removed: true });
+      if (body.action === "community.withdraw") return jsonRes({ published: false, status: "withdrawn" });
+      throw new Error(`action inattendue ${body.action}`);
+    },
+    chatBase: "https://chat.example.org", subject: "user-1",
+    scopes: FULL, bridgeSecret: SECRET, now: () => Date.now(),
+  };
+  const args = draftArgs({ kind: "visual_effect", version: "1.2.0" });
+  const pending = await runTool("chat.community_publish", args, ctx);
+  assert.equal(pending.status, "approval_pending");
+  assert.equal(seen.length, 0, "pending : aucun appel pont");
+  const done = await runTool("chat.community_publish",
+    { ...args, approved: true, approval_hash: pending.approval_hash }, ctx);
+  assert.equal(done.status, "published");
+  assert.equal(done.kind, "visual_effect");
+  assert.equal(done.title, "Mon ajout");
+  assert.equal(done.version, "1.2.0");
+  assert.equal(seen[0].idempotency_key, "community-test-1");
+  const installed = await runTool("chat.community_install",
+    { addon_id: "addon-chat-1", approved: true }, ctx);
+  assert.equal(installed.installed, true);
+  const removed = await runTool("chat.community_remove",
+    { addon_id: "addon-chat-1", approved: true }, ctx);
+  assert.equal(removed.removed, true);
+  const withdrawn = await runTool("chat.community_withdraw",
+    { addon_id: "addon-chat-1", approved: true }, ctx);
+  assert.equal(withdrawn.status, "withdrawn");
+  // Toute écriture pont porte une clé d'idempotence signée (contrat pont).
+  for (const body of seen) assert.match(body.idempotency_key, /^[A-Za-z0-9_-]{8,128}$/);
+  assert.equal(new Set(seen.slice(1).map((b) => b.idempotency_key)).size, 3,
+    "install/remove/withdraw : clé fraîche par appel");
+});
+
+test("chat branché : retry après retrait = community_withdrawn, scope = forbidden", async () => {
+  const base = {
+    chatBase: "https://chat.example.org", subject: "user-1",
+    scopes: FULL, bridgeSecret: SECRET, now: () => Date.now(),
+  };
+  const withdrawnCtx = { ...base, fetchImpl: async () =>
+    jsonRes({ error: { code: "COMMUNITY_WITHDRAWN", message: "retiré" } }) };
+  const args = draftArgs();
+  const pending = await runTool("chat.community_publish", args, withdrawnCtx);
+  await assert.rejects(runTool("chat.community_publish",
+    { ...args, approved: true, approval_hash: pending.approval_hash }, withdrawnCtx),
+    (e) => e.code === "community_withdrawn" && /nouvelle idempotency_key/.test(e.hint));
+  const scopeCtx = { ...base, fetchImpl: async () =>
+    jsonRes({ error: { code: "SCOPE_REQUIRED", message: "scope" } }, 403) };
+  await assert.rejects(runTool("chat.community_catalog", {}, scopeCtx),
+    (e) => e.code === "community_forbidden");
+  const secretCtx = { ...base, fetchImpl: async () =>
+    jsonRes({ error: { code: "SECRET_DETECTED", message: "secret" } }) };
+  await assert.rejects(runTool("chat.community_publish",
+    { ...args, approved: true, approval_hash: pending.approval_hash }, secretCtx),
+    (e) => e.code === "secret_detected");
+});

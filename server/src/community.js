@@ -21,6 +21,11 @@
 // - chat   : pont signé existant POST /api/mcp-bridge/action, actions
 //            community.catalog/read/publish/install/remove/withdraw
 //            (chat-write.js chatBridgeCall, assertion HMAC 60 s).
+//            Backend BRANCHÉ le 2026-12-21 (service partagé avec l'espace
+//            /workspace/community de Quantum AI : kinds MCP stockés tels
+//            quels, type UI dérivé, contenu 64 Kio, statut Chat removed
+//            rendu withdrawn, retry même idempotency_key après retrait =
+//            community_withdrawn, jamais de republication).
 // - wiki   : RPC Supabase PostgREST sous le compte Wiki-AI lié
 //            (community_addons_catalog, community_addon_read/publish/
 //            install/uninstall/withdraw), jamais de clé service-role ;
@@ -519,6 +524,26 @@ async function chatTransport(action, backendArgs, ctx, idempotencyKey) {
         "Ajout communautaire Quantum AI introuvable (id inconnu ou retiré).",
         { hint: "Cherche l'id exact via chat.community_catalog." });
     }
+    if (code === "COMMUNITY_WITHDRAWN") {
+      throw new CommunityError("community_withdrawn",
+        "Cet ajout a été retiré (auteur ou admin) : un retry avec la même idempotency_key ne le republie jamais.",
+        { hint: "Publie un nouvel ajout avec une nouvelle idempotency_key si l'utilisateur le souhaite ; ne réessaie pas cette clé." });
+    }
+    if (code === "SECRET_DETECTED") {
+      throw new CommunityError("secret_detected",
+        "Quantum Chat a refusé l'ajout : motif de secret détecté côté serveur.",
+        { hint: "Retire le secret ; un ajout publié est public et visible par tous." });
+    }
+    if (code === "INVALID_ARGUMENT") {
+      throw new CommunityError("community_validation",
+        "Quantum Chat a refusé l'ajout (kind, titre ou contenu hors contrat).",
+        { hint: "Vérifie kind/titre/contenu selon le guide, puis réessaie une fois corrigé." });
+    }
+    if (code === "CHAT_BRIDGE_REJECTED" && err?.bridgeCode === "SCOPE_REQUIRED") {
+      throw new CommunityError("community_forbidden",
+        "Autorisation insuffisante pour l'action communautaire Quantum AI (scope chat write requis).",
+        { hint: "Reconnecte le MCP avec l'écriture Quantum Chat ; ne réessaie pas en boucle." });
+    }
     if (code === "CHAT_BRIDGE_REJECTED") {
       // Vérifié live 2026-12-21 : le pont répond (models.list OK) mais
       // refuse community.* en 401/403 = action absente de son allowlist.
@@ -801,10 +826,14 @@ async function communityPublish(project, args, ctx) {
   };
 }
 
+// install/remove/withdraw : clé d'idempotence fraîche par appel (le pont
+// Chat exige une clé signée pour toute écriture ; une clé déterministe
+// rejouerait un ancien résultat après un basculement install/remove).
+// L'idempotence métier est assurée par le backend (already/removed/withdrawn).
 async function communityInstall(project, args, ctx) {
   const addonId = assertAddonId(args);
   assertApproved(project, "install", args);
-  const data = await backendCall(project, "install", { addon_id: addonId }, ctx);
+  const data = await backendCall(project, "install", { addon_id: addonId }, ctx, randomUUID());
   const row = firstRow(data) ?? {};
   const installed = row.installed === true || row.status === "installed"
     || row.status === "active";
@@ -828,7 +857,7 @@ async function communityInstall(project, args, ctx) {
 async function communityRemove(project, args, ctx) {
   const addonId = assertAddonId(args);
   assertApproved(project, "remove", args);
-  const data = await backendCall(project, "remove", { addon_id: addonId }, ctx);
+  const data = await backendCall(project, "remove", { addon_id: addonId }, ctx, randomUUID());
   const row = firstRow(data) ?? {};
   const removed = row.installed === false || row.removed === true
     || ["removed", "uninstalled", "inactive"].includes(row.status);
@@ -848,7 +877,7 @@ async function communityRemove(project, args, ctx) {
 async function communityWithdraw(project, args, ctx) {
   const addonId = assertAddonId(args);
   assertApproved(project, "withdraw", args);
-  const data = await backendCall(project, "withdraw", { addon_id: addonId }, ctx);
+  const data = await backendCall(project, "withdraw", { addon_id: addonId }, ctx, randomUUID());
   const row = firstRow(data) ?? {};
   const withdrawn = row.published === false
     || ["withdrawn", "deleted", "archived"].includes(row.status);

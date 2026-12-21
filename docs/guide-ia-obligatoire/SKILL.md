@@ -1,7 +1,7 @@
 ---
 name: quantum-mcp-guide-ia
 description: Skill obligatoire pour toute IA connectée au MCP Quantum — démarrage, découverte des outils, workflows Quantum AI/Wiki-AI/Quantum Search/hub/releases, approbations, interdits, erreurs, honnêteté. À lire avant tout outil MCP Quantum.
-version: 1.18.0
+version: 1.19.0
 ---
 
 # Quantum MCP — skill obligatoire IA

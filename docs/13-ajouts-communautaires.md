@@ -1,12 +1,14 @@
 # 13 — Ajouts communautaires de l'écosystème : contrat backend par app
 
-État au 2026-12-21 (guide v1.18.0) : le MCP Quantum unique expose
+État au 2026-12-21 (guide v1.19.0) : le MCP Quantum unique expose
 **18 outils communautaires** (6 par projet branché) et la CLI
-`quantum <projet> community <action>`. Les **backends d'app ne sont pas
-encore branchés** : tant qu'une app n'implémente pas ce contrat, ses
-outils rendent l'erreur typée honnête `community_backend_not_deployed`
-(avec `hint` pointant ici). Aucun catalogue, aucune publication, aucune
-installation ne doit être prétendu live sans preuve de l'outil.
+`quantum <projet> community <action>`. **Backend Quantum AI/Chat
+branché** (actions `community.*` du pont signé, même service que
+l'espace `/workspace/community`, déployé sur Render). Wiki-AI et Search
+ne sont pas encore branchés : leurs outils rendent l'erreur typée
+honnête `community_backend_not_deployed` (avec `hint` pointant ici).
+Aucun catalogue, aucune publication, aucune installation ne doit être
+prétendu live sans preuve de l'outil.
 
 YourCut : **préparation seulement, non déployé** (registres
 `YOURCUT_COMMUNITY_PREPARED` / `YOURCUT_CLI_PREPARED`, aucun outil
@@ -70,7 +72,7 @@ session) ; le 1er appel publish sans hash ne publie rien.
 Transport inchangé : `POST <chatBase>/api/mcp-bridge/action`,
 assertion HMAC 60 s (`typ=mcp_chat_action`, `aud=quantum-chat`,
 `sub`=compte Quantum, `scopes`, `action`, `args_hash`, `jti`),
-corps `{assertion, action, args, idempotency_key}`. Actions à ajouter
+corps `{assertion, action, args, idempotency_key}`. Actions implémentées
 côté Chat (mêmes vérifications signature/expiration/jti/scopes que les
 actions existantes ; scope lecture pour catalog/read, écriture pour
 publish/install/remove/withdraw) :
@@ -83,9 +85,20 @@ publish/install/remove/withdraw) :
 - `community.publish` — args = brouillon normalisé complet
   `{project:"chat", kind, title, summary, description, version, tags,
   declared_permissions, license, source_url, content, content_sha256,
-  approval_hash}` + `idempotency_key` → `{addon_id, status:"published",
-  url?, deduplicated?}`. L'auteur = `sub` de l'assertion, jamais un
-  champ du corps.
+  approval_hash}` + `idempotency_key` → `{published:true, deduplicated,
+  addon:{addon_id, kind, title, version, status:"published", url, …}}`.
+  L'auteur = `sub` de l'assertion, jamais un champ du corps.
+  Alignements Chat : kinds MCP stockés tels quels, type UI dérivé
+  (`visual_effect→theme`, `audio_effect→feature`, autres identiques ;
+  ajout UI dérivé `agent→feature`, `prompt→template`,
+  `theme→visual_effect`), contenu 64 Kio conservé à l'identique,
+  statut Chat `removed` rendu `withdrawn`, idempotence slot pont +
+  `(auteur, idempotency_key)` stocké, retry après retrait = erreur
+  `COMMUNITY_WITHDRAWN` (rendue `community_withdrawn`), jamais de
+  republication. Erreurs typées Chat : `COMMUNITY_NOT_FOUND`,
+  `COMMUNITY_FORBIDDEN`, `COMMUNITY_WITHDRAWN`, `SECRET_DETECTED`,
+  `INVALID_ARGUMENT`, `RATE_LIMITED` (20 publications/jour),
+  `SCOPE_REQUIRED` (403).
 - `community.install` / `community.remove` — args `{addon_id}` →
   `{installed:true|false, already?}` (idempotent, pour le compte `sub`).
 - `community.withdraw` — args `{addon_id}` → `{status:"withdrawn",
@@ -155,7 +168,7 @@ d'IP/localhost/query). Sans elle : `community_backend_not_deployed`.
 
 ## Erreurs typées rendues par le MCP (toutes avec `hint` + `retryable`)
 
-`community_backend_not_deployed`, `community_not_found`,
+`community_backend_not_deployed`, `community_withdrawn`, `community_not_found`,
 `community_forbidden`, `community_kind_not_supported`,
 `community_content_forbidden`, `community_permission_forbidden`,
 `community_validation`, `secret_detected`, `approval_required`,
@@ -167,7 +180,7 @@ aucun corps amont n'est ré-émis à l'IA.
 
 ## Reste à brancher (par app, hors zone MCP)
 
-1. Chat : actions `community.*` du pont + tables catalogue/installations.
+1. ~~Chat~~ : fait le 2026-12-21 (pont `community.*` + service partagé UI).
 2. Wiki-AI : migration RPC `community_*` + RLS + UI catalogue/spaces.
 3. Search : backend `/community/action` + UI catalogue dans l'app +
    synchro installations + `QUANTUM_SEARCH_COMMUNITY_API_URL` côté Vercel.

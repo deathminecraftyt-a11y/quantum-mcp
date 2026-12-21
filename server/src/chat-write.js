@@ -251,7 +251,14 @@ export async function chatBridgeCall(action, args, ctx, { idempotencyKey = null,
     );
   }
   if (res.status === 401 || res.status === 403) {
-    throw new ToolError("CHAT_BRIDGE_REJECTED", "Quantum Chat a refusé l'action signée (compte, scope ou assertion) : reconnecte le MCP et vérifie les autorisations accordées.");
+    // Code pont lu sans jamais ré-émettre le corps : distingue un scope
+    // insuffisant (SCOPE_REQUIRED) d'une action absente de l'allowlist.
+    const data = await res.json().catch(() => null);
+    const bridgeCode = typeof data?.error?.code === "string"
+      && /^[A-Z_]{3,40}$/.test(data.error.code) ? data.error.code : null;
+    const err = new ToolError("CHAT_BRIDGE_REJECTED", "Quantum Chat a refusé l'action signée (compte, scope ou assertion) : reconnecte le MCP et vérifie les autorisations accordées.");
+    err.bridgeCode = bridgeCode;
+    throw err;
   }
   if (res.status === 429) {
     throw new ToolError("RATE_LIMITED", "Quantum Chat limite temporairement les actions MCP : attends avant de réessayer.", { retryable: true });
