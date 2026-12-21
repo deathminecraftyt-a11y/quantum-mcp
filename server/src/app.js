@@ -1202,9 +1202,13 @@ export function createApp(options = {}) {
             // Typed safe errors (e.g. wiki_not_linked) carry an actionable
             // code for the AI; everything else stays generic server-side.
             if (err?.safe === true && typeof err.code === "string") {
+              // Erreur typée : code + message + retryable + hint actionnable
+              // (hint seulement si l'erreur en porte un, jamais inventé ici).
+              const error = { code: err.code, message: err.message, retryable: Boolean(err.retryable),
+                ...(typeof err.hint === "string" && err.hint ? { hint: err.hint } : {}) };
               return result({
-                content: [{ type: "text", text: JSON.stringify({ error: { code: err.code, message: err.message, retryable: Boolean(err.retryable) } }) }],
-                structuredContent: { error: { code: err.code, message: err.message, retryable: Boolean(err.retryable) } },
+                content: [{ type: "text", text: JSON.stringify({ error }) }],
+                structuredContent: { error },
                 isError: true,
               });
             }

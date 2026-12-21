@@ -13,6 +13,7 @@ casse silencieuse. Vue d'ensemble et état honnête : [`../README.md`](../README
 | 05 | [Intégration compte unique](05-integration-compte-unique.md) | Compte unique, URL unique, « Tout accepter » : comment ça marche ? |
 | 06 | [Déploiement gratuit, limites honnêtes](06-deploiement-gratuit-limites.md) | Où ça tourne pour 0 €, et quelles sont les vraies limites ? |
 | 07 | [Déploiement Render (runbook)](07-deploiement-render.md) | Comment déployer la passerelle sur Render Free, la vérifier, et ce qui reste non prouvé ? |
+| 13 | [Ajouts communautaires](13-ajouts-communautaires.md) | Contrat backend par app pour le catalogue communautaire (Chat/Wiki/Search), publication directe, installation ; YourCut préparé non déployé |
 
 Règles de cette documentation : français, état réel distingué de la cible,
 aucun secret, aucune URL provisoire présentée comme définitive, le

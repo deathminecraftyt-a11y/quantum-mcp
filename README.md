@@ -1,7 +1,7 @@
 # Quantum MCP — module unique, compte unique, URL unique
 
 > **État honnête (2026-12-20 soir)** : serveur MCP déployé
-> (https://quantum-mcp-nlox.vercel.app/mcp, OAuth compte Quantum), **89 outils**
+> (https://quantum-mcp-nlox.vercel.app/mcp, OAuth compte Quantum), **107 outils**
 > (guide obligatoire IA v1.14.0 : `ecosystem.guide`), écriture Quantum AI et
 > publication Wiki-AI directe prouvées bout-en-bout, appairage + navigation
 > Quantum Search implémentés côté MCP (pilotage seulement appareil lié +

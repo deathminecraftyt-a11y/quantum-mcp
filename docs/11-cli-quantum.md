@@ -19,7 +19,7 @@ commande libre**.
 
 ## Ce qui est livré (réel, testé)
 - `cli.catalog` {project?} — commandes `quantum <projet> <commande>` de
-  **chaque projet** (chat 16, wiki 26, search 33, hub, releases, ecosystem, cli),
+  **chaque projet** (chat 22, wiki 32, search 39, hub, releases, ecosystem, cli),
   dérivées automatiquement du registre d'outils MCP, **filtrées par scopes**.
 - `cli.run` {command, arguments} — dispatch d'**une** commande de l'allowlist
   vers son handler MCP existant : parse strict (aucun métacaractère shell),
@@ -27,6 +27,12 @@ commande libre**.
   (`insufficient_scope` sinon), arguments validés contre l'`inputSchema`
   cible, approbations des écritures inchangées (`approved=true`,
   `approval_hash`, approbation sur l'appareil Search).
+- Ajouts communautaires (guide v1.18.0) : sous-commande
+  `quantum <chat|wiki|search> community <catalog|read|publish|install|remove|withdraw>`
+  vers `<projet>.community_*`, mêmes garde-fous (allowlist, scope cible
+  re-contrôlé, approbations inchangées, récursion interdite). Registre
+  YourCut `quantum yourcut community …` **préparé mais non déployé**
+  (`YOURCUT_CLI_PREPARED`) : absent du catalogue, refusé par `cli.run`.
 - Programme local `cli/quantum.mjs` : `catalog [projet]` hors ligne (JSON),
   `run "quantum wiki search" '{"query":"Quantum"}'` via le MCP unique
   (`QUANTUM_MCP_TOKEN` par l'environnement, jamais affiché ni en argument).

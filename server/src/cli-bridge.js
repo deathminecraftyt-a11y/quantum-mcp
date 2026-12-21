@@ -11,6 +11,23 @@
 // outils d'écriture (approved=true, approval_hash, approbation appareil
 // Search) restent exigées par leurs handlers, inchangées.
 
+// YourCut : registre CLI PRÉPARÉ seulement, NON déployé (décision Nlox :
+// YourCut dans le MCP en toute dernière étape). Ces commandes ne sont ni
+// dans CLI_PROJECTS, ni dans cli.catalog, ni parseables par cli.run.
+export const YOURCUT_CLI_PREPARED = {
+  project: "yourcut",
+  deployed: false,
+  commands_prepared: [
+    "quantum yourcut community catalog",
+    "quantum yourcut community read",
+    "quantum yourcut community publish",
+    "quantum yourcut community install",
+    "quantum yourcut community remove",
+    "quantum yourcut community withdraw",
+  ],
+  note: "Préparation seulement : aucun outil yourcut.* live, cli.run refuse quantum yourcut … (projet non déployé).",
+};
+
 export const CLI_PROJECTS = {
   chat: "Quantum AI / Quantum Chat",
   wiki: "Wiki-AI + 16 spaces",
@@ -21,13 +38,22 @@ export const CLI_PROJECTS = {
   cli: "CLI Quantum (méta)",
 };
 
-/** Nom de commande CLI d'un outil MCP : wiki.space_read -> "quantum wiki space-read". */
+/**
+ * Nom de commande CLI d'un outil MCP :
+ * wiki.space_read -> "quantum wiki space-read" ;
+ * ajouts communautaires : wiki.community_publish ->
+ * "quantum wiki community publish" (sous-commande community).
+ */
 export function cliCommandName(toolName) {
   const dot = String(toolName ?? "").indexOf(".");
   if (dot < 1) return null;
   const project = toolName.slice(0, dot);
-  const rest = toolName.slice(dot + 1).replace(/_/g, "-");
-  if (!CLI_PROJECTS[project] || !/^[a-z][a-z0-9-]*$/.test(rest)) return null;
+  const restRaw = toolName.slice(dot + 1);
+  if (!CLI_PROJECTS[project]) return null;
+  const community = /^community_(catalog|read|publish|install|remove|withdraw)$/.exec(restRaw);
+  if (community) return `quantum ${project} community ${community[1]}`;
+  const rest = restRaw.replace(/_/g, "-");
+  if (!/^[a-z][a-z0-9-]*$/.test(rest)) return null;
   return `quantum ${project} ${rest}`;
 }
 
@@ -39,8 +65,18 @@ export function cliCommandName(toolName) {
  */
 export function parseCliCommand(command) {
   if (typeof command !== "string" || command.length > 80) return null;
-  const m = /^quantum ([a-z]+) ([a-z][a-z0-9-]*)$/.exec(command.trim());
-  if (!m || !CLI_PROJECTS[m[1]]) return null;
+  const trimmed = command.trim();
+  // Sous-commande communautaire : quantum <projet> community <action>.
+  const c = /^quantum ([a-z]+) community (catalog|read|publish|install|remove|withdraw)$/
+    .exec(trimmed);
+  if (c) {
+    if (!CLI_PROJECTS[c[1]]) return null;
+    return `${c[1]}.community_${c[2]}`;
+  }
+  const m = /^quantum ([a-z]+) ([a-z][a-z0-9-]*)$/.exec(trimmed);
+  // « quantum <projet> community » sans action : invalide (sous-commande
+  // incomplète), pas un outil wiki.community inconnu.
+  if (!m || !CLI_PROJECTS[m[1]] || m[2] === "community") return null;
   return `${m[1]}.${m[2].replace(/-/g, "_")}`;
 }
 
@@ -75,7 +111,7 @@ export function buildCliCatalog(tools, grantedScopes, hasScope, project = null) 
   }));
   return {
     cli: "quantum",
-    format: "quantum <projet> <commande> + arguments JSON structurés (cli.run)",
+    format: "quantum <projet> <commande> (ajouts communautaires : quantum <projet> community <catalog|read|publish|install|remove|withdraw>) + arguments JSON structurés (cli.run)",
     shell: false,
     note: "CLI structurée derrière le MCP : aucune commande libre, aucun subprocess, aucune installation. cli.run re-contrôle le scope de l'outil cible et ses approbations ; un outil absent du catalogue n'est pas autorisé par les scopes accordés.",
     total: commands.length,

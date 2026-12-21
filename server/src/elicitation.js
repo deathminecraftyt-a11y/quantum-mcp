@@ -21,6 +21,11 @@ export const SENSITIVE_TOOLS = new Set([
   "wiki.comment_post", "wiki.link_start", "search.page_type",
   "search.tab_close", "search.bookmark_remove", "search.device_revoke",
   "search.live_view_token", "wiki.space_documents_delete", "cli.run",
+  // Ajouts communautaires : publier (public direct) et retirer demandent
+  // toujours l'élicitation exacte, jamais couverts par Tout accepter session.
+  ...["chat", "wiki", "search"].flatMap((p) => [
+    `${p}.community_publish`, `${p}.community_remove`, `${p}.community_withdraw`,
+  ]),
 ]);
 
 const isObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -48,7 +53,7 @@ export function argsDigest(args) {
 /** Résumé sûr pour la carte Claude : jamais de secret ni de texte long. */
 export function approvalMessage(toolName, args = {}) {
   const bits = [];
-  for (const key of ["url", "query", "title", "label", "selector", "space", "doc_key", "command", "control"]) {
+  for (const key of ["url", "query", "title", "label", "selector", "space", "doc_key", "command", "control", "kind", "addon_id"]) {
     if (typeof args[key] === "string" && args[key]) bits.push(`${key}=${args[key].slice(0, 160)}`);
   }
   if (typeof args.text === "string") bits.push(`texte ${args.text.length} caractères`);
@@ -62,6 +67,10 @@ export function needsElicitation(tool, args = {}) {
   if (!tool || tool.annotations?.readOnlyHint !== false) return false;
   // Deux temps spaces : le 1er appel (sans hash) ne fait que préparer.
   if ((tool.name === "wiki.space_documents_write" || tool.name === "wiki.space_documents_delete")
+      && !args.approval_hash) return false;
+  // Publication communautaire en 2 temps : le 1er appel (sans hash) ne
+  // publie rien, il prépare le brouillon exact à approuver.
+  if (/^(chat|wiki|search)\.community_publish$/.test(tool.name)
       && !args.approval_hash) return false;
   if (tool.name === "wiki.draft_propose") return false; // n'envoie rien
   return true;
