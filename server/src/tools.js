@@ -66,9 +66,14 @@ export function hasScope(grantedScopes, required) {
   return Array.isArray(grantedScopes) && grantedScopes.some((g) => scopeImplies(g, required));
 }
 
-/** Every catalogue scope a grant covers (write -> +read, full -> all). */
-export function expandScopes(grantedScopes) {
-  return SCOPES.filter((s) => hasScope(grantedScopes, s));
+/**
+ * Every catalogue scope a grant covers (write -> +read, full -> all).
+ * `catalogue` = catalogue actif du serveur (app.js y ajoute les scopes
+ * yourcut quand le compte YourCut est actif, donc full les inclut à
+ * partir de l'activation phase A ; kill-switch = catalogue de base).
+ */
+export function expandScopes(grantedScopes, catalogue = SCOPES) {
+  return catalogue.filter((s) => hasScope(grantedScopes, s));
 }
 
 export const TOOLS = [
@@ -1836,7 +1841,7 @@ async function ecosystemWhoami(ctx) {
     subject,
     client_id: truncStr(ctx.clientId ?? ctx.client_id, 500),
     scopes_granted: scopesGranted,
-    scopes_effective: expandScopes(scopesGranted),
+    scopes_effective: expandScopes(scopesGranted, ctx.catalogueScopes ?? SCOPES),
     identity_source: account ? "quantum_chat_bridge" : "mcp_token_only",
     account,
     bridge,

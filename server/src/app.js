@@ -39,8 +39,9 @@ import {
   revocationBlocks, revocationKeysFor,
 } from "./revocation.js";
 import {
-  YOURCUT_SCOPES, YOURCUT_SCOPE_LABELS, assertionIdentity,
-  displayClientName, isReservedClientName, resolveOfficialClient,
+  YOURCUT_SCOPES, YOURCUT_SCOPE_LABELS, YOURCUT_WEB_ORIGINS,
+  assertionIdentity, displayClientName, isReservedClientName,
+  normalizeOfficialScopes, resolveOfficialClient,
 } from "./yourcut-account.js";
 
 const MAX_BODY = 256 * 1024;
@@ -104,12 +105,15 @@ export function createApp(options = {}) {
   const bridgeSecret = options.bridgeSecret ?? process.env.QUANTUM_MCP_BRIDGE_SECRET ?? "";
   const bridgeOk = typeof bridgeSecret === "string" && bridgeSecret.length >= 32 && bridgeSecret !== secret;
 
-  // Préparation compte YourCut (phase A) : désactivée par défaut.
-  // yourcut.* n'entre dans le MCP qu'en toute dernière étape, YourCut
-  // fini et prouvé ; ce drapeau ne doit être posé côté hébergeur qu'à
-  // ce moment-là, sur décision explicite. Éteint = catalogue actuel.
+  // Activation compte YourCut (phase A serveur, feu vert Nlox
+  // 2026-12-22 19:54) : actif par défaut dès le déploiement de ce lot —
+  // scopes yourcut en découverte/consentement, clients officiels
+  // yourcut-natif/yourcut-web, GET /whoami. Kill-switch rollback :
+  // QUANTUM_YOURCUT_ACCOUNT=0 côté hébergeur coupe tout cela sans
+  // toucher au reste du MCP (catalogue d'avant, /whoami 404).
+  // Les outils yourcut.* restent absents (phase B, lot séparé).
   const yourcutAccount = options.yourcutAccount ??
-    String((options.env ?? process.env).QUANTUM_YOURCUT_ACCOUNT ?? "") === "1";
+    String((options.env ?? process.env).QUANTUM_YOURCUT_ACCOUNT ?? "") !== "0";
   const catalogueScopes = yourcutAccount
     ? [...SCOPES.slice(0, -1), ...YOURCUT_SCOPES, "quantum:full"]
     : SCOPES;
@@ -153,6 +157,10 @@ export function createApp(options = {}) {
     // loader par défaut : elle n'authentifie rien, code d'appairage,
     // jeton Bearer et PKCE restent exigés, aucun cookie émis ni lu.
     "https://appassets.androidplatform.net",
+    // PWA YourCut officielle (yourcut-web) : origines exactes, jamais
+    // wildcard — sans elles le navigateur bloque /token, /whoami et
+    // /revoke en CORS/Origin. Coupées avec le kill-switch YourCut.
+    ...(yourcutAccount ? YOURCUT_WEB_ORIGINS : []),
     ...(options.corsOrigins ??
       (process.env.QUANTUM_MCP_CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean)),
   ]);
@@ -715,6 +723,14 @@ export function createApp(options = {}) {
     // client officiel YourCut ne voit que ses scopes autorisés.
     const consentScopes = Array.isArray(client.allowedScopes)
       ? client.allowedScopes : catalogueScopes;
+    // Scope absent chez un client officiel = son défaut lecture
+    // (natif : yourcut:read ; web : lectures écosystème + yourcut:read,
+    // write en opt-in) pré-coché au consentement, jamais write/full.
+    const requestedScopes = scopes.length ? scopes
+      : (Array.isArray(client.defaultScopes) ? client.defaultScopes : scopes);
+    const consentLabels = Array.isArray(client.allowedScopes)
+      ? Object.fromEntries(consentScopes.map((scope) => [scope, catalogueLabels[scope]]))
+      : catalogueLabels;
     const iat = nowSec();
     const reqJti = newId();
     const request = {
@@ -728,9 +744,9 @@ export function createApp(options = {}) {
       // and chooses. requested_scope keeps what the client asked for so
       // the consent page can pre-check it without hiding the rest.
       scope: consentScopes.join(" "),
-      requested_scope: scopes.join(" "),
+      requested_scope: requestedScopes.join(" "),
       consent_scopes: [...consentScopes],
-      scope_labels: catalogueLabels,
+      scope_labels: consentLabels,
       state: params.state ?? null,
       resource: `${base}/mcp`, iat, exp: iat + bridgeRequestTtlSec, jti: reqJti,
     };
@@ -742,7 +758,7 @@ export function createApp(options = {}) {
         // Scopes offered at consent (= whole catalogue); the callback
         // only accepts a grant inside this set.
         scope: consentScopes.join(" "),
-        requested_scope: scopes.join(" "),
+        requested_scope: requestedScopes.join(" "),
         state: params.state ?? null,
         resource: `${base}/mcp`,
         exp: iat + bridgeRequestTtlSec,
@@ -830,6 +846,10 @@ export function createApp(options = {}) {
       if (Array.isArray(client.allowedScopes) &&
           !granted.every((scope) => client.allowedScopes.includes(scope))) {
         return invalid("scope accordé hors des scopes du client officiel");
+      }
+      // Write inclut read pour les clients officiels (spec §1).
+      if (Array.isArray(client.allowedScopes)) {
+        granted = normalizeOfficialScopes(granted, catalogueScopes);
       }
     }
     // Single use for both the bridge request and the assertion. Consuming
@@ -972,7 +992,8 @@ export function createApp(options = {}) {
           !boundedString(body.redirect_uri, MAX_URI_LENGTH) || !boundedString(body.code_verifier, 128)) {
         return fail(400, "invalid_request", "code, client_id, redirect_uri et code_verifier requis");
       }
-      if (!(await resolveClient(body.client_id, base))) return fail(400, "invalid_client", "client_id inconnu ou expiré");
+      const codeClient = await resolveClient(body.client_id, base);
+      if (!codeClient) return fail(400, "invalid_client", "client_id inconnu ou expiré");
       const payload = verify(body.code, secret, {
         typ: "code", nowSec: nowSec(), requireExp: true, iss: base, aud: `${base}/mcp`,
       });
@@ -982,8 +1003,14 @@ export function createApp(options = {}) {
       if (!pkceMatches(body.code_verifier, payload.code_challenge)) {
         return fail(400, "invalid_grant", "code_verifier PKCE invalide");
       }
-      const scopes = parseScopes(payload.scope);
+      let scopes = parseScopes(payload.scope);
       if (!scopes) return fail(400, "invalid_grant", "scope du code invalide");
+      if (Array.isArray(codeClient.allowedScopes)) {
+        if (!scopes.every((scope) => codeClient.allowedScopes.includes(scope))) {
+          return fail(400, "invalid_scope", "scope du code hors des scopes du client officiel");
+        }
+        scopes = normalizeOfficialScopes(scopes, catalogueScopes);
+      }
       try {
         if (await isRevoked(store, secret, {
           sub: payload.sub, clientId: payload.client_id, fid: payload.fid,
@@ -1035,7 +1062,8 @@ export function createApp(options = {}) {
           !boundedString(body.client_id, MAX_CLIENT_ID_LENGTH)) {
         return fail(400, "invalid_request", "refresh_token et client_id requis");
       }
-      if (!(await resolveClient(body.client_id, base))) return fail(400, "invalid_client", "client_id inconnu ou expiré");
+      const refreshClient = await resolveClient(body.client_id, base);
+      if (!refreshClient) return fail(400, "invalid_client", "client_id inconnu ou expiré");
       const payload = verify(body.refresh_token, secret, {
         typ: "refresh", nowSec: nowSec(), requireExp: true, iss: base, aud: `${base}/mcp`,
       });
@@ -1060,7 +1088,8 @@ export function createApp(options = {}) {
           } catch { return storeUnavailable(base); }
           return fail(400, "invalid_scope", "scope supérieur au scope accordé");
         }
-        scopes = asked;
+        scopes = Array.isArray(refreshClient.allowedScopes)
+          ? normalizeOfficialScopes(asked, catalogueScopes) : asked;
       }
       try {
         if (await isRevoked(store, secret, {
@@ -1124,13 +1153,13 @@ export function createApp(options = {}) {
   }
 
   /**
-   * GET /whoami (préparation YourCut, drapeau QUANTUM_YOURCUT_ACCOUNT) :
+   * GET /whoami (activation YourCut phase A ; kill-switch =0 -> 404) :
    * gardien du client natif. Bearer access token valide + famille
    * vivante + non révoqué + scope yourcut (read, write/full incluent) ;
    * sinon 401 générique sans information de compte. `scopes` = scopes
    * exacts du token (∩ famille) ; email/role seulement s'ils viennent
    * de l'assertion Chat signée, role "user" par défaut (jamais admin
-   * déduit). Drapeau éteint : la route n'existe pas (404, état actuel).
+   * déduit). Kill-switch éteint : la route n'existe pas (404).
    */
   async function whoami(base, headers) {
     const auth = headers.authorization ?? "";
@@ -1360,6 +1389,7 @@ export function createApp(options = {}) {
               searchDevice: searchDeviceFor(base), searchCloud: store ? createCloudBrowser({ store, fetchImpl, now }) : null, searchRun: store ? createRunLedger({ store, now }) : null,
               searchCommunity: searchCommunityFor(base),
               subject: claims.sub, scopes: grantedScopes, clientId: claims.client_id,
+              catalogueScopes,
               authTime: claims.auth_time ?? claims.iat,
               wikiSessions, wikiSessionMode,
               wikiOperatorAllowed: wikiOperatorAllowed(claims.sub),

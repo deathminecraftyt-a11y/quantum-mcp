@@ -1,14 +1,14 @@
-// Compte Quantum — préparation YourCut (phase A, NON déployée par défaut).
+// Compte Quantum — activation YourCut (phase A serveur).
 //
-// Décision Nlox : `yourcut.*` entre dans le MCP Quantum unique en toute
-// dernière étape, quand YourCut est fini et prouvé (CI verte, appareil
-// réel). Ce module prépare le côté serveur compte — scopes
-// `quantum:yourcut:read|write`, client officiel pré-enregistré, contrat
-// `GET /whoami` — sans rien activer : tout est derrière le drapeau
-// `QUANTUM_YOURCUT_ACCOUNT=1` (ou l'option `yourcutAccount` de
-// createApp), désactivé par défaut. Drapeau éteint = comportement
-// actuel inchangé (aucun scope yourcut en découverte/consentement,
-// /whoami en 404, client officiel inconnu).
+// Feu vert Nlox du 2026-12-22 19:54 : activer la connexion YourCut.
+// Ce module porte le côté serveur compte — scopes
+// `quantum:yourcut:read|write`, clients officiels pré-enregistrés
+// `yourcut-natif` + `yourcut-web`, contrat `GET /whoami`. Actif par
+// défaut dès le déploiement de ce lot ; kill-switch rollback :
+// `QUANTUM_YOURCUT_ACCOUNT=0` côté hébergeur (ou option
+// `yourcutAccount:false` de createApp) = aucun scope yourcut en
+// découverte/consentement, /whoami en 404, clients officiels inconnus,
+// sans toucher au reste du MCP. Aucun outil `yourcut.*` ici : phase B.
 //
 // Contrat source : YourCut-ai `docs/connexion/spec-serveur-scopes-yourcut.md`
 // + `docs/connexion/plan-activation-serveur-final.md` (vecteurs 1-4, 8-10,
@@ -22,9 +22,12 @@
 //   chemin exact `/oauth/callback` (RFC 8252 §7.3, seul le port varie),
 //   scopes `quantum:yourcut:read|write` uniquement, jamais
 //   `quantum:full` ni un autre service ;
-// - web `yourcut-web` : redirect HTTPS exactes non décidées (origine
-//   PWA) → NON résolu côté serveur tant que la liste est vide,
-//   honnêtement, aucun wildcard deviné ;
+// - web `yourcut-web` : redirects HTTPS exactes des deux origines PWA
+//   décidées (chemin `/` : le client envoie origin + pathname, PWA à la
+//   racine — vérifié dans YourCut-ai `yourcut/web/app.js`
+//   `redirectUri()`), aucun wildcard ; périmètre décision (b) :
+//   écosystème chat/wiki/search/hub/releases + yourcut, lecture par
+//   défaut (yourcut:read inclus), write en opt-in, jamais full ;
 // - noms réservés « YourCut AI » etc. : un client DCR/CIMD qui les
 //   porte est libellé « application non vérifiée » (anti-usurpation).
 
@@ -46,6 +49,16 @@ export const RESERVED_CLIENT_NAMES = [
 ];
 
 export const UNVERIFIED_SUFFIX = " — application non vérifiée";
+
+/** Redirects HTTPS exactes de la PWA YourCut (décision 2026-12-22). */
+export const YOURCUT_WEB_REDIRECT_URIS = [
+  "https://yourcut-web.vercel.app/",
+  "https://yourcut-web-nlox.vercel.app/",
+];
+
+/** Origines navigateur exactes de la PWA (CORS /token, /whoami, /revoke). */
+export const YOURCUT_WEB_ORIGINS = YOURCUT_WEB_REDIRECT_URIS.map(
+  (uri) => new URL(uri).origin);
 
 /** Manifeste des clients officiels (miroir du manifeste YourCut-ai). */
 export const OFFICIAL_CLIENTS = [
@@ -71,26 +84,31 @@ export const OFFICIAL_CLIENTS = [
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
     pkce: { required: true, methods: ["S256"] },
-    // Vide à dessein : origine de déploiement PWA non décidée.
-    // resolveOfficialClient refuse ce client tant que c'est vide.
-    redirect: { type: "https_exact", uris: [] },
+    redirect: { type: "https_exact", uris: [...YOURCUT_WEB_REDIRECT_URIS] },
+    // Décision périmètre (b) : écosystème + yourcut, jamais full ni
+    // ecosystem (service MCP interne, pas un service PWA).
     scopes_autorises: [
       "quantum:chat:read", "quantum:chat:write",
       "quantum:wiki:read", "quantum:wiki:write",
       "quantum:search:read", "quantum:search:write",
       "quantum:hub:read", "quantum:hub:write",
       "quantum:releases:read", "quantum:releases:write",
+      "quantum:yourcut:read", "quantum:yourcut:write",
     ],
+    // Lecture par défaut, yourcut:read inclus ; write = opt-in explicite.
     scopes_defaut: [
       "quantum:chat:read", "quantum:wiki:read", "quantum:search:read",
-      "quantum:hub:read", "quantum:releases:read",
+      "quantum:hub:read", "quantum:releases:read", "quantum:yourcut:read",
     ],
   },
 ];
 
+// Comparaison anti-usurpation : casse, espaces et ponctuation ignorés
+// (« YourCut AI! », « yourcut-ai », « YourCutAI » = nom réservé), mais un
+// nom distinct comme « YourCut Studio » reste libre (libellé tel quel).
 const normalizeName = (name) =>
   typeof name === "string"
-    ? name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase()
+    ? name.normalize("NFKC").toLowerCase().replace(/[^a-z0-9]/g, "")
     : "";
 
 /** True si le nom usurpe un nom réservé YourCut (casse/espaces ignorés). */
@@ -123,9 +141,9 @@ export function nativeRedirectOk(uri) {
 }
 
 /**
- * Client officiel résolu pour le flux OAuth, ou null.
- * `yourcut-web` reste null tant que ses redirects HTTPS exactes ne sont
- * pas décidées : pas d'activation par omission.
+ * Client officiel résolu pour le flux OAuth, ou null. Les deux clients
+ * sont publics (aucun secret), PKCE S256 imposé par validateAuthorize,
+ * code TTL 60 s, scopes bornés à `allowedScopes` même au consentement.
  */
 export function resolveOfficialClient(clientId) {
   const entry = OFFICIAL_CLIENTS.find((c) => c.client_id === clientId);
@@ -151,6 +169,21 @@ export function resolveOfficialClient(clientId) {
     defaultScopes: [...entry.scopes_defaut],
     codeTtlSec: 60,
   };
+}
+
+/**
+ * Write inclut read (spec §1) pour les clients officiels : un
+ * consentement « write seul » émet read+write, dans l'ordre du
+ * catalogue fourni. Les clients tiers (DCR/CIMD) gardent le scope
+ * exact accordé (comportement historique du MCP).
+ */
+export function normalizeOfficialScopes(granted, catalogue) {
+  const set = new Set(granted);
+  for (const scope of [...set]) {
+    const write = /^quantum:([a-z]+):write$/.exec(scope);
+    if (write) set.add(`quantum:${write[1]}:read`);
+  }
+  return catalogue.filter((scope) => set.has(scope));
 }
 
 /**
