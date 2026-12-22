@@ -38,6 +38,10 @@ import {
   REVOCATION_KINDS, applyRevocationEvent, isRevoked,
   revocationBlocks, revocationKeysFor,
 } from "./revocation.js";
+import {
+  YOURCUT_SCOPES, YOURCUT_SCOPE_LABELS, assertionIdentity,
+  displayClientName, isReservedClientName, resolveOfficialClient,
+} from "./yourcut-account.js";
 
 const MAX_BODY = 256 * 1024;
 const MAX_REDIRECT_URIS = 10;
@@ -99,6 +103,20 @@ export function createApp(options = {}) {
   const secretOk = typeof secret === "string" && secret.length >= 32;
   const bridgeSecret = options.bridgeSecret ?? process.env.QUANTUM_MCP_BRIDGE_SECRET ?? "";
   const bridgeOk = typeof bridgeSecret === "string" && bridgeSecret.length >= 32 && bridgeSecret !== secret;
+
+  // Préparation compte YourCut (phase A) : désactivée par défaut.
+  // yourcut.* n'entre dans le MCP qu'en toute dernière étape, YourCut
+  // fini et prouvé ; ce drapeau ne doit être posé côté hébergeur qu'à
+  // ce moment-là, sur décision explicite. Éteint = catalogue actuel.
+  const yourcutAccount = options.yourcutAccount ??
+    String((options.env ?? process.env).QUANTUM_YOURCUT_ACCOUNT ?? "") === "1";
+  const catalogueScopes = yourcutAccount
+    ? [...SCOPES.slice(0, -1), ...YOURCUT_SCOPES, "quantum:full"]
+    : SCOPES;
+  const catalogueLabels = yourcutAccount
+    ? { ...SCOPE_LABELS, ...YOURCUT_SCOPE_LABELS,
+        "quantum:full": "Accès complet Quantum : lecture et écriture de tous les services (hub, releases, chat, wiki, search, écosystème, YourCut AI)" }
+    : SCOPE_LABELS;
 
   const codeTtlSec = options.codeTtlSec ?? 300;
   // 15 min: mobile OAuth clients may sit on the client-id/consent screens
@@ -379,14 +397,16 @@ export function createApp(options = {}) {
   const codeUsedKey = (jti) => `code-used:${hashId(secret, jti)}`;
   const accessRevokedKey = (jti) => `access-revoked:${hashId(secret, jti)}`;
 
-  function issueTokens({ base, sub, clientId, scopes, fid, absoluteExp, authTime, generation }) {
+  function issueTokens({ base, sub, clientId, scopes, fid, absoluteExp, authTime, generation, identity = {} }) {
     const iat = nowSec();
-    const scope = SCOPES.filter((s) => scopes.includes(s)).join(" ");
+    const scope = catalogueScopes.filter((s) => scopes.includes(s)).join(" ");
     const accessExp = Math.min(iat + accessTtlSec, absoluteExp);
     const access = sign(
       {
         typ: "access", iss: base, aud: `${base}/mcp`, sub, client_id: clientId, scope,
         iat, exp: accessExp, jti: newId(), fid, auth_time: authTime,
+        ...(identity.email ? { email: identity.email } : {}),
+        ...(identity.role ? { role: identity.role } : {}),
       },
       secret,
     );
@@ -397,6 +417,8 @@ export function createApp(options = {}) {
         typ: "refresh", iss: base, aud: `${base}/mcp`, sub, client_id: clientId, scope,
         iat, exp: refreshExp, jti: refreshJti, fid, auth_time: authTime,
         absolute_exp: absoluteExp, generation,
+        ...(identity.email ? { email: identity.email } : {}),
+        ...(identity.role ? { role: identity.role } : {}),
       },
       secret,
     );
@@ -470,6 +492,10 @@ export function createApp(options = {}) {
     return null;
   }
   async function resolveClient(clientId, base) {
+    if (yourcutAccount) {
+      const official = resolveOfficialClient(clientId);
+      if (official) return official;
+    }
     const dcr = parseClient(clientId, base);
     if (dcr) return dcr;
     if (!cimdUrlOk(clientId)) return null;
@@ -500,7 +526,7 @@ export function createApp(options = {}) {
       client = {
         redirect_uris: doc.redirect_uris,
         client_name: typeof doc.client_name === "string" && doc.client_name.length <= 120
-          ? doc.client_name : null,
+          ? (yourcutAccount ? displayClientName(doc.client_name) : doc.client_name) : null,
         cimd: true,
       };
     }
@@ -513,9 +539,9 @@ export function createApp(options = {}) {
   function parseScopes(raw) {
     if (typeof raw !== "string" || !raw.trim()) return null;
     const requested = raw.split(/\s+/).filter(Boolean);
-    if (!requested.length || requested.length > SCOPES.length) return null;
-    if (!requested.every((s) => SCOPES.includes(s))) return null;
-    return SCOPES.filter((s) => requested.includes(s));
+    if (!requested.length || requested.length > catalogueScopes.length) return null;
+    if (!requested.every((s) => catalogueScopes.includes(s))) return null;
+    return catalogueScopes.filter((s) => requested.includes(s));
   }
 
   /**
@@ -536,10 +562,15 @@ export function createApp(options = {}) {
   }
 
   /** Validate /authorize parameters. Returns {fatal} | {redirect} | {client, scopes, params}. */
+  const clientRedirectOk = (client, uri) =>
+    typeof uri === "string" && (typeof client.redirectUriOk === "function"
+      ? client.redirectUriOk(uri)
+      : client.redirect_uris.includes(uri));
+
   async function validateAuthorize(params, base) {
     const client = await resolveClient(params.client_id, base);
     if (!client) return { fatal: "client_id inconnu, invalide ou expiré (réenregistre le client)" };
-    if (!params.redirect_uri || !client.redirect_uris.includes(params.redirect_uri)) {
+    if (!params.redirect_uri || !clientRedirectOk(client, params.redirect_uri)) {
       return { fatal: "redirect_uri non enregistrée pour ce client" };
     }
     const redirectError = (error, description) => {
@@ -562,7 +593,14 @@ export function createApp(options = {}) {
     }
     const scopes = parseRequestedScopes(params.scope);
     if (!scopes) {
-      return redirectError("invalid_scope", `scope inconnu, parmi: ${SCOPES.join(" ")}`);
+      return redirectError("invalid_scope", `scope inconnu, parmi: ${catalogueScopes.join(" ")}`);
+    }
+    // Client officiel YourCut : jamais quantum:full ni un autre service,
+    // même si l'utilisateur accepterait (spec serveur §2).
+    if (Array.isArray(client.allowedScopes) &&
+        !scopes.every((s) => client.allowedScopes.includes(s))) {
+      return redirectError("invalid_scope",
+        `ce client officiel ne peut demander que: ${client.allowedScopes.join(" ")}`);
     }
     return { client, scopes, params: { ...params, scope: scopes.join(" ") } };
   }
@@ -572,8 +610,8 @@ export function createApp(options = {}) {
     return json(base, 200, {
       resource: `${base}/mcp`,
       authorization_servers: [base],
-      scopes_supported: SCOPES,
-      scope_labels: SCOPE_LABELS,
+      scopes_supported: catalogueScopes,
+      scope_labels: catalogueLabels,
       bearer_methods_supported: ["header"],
       resource_name: "Quantum MCP",
     }, { "access-control-allow-origin": "*" });
@@ -591,8 +629,8 @@ export function createApp(options = {}) {
       code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"],
       revocation_endpoint_auth_methods_supported: ["none"],
-      scopes_supported: SCOPES,
-      scope_labels: SCOPE_LABELS,
+      scopes_supported: catalogueScopes,
+      scope_labels: catalogueLabels,
       authorization_response_iss_parameter_supported: true,
       client_id_metadata_document_supported: true,
     }, { "access-control-allow-origin": "*" });
@@ -622,14 +660,17 @@ export function createApp(options = {}) {
       return oauthError(base, 400, "invalid_client_metadata", "token_endpoint_auth_method supporté: none (client public PKCE)");
     }
     if (body.scope !== undefined && !parseScopes(body.scope)) {
-      return oauthError(base, 400, "invalid_client_metadata", `scope parmi: ${SCOPES.join(" ")}`);
+      return oauthError(base, 400, "invalid_client_metadata", `scope parmi: ${catalogueScopes.join(" ")}`);
     }
     if (body.client_name !== undefined && (typeof body.client_name !== "string" || body.client_name.length > 120)) {
       return oauthError(base, 400, "invalid_client_metadata", "client_name: chaîne de 120 caractères max");
     }
     const iat = nowSec();
     const exp = iat + clientTtlSec;
-    const clientName = body.client_name ?? null;
+    const unverifiedName = yourcutAccount && isReservedClientName(body.client_name);
+    const clientName = unverifiedName
+      ? displayClientName(body.client_name)
+      : (body.client_name ?? null);
     const clientId = "qmcp_client_" + sign(
       { typ: "client", iss: base, redirect_uris: redirectUris, client_name: clientName, iat, exp, jti: newId() },
       secret,
@@ -643,6 +684,7 @@ export function createApp(options = {}) {
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
       token_endpoint_auth_method: "none",
+      ...(unverifiedName ? { client_name_unverified: true } : {}),
       ...(body.scope !== undefined ? { scope: parseScopes(body.scope).join(" ") } : {}),
     });
   }
@@ -669,6 +711,10 @@ export function createApp(options = {}) {
       return { status: 302, headers: { location: checked.redirect, ...securityHeaders(base) }, body: "" };
     }
     const { client, scopes } = checked;
+    // Consentement : catalogue entier pour les clients IA, mais le
+    // client officiel YourCut ne voit que ses scopes autorisés.
+    const consentScopes = Array.isArray(client.allowedScopes)
+      ? client.allowedScopes : catalogueScopes;
     const iat = nowSec();
     const reqJti = newId();
     const request = {
@@ -681,10 +727,10 @@ export function createApp(options = {}) {
       // asked for: the user sees every scope (French labels included)
       // and chooses. requested_scope keeps what the client asked for so
       // the consent page can pre-check it without hiding the rest.
-      scope: SCOPES.join(" "),
+      scope: consentScopes.join(" "),
       requested_scope: scopes.join(" "),
-      consent_scopes: [...SCOPES],
-      scope_labels: SCOPE_LABELS,
+      consent_scopes: [...consentScopes],
+      scope_labels: catalogueLabels,
       state: params.state ?? null,
       resource: `${base}/mcp`, iat, exp: iat + bridgeRequestTtlSec, jti: reqJti,
     };
@@ -695,7 +741,7 @@ export function createApp(options = {}) {
         code_challenge: params.code_challenge,
         // Scopes offered at consent (= whole catalogue); the callback
         // only accepts a grant inside this set.
-        scope: SCOPES.join(" "),
+        scope: consentScopes.join(" "),
         requested_scope: scopes.join(" "),
         state: params.state ?? null,
         resource: `${base}/mcp`,
@@ -730,7 +776,7 @@ export function createApp(options = {}) {
     if (!boundedString(assertion.sub, 256)) return invalid("sub invalide");
     if (!["allow", "deny"].includes(assertion.decision)) return invalid("decision invalide");
     const client = await resolveClient(assertion.client_id, base);
-    if (!client || !client.redirect_uris.includes(assertion.redirect_uri)) {
+    if (!client || !clientRedirectOk(client, assertion.redirect_uri)) {
       return invalid("client_id ou redirect_uri non enregistrés");
     }
     if (assertion.resource !== `${base}/mcp`) return invalid("resource différente");
@@ -781,6 +827,10 @@ export function createApp(options = {}) {
       if (!granted || !granted.every((scope) => consentScopes.includes(scope))) {
         return invalid("scope accordé inconnu ou hors des scopes proposés au consentement");
       }
+      if (Array.isArray(client.allowedScopes) &&
+          !granted.every((scope) => client.allowedScopes.includes(scope))) {
+        return invalid("scope accordé hors des scopes du client officiel");
+      }
     }
     // Single use for both the bridge request and the assertion. Consuming
     // the request is the atomic gate; a replay finds nothing pending.
@@ -807,23 +857,27 @@ export function createApp(options = {}) {
     const iat = nowSec();
     const fid = newId();
     const codeJti = newId();
+    const thisCodeTtlSec = client.codeTtlSec ?? codeTtlSec;
+    const identity = assertionIdentity(assertion);
     const code = sign(
       {
         typ: "code", iss: base, aud: `${base}/mcp`, sub: assertion.sub,
         client_id: assertion.client_id, redirect_uri: assertion.redirect_uri,
         code_challenge: assertion.code_challenge, scope: granted.join(" "),
-        resource: `${base}/mcp`, fid, auth_time: iat, iat, exp: iat + codeTtlSec, jti: codeJti,
+        resource: `${base}/mcp`, fid, auth_time: iat, iat, exp: iat + thisCodeTtlSec, jti: codeJti,
+        ...(identity.email ? { email: identity.email } : {}),
+        ...(identity.role ? { role: identity.role } : {}),
       },
       secret,
     );
     try {
-      const stored = await store.setIfAbsent(codeKey(codeJti), { fid, exp: iat + codeTtlSec }, codeTtlSec);
+      const stored = await store.setIfAbsent(codeKey(codeJti), { fid, exp: iat + thisCodeTtlSec }, thisCodeTtlSec);
       if (!stored) return storeUnavailable(base);
     } catch {
       return storeUnavailable(base);
     }
     const grantedRedirect = redirectWith({ code });
-    await store.set(bridgeAssertionKey(assertion.jti), { location: grantedRedirect.headers.location }, codeTtlSec).catch(() => {});
+    await store.set(bridgeAssertionKey(assertion.jti), { location: grantedRedirect.headers.location }, thisCodeTtlSec).catch(() => {});
     return grantedRedirect;
   }
 
@@ -954,6 +1008,7 @@ export function createApp(options = {}) {
       const { tokens, refreshJti } = issueTokens({
         base, sub: payload.sub, clientId: payload.client_id, scopes,
         fid: payload.fid, absoluteExp, authTime: payload.auth_time ?? iat, generation: 0,
+        identity: assertionIdentity(payload),
       });
       try {
         const created = await store.setIfAbsent(familyKey(payload.fid), {
@@ -1018,6 +1073,7 @@ export function createApp(options = {}) {
         base, sub: payload.sub, clientId: payload.client_id, scopes,
         fid: payload.fid, absoluteExp: payload.absolute_exp,
         authTime: payload.auth_time ?? payload.iat, generation,
+        identity: assertionIdentity(payload),
       });
       let rotation;
       try {
@@ -1067,6 +1123,56 @@ export function createApp(options = {}) {
     return json(base, 200, {});
   }
 
+  /**
+   * GET /whoami (préparation YourCut, drapeau QUANTUM_YOURCUT_ACCOUNT) :
+   * gardien du client natif. Bearer access token valide + famille
+   * vivante + non révoqué + scope yourcut (read, write/full incluent) ;
+   * sinon 401 générique sans information de compte. `scopes` = scopes
+   * exacts du token (∩ famille) ; email/role seulement s'ils viennent
+   * de l'assertion Chat signée, role "user" par défaut (jamais admin
+   * déduit). Drapeau éteint : la route n'existe pas (404, état actuel).
+   */
+  async function whoami(base, headers) {
+    const auth = headers.authorization ?? "";
+    const bearer = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
+    const claims = bearer
+      ? verify(bearer, secret, { typ: "access", nowSec: nowSec(), requireExp: true, iss: base, aud: `${base}/mcp` })
+      : null;
+    const unauthorized = () => json(base, 401, { authenticated: false }, {
+      "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="${YOURCUT_SCOPES.join(" ")}"`,
+    });
+    if (!claims || !claims.fid || !claims.jti) return unauthorized();
+    let revoked, family, tombstones;
+    try {
+      [revoked, family, ...tombstones] = await store.getMany([
+        accessRevokedKey(claims.jti), familyKey(claims.fid),
+        ...revocationKeysFor(secret, { sub: claims.sub, clientId: claims.client_id, fid: claims.fid }),
+      ]);
+    } catch {
+      return storeUnavailable(base);
+    }
+    if (revoked || revocationBlocks(tombstones, claims.auth_time ?? claims.iat)) {
+      return unauthorized();
+    }
+    if (!family || family.revoked || family.absoluteExp <= nowSec() ||
+        family.subHash !== hashId(secret, claims.sub) ||
+        family.clientHash !== hashId(secret, claims.client_id) ||
+        family.aud !== `${base}/mcp`) {
+      return unauthorized();
+    }
+    const familyScopes = parseScopes(family.scope) ?? [];
+    const grantedScopes = (parseScopes(claims.scope) ?? [])
+      .filter((scope) => familyScopes.includes(scope));
+    if (!hasScope(grantedScopes, "quantum:yourcut:read")) return unauthorized();
+    const identity = assertionIdentity(claims);
+    return json(base, 200, {
+      authenticated: true,
+      ...(identity.email ? { email: identity.email } : {}),
+      role: identity.role ?? "user",
+      scopes: grantedScopes,
+    });
+  }
+
   // ---- MCP -------------------------------------------------------------------
   async function mcp(base, body, headers, ip) {
     const auth = headers.authorization ?? "";
@@ -1077,7 +1183,7 @@ export function createApp(options = {}) {
     const unauthorized = () => json(
       base, 401,
       { error: "invalid_token", error_description: "Jeton d'accès Quantum MCP requis ou révoqué" },
-      { "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="${SCOPES.join(" ")}"` },
+      { "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="${catalogueScopes.join(" ")}"` },
     );
     if (!claims || !claims.fid || !claims.jti) return unauthorized();
     const rpcError = (id, code, message) => ({
@@ -1344,6 +1450,7 @@ export function createApp(options = {}) {
         wiki_link_configured: wikiLinkConfigured,
         wiki_link_operator_configured: wikiOperatorConfigured,
         wiki_session_mode: wikiSessionMode,
+        yourcut_account: yourcutAccount,
       });
     }
     if (!secretOk || storeConfigError) {
@@ -1424,6 +1531,13 @@ export function createApp(options = {}) {
         if (error === "content_type") return oauthError(base, 415, "invalid_request", "Content-Type form ou JSON requis");
         if (error || !isPlainObject(data)) return oauthError(base, 400, "invalid_request", "corps invalide");
         return withCors(await token(base, data, ip));
+      }
+      if (path === "/whoami" && yourcutAccount) {
+        if (method !== "GET") return methodNotAllowed("GET");
+        if (!originAllowed(origin, path)) return oauthError(base, 403, "forbidden", "Origin non autorisée");
+        const limit = await rateCheck(`whoami:${ipKey(ip)}`, rateLimits.authorizeGet);
+        if (!limit.allowed) return tooMany(base, limit.retryAfterSec);
+        return withCors(await whoami(base, lower));
       }
       if (path === "/revoke") {
         if (method !== "POST") return methodNotAllowed("POST");
