@@ -1760,7 +1760,8 @@ async function ecosystemWhoami(ctx) {
   // linked:false connu, amont KO = linked:null honnête. Le compte
   // opérateur n'est exposé qu'au sujet opérateur autorisé.
   const wikiMode = ctx.wikiSessionMode ?? ctx.wikiWrite?.wikiSessionMode ??
-    (ctx.wikiWrite?.wikiSessions || ctx.wikiSessions ? "per_user" : "operator");
+    (ctx.wikiWrite?.wikiSessions || ctx.wikiSessions ? "per_user"
+      : ctx.wikiWrite?.wikiLink ? "operator" : "off");
   let wiki = { linked: null, configured: false, disabled: false, generation: null,
     link_scope: wikiMode === "per_user" ? "per_user_quantum_account" : "server_dedicated_account",
     session_mode: wikiMode, status_known: false,
@@ -1790,7 +1791,9 @@ async function ecosystemWhoami(ctx) {
           wiki_scopes: Array.isArray(auth.wikiScopes) ? auth.wikiScopes : [],
           revocation_epoch: Number.isInteger(auth.revocationEpoch) ? auth.revocationEpoch : null,
           session_expires_at: auth.expiresAt ?? null,
-          identity_source: auth.source ?? "per_user" };
+          identity_source: auth.source ?? "per_user",
+          link_scope: auth.source === "operator_fallback"
+            ? "operator_fallback" : "per_user_quantum_account" };
       } catch (err) {
         const code = typeof err?.code === "string" ? err.code : "wiki_upstream_unavailable";
         wiki = { ...wiki, error_code: code,
@@ -1804,7 +1807,7 @@ async function ecosystemWhoami(ctx) {
       const op = await operatorStatus();
       if (op) wiki.operator_link = { linked: op.linked, generation: op.generation };
     }
-  } else {
+  } else if (ctx.wikiOperatorAllowed === true) {
     const op = await operatorStatus();
     if (op) {
       wiki = { ...wiki, linked: op.linked, configured: op.configured,
@@ -1813,7 +1816,7 @@ async function ecosystemWhoami(ctx) {
         identity_source: op.linked ? "operator" : null };
     }
     if (wikiMode === "off") wiki.disabled = true;
-  }
+  } else if (wikiMode === "off") wiki.disabled = true;
   // Quantum Search : deviceStatus est une lecture (aucun dispatch).
   let search = { linked: null, device_linked: null, devices_count: null, status_known: false };
   if (subject && ctx.searchDevice && typeof ctx.searchDevice.deviceStatus === "function") {

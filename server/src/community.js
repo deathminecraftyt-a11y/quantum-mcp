@@ -579,10 +579,18 @@ async function chatTransport(action, backendArgs, ctx, idempotencyKey) {
 const WIKI_LINK_HINT =
   "Ouvre Wiki-AI et choisis « Continuer avec Quantum » pour lier ton compte (ou Profil > Compte > Lier mon compte Quantum), puis réessaie. wiki.link_start est réservé à l'opérateur serveur.";
 
+function jwtRoleOf(token) {
+  const parts = String(token).split(".");
+  if (parts.length !== 3) return null;
+  try { return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"))?.role ?? null; }
+  catch { return null; }
+}
 function wikiAuthShape(auth) {
   if (auth?.url && auth?.key && auth?.accessToken
       && !String(auth.key).startsWith("sb_secret_")
       && !/service[_-]?role/i.test(String(auth.key))
+      && jwtRoleOf(auth.key) !== "service_role"
+      && jwtRoleOf(auth.accessToken) !== "service_role"
       && !/service[_-]?role/i.test(String(auth.accessToken))) {
     assertPublicHttpsUrl(String(auth.url), "backend Wiki-AI");
     return { origin: new URL(auth.url).origin, key: auth.key, token: auth.accessToken,
@@ -652,6 +660,7 @@ async function wikiAuth(ctx, { write }) {
   }
   if (!write && config.supabaseUrl && config.publishableKey
       && !String(config.publishableKey).startsWith("sb_secret_")
+      && jwtRoleOf(config.publishableKey) !== "service_role"
       && !/service[_-]?role/i.test(String(config.publishableKey))) {
     assertPublicHttpsUrl(String(config.supabaseUrl), "backend Wiki-AI");
     return { origin: new URL(config.supabaseUrl).origin,

@@ -11,7 +11,7 @@ Ordre obligatoire à chaque session :
    si `quantum:chat:read` est accordé, sinon `account=null`,
    `identity_source=mcp_token_only` : ne jamais inventer nom/e-mail) +
    services liés connus (Wiki-AI compte de l'utilisateur, Quantum Search
-   appareils), sans effet de bord
+   appareils ; peut ouvrir une session lecture Wiki courte pour prouver la liaison)
 7. Outils du service visé, dans la limite des scopes accordés
 
 Découverte :

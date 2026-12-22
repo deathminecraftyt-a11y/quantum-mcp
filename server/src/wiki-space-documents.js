@@ -313,7 +313,7 @@ function assertCredentialShape(value, maxLength) {
 
 function validateAuth(auth) {
   const incomplete = () => new WikiSpaceDocError("wiki_not_linked",
-    "liaison Wiki-AI incomplète ou refusée (fail-closed, jamais de clé service-role): vérifier /wiki/link côté serveur");
+    "session Wiki-AI incomplète ou refusée (fail-closed, jamais de clé service-role): lier ton compte via Continuer avec Quantum sur Wiki-AI");
   if (!isPlainObject(auth) || !UUID_RE.test(String(auth.authorId ?? ""))) throw incomplete();
   if (!assertCredentialShape(auth.key, 512) ||
       !assertCredentialShape(auth.accessToken, 8192)) throw incomplete();
@@ -390,7 +390,8 @@ const LINK_ERROR_MESSAGES = {
 async function resolveAuth(config, authCtx = null, need = "read") {
   const mode = wikiSessionMode(config);
   if (mode === "off") {
-    throw new WikiSpaceDocError("wiki_session_not_deployed", LINK_ERROR_MESSAGES.wiki_session_not_deployed);
+    const code = config?.wikiSessionMode === "off" ? "wiki_session_not_deployed" : "wiki_not_linked";
+    throw new WikiSpaceDocError(code, LINK_ERROR_MESSAGES[code] ?? LINK_ERROR_MESSAGES.wiki_not_linked);
   }
   let auth;
   try {

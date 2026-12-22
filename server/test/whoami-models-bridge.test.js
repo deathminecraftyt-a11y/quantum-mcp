@@ -49,6 +49,7 @@ test("ecosystem.whoami: outil lecture scope ecosystem, identité pont assainie",
       },
     }),
   }, actions), {
+    wikiOperatorAllowed: true,
     wikiWrite: { wikiLink: { status: async () => ({
       configured: true, disabled: false, linked: true, generation: 3,
       account_id: "wiki-acc", dedicated_email: "dedie@example.org",

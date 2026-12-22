@@ -52,6 +52,14 @@ cycle de vie (usage unique, rotation, révocation) est appliqué par un
      explicite mono-compte assumée : `QUANTUM_WIKI_LINK_ALLOW_ANY_OPERATOR=1`
      (déconseillé dès qu'un second compte existe).
      `QUANTUM_WIKI_LINK_DISABLED=1` (kill-switch).
+     Sessions Wiki par utilisateur (guide v1.21.0, défaut) :
+     `QUANTUM_WIKI_SESSION_MODE=per_user` (défaut ; `operator` = rollback
+     compte dédié, `off` = arrêt outils authentifiés),
+     `QUANTUM_WIKI_URL` (défaut https://wiki-ai.lovable.app, allowlist
+     lovable.app). Break-glass opérateur seulement si
+     `QUANTUM_WIKI_OPERATOR_FALLBACK_ENABLED=1` ET
+     `QUANTUM_WIKI_OPERATOR_FALLBACK_SUBJECTS` liste un sujet opérateur
+     autorisé — jamais par défaut.
      Sans configuration complète + Upstash, `wiki.link_start` répond
      `wiki_link_not_configured` et aucune écriture Wiki n'a lieu. Le mot de
      passe du compte Wiki-AI autorisé n'est jamais une variable : l'opérateur le saisit

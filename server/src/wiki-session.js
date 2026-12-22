@@ -119,6 +119,15 @@ function translateWikiError(status, data) {
  * operatorFallback: { subjects: Set<string>, resolve: () => Promise<auth> }
  *   — break-glass explicite seulement (défaut : aucun repli).
  */
+function jwtRole(token) {
+  const parts = String(token).split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    return typeof payload?.role === "string" ? payload.role : null;
+  } catch { return null; }
+}
+
 export function createWikiSessionResolver(deps = {}) {
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
   const chatBase = String(deps.chatBase ?? "").replace(/\/$/, "");
@@ -178,7 +187,8 @@ export function createWikiSessionResolver(deps = {}) {
         !u.username && !u.password && !w.username && !w.password && supaOk && wikiOk;
     } catch { ok = false; }
     if (!ok || !publishableKey || publishableKey.startsWith("sb_secret_") ||
-        /service[_-]?role/i.test(publishableKey) || !chatBase || !wikiBase) {
+        /service[_-]?role/i.test(publishableKey) || jwtRole(publishableKey) === "service_role" ||
+        !chatBase || !wikiBase) {
       throw fail("wiki_session_not_deployed");
     }
   }
@@ -299,6 +309,7 @@ export function createWikiSessionResolver(deps = {}) {
           if (operatorFallback?.subjects?.has(subject) &&
               typeof operatorFallback.resolve === "function") {
             const auth = await operatorFallback.resolve();
+            if ((generations.get(hash) ?? 0) !== generation) throw fail("wiki_link_revoked");
             if (auth?.url && auth?.key && auth?.accessToken &&
                 UUID_RE.test(String(auth.authorId ?? ""))) {
               audit({ event: "wiki_operator_fallback_used",
@@ -308,6 +319,7 @@ export function createWikiSessionResolver(deps = {}) {
                 expiresAt: null, revocationEpoch: null, source: "operator_fallback" };
             }
           }
+          if ((generations.get(hash) ?? 0) !== generation) throw fail("wiki_link_revoked");
           prune();
           cache.set(key, { negativeUntil: now() + NEGATIVE_CACHE_MS,
             subjectHash: subjectHash(subject) });
@@ -326,6 +338,7 @@ export function createWikiSessionResolver(deps = {}) {
   function peek(authCtx, need = "read") {
     const subject = authCtx?.subject;
     if (typeof subject !== "string" || !subject) return null;
+    if (!hasWikiScope(authCtx.scopes, need)) return null;
     const hit = cache.get(keyFor(subject, need));
     if (!hit || hit.negativeUntil || hit.cacheUntilMs <= now()) return null;
     return publicAuth(hit);

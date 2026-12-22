@@ -137,14 +137,22 @@ function mapHttpError(status, what) {
 export function wikiSessionMode(config) {
   const mode = config?.wikiSessionMode;
   if (mode === "per_user" || mode === "operator" || mode === "off") return mode;
-  return config?.wikiSessions ? "per_user" : "operator";
+  // Défaut : sessions => per_user ; lien opérateur explicitement configuré
+  // (embed legacy) => operator ; rien => off (fail-closed). L'app pose
+  // toujours le mode explicitement (défaut per_user).
+  if (config?.wikiSessions) return "per_user";
+  return config?.wikiLink ? "operator" : "off";
 }
 
 async function resolveAuth(fetchImpl, config, authCtx = null, need = "write") {
   const mode = wikiSessionMode(config);
   if (mode === "off") {
-    throw new WikiWriteError("wiki_session_not_deployed",
-      "outils Wiki-AI authentifiés désactivés côté serveur (QUANTUM_WIKI_SESSION_MODE=off) : lectures publiques seulement, rien n'a été posté");
+    if (config?.wikiSessionMode === "off") {
+      throw new WikiWriteError("wiki_session_not_deployed",
+        "outils Wiki-AI authentifiés désactivés côté serveur (QUANTUM_WIKI_SESSION_MODE=off) : lectures publiques seulement, rien n'a été posté");
+    }
+    throw new WikiWriteError("wiki_not_linked",
+      "compte Wiki-AI non lié : ouvre Wiki-AI et choisis « Continuer avec Quantum » pour lier ton compte, rien n'a été posté");
   }
   if (mode === "per_user") {
     if (!config?.wikiSessions || typeof config.wikiSessions.resolveAccessToken !== "function") {
