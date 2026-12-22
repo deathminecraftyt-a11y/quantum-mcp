@@ -15,6 +15,8 @@
 import { sign, verify, pkceMatches, isValidCodeChallenge, newId, hashId } from "./tokens.js";
 import { SCOPES, SCOPE_LABELS, TOOLS, toolByName, runTool, loadSkillsIndex, validateToolArguments, hasScope } from "./tools.js";
 import { wikiWriteConfigFromEnv } from "./wiki-write.js";
+import { createWikiSessionResolver } from "./wiki-session.js";
+import { WIKI_BASE } from "./ecosystem.js";
 import { createStore, StoreError, storeHealth } from "./store.js";
 import {
   WikiLinkError, createWikiLinkService, inspectWikiLinkConfig,
@@ -184,7 +186,6 @@ export function createApp(options = {}) {
     });
   }
   const wikiLinkConfigured = Boolean(wikiLink);
-  const effectiveWikiWrite = { ...wikiWrite, wikiLink: wikiWrite.wikiLink ?? wikiLink };
   const wikiOperatorSubjects = new Set(
     (options.wikiOperatorSubjects ??
       String(wikiEnv.QUANTUM_WIKI_LINK_OPERATOR_SUBJECTS ?? "").split(","))
@@ -203,6 +204,50 @@ export function createApp(options = {}) {
   const wikiOperatorAllowed = (subject) =>
     typeof subject === "string" && subject.length > 0 &&
     (wikiAllowAnyOperator || wikiOperatorSubjects.has(subject));
+
+  // Sessions Wiki-AI par utilisateur (2026-12-22) : défaut per_user —
+  // chaque sujet agit sous SON compte Wiki-AI lié via « Continuer avec
+  // Quantum », jamais sous le compte opérateur partagé. Modes explicites
+  // côté hébergeur : QUANTUM_WIKI_SESSION_MODE=operator (ancien compte
+  // dédié, rollback) ou =off (arrêt d'urgence des outils authentifiés).
+  // Valeur inconnue = per_user (fail-closed identité) + avertissement.
+  const wikiSessionModeRaw = String(
+    options.wikiSessionMode ?? wikiEnv.QUANTUM_WIKI_SESSION_MODE ?? "per_user",
+  ).trim().toLowerCase();
+  const wikiSessionMode = ["per_user", "operator", "off"].includes(wikiSessionModeRaw)
+    ? wikiSessionModeRaw : "per_user";
+  if (wikiSessionMode !== wikiSessionModeRaw) {
+    console.warn(JSON.stringify({ event: "wiki_session_mode_unknown_default_per_user" }));
+  }
+  // Break-glass doublement explicite : liste de sujets ET interrupteur.
+  const wikiFallbackEnabled = options.wikiOperatorFallbackEnabled ??
+    ["1", "true", "yes"].includes(String(
+      wikiEnv.QUANTUM_WIKI_OPERATOR_FALLBACK_ENABLED ?? "").trim().toLowerCase());
+  const wikiFallbackSubjects = new Set(
+    (options.wikiOperatorFallbackSubjects ??
+      String(wikiEnv.QUANTUM_WIKI_OPERATOR_FALLBACK_SUBJECTS ?? "").split(","))
+      .map((v) => String(v).trim()).filter(Boolean)
+      // Break-glass : sujet listé ET opérateur autorisé, sinon ignoré.
+      .filter((subject) => wikiOperatorAllowed(subject)),
+  );
+  const wikiEnvWrite = wikiWriteConfigFromEnv(wikiEnv);
+  const wikiSessions = options.wikiSessionResolver ?? wikiWrite.wikiSessions ??
+    createWikiSessionResolver({
+      fetchImpl, chatBase,
+      wikiBase: wikiEnv.QUANTUM_WIKI_URL ?? WIKI_BASE,
+      supabaseUrl: wikiWrite.supabaseUrl || wikiEnvWrite.supabaseUrl,
+      publishableKey: wikiWrite.publishableKey || wikiEnvWrite.publishableKey,
+      bridgeSecret: bridgeOk ? bridgeSecret : "",
+      now,
+      audit: (event) => console.warn(JSON.stringify(event)),
+      operatorFallback: wikiFallbackEnabled && wikiFallbackSubjects.size && wikiLink
+        ? { subjects: wikiFallbackSubjects,
+            resolve: () => wikiLink.resolveAccessToken() }
+        : null,
+    });
+  const effectiveWikiWrite = { ...wikiWrite,
+    wikiLink: wikiWrite.wikiLink ?? wikiLink,
+    wikiSessions, wikiSessionMode };
 
   async function wikiLinkStart(args, subject, base) {
     if (args?.approved !== true) {
@@ -829,6 +874,15 @@ export function createApp(options = {}) {
     }
     try {
       const result = await applyRevocationEvent(store, secret, ev, nowSec());
+      // Purge des sessions Wiki-AI en cache (jamais bloquante : le
+      // tombstone durable est déjà posé et consulté à chaque requête).
+      try {
+        if (ev.kind === "subject" || ev.kind === "subject_client") {
+          wikiSessions.purgeSubject(ev.sub);
+        } else if (ev.kind === "family") {
+          wikiSessions.purgeAll();
+        }
+      } catch { /* cache mémoire seulement */ }
       console.warn(JSON.stringify({ event: "revocation_applied", kind: ev.kind, duplicate: result.duplicate }));
       return json(base, 200, {
         ok: true, applied: true, duplicate: result.duplicate, kind: ev.kind,
@@ -889,6 +943,7 @@ export function createApp(options = {}) {
           // Replay of an already-redeemed code: revoke everything it issued.
           const used = await store.get(codeUsedKey(payload.jti));
           if (used?.fid) await revokeFamily(used.fid);
+          try { wikiSessions.purgeSubject(payload.sub); } catch { /* cache */ }
           return fail(400, "invalid_grant", "code déjà utilisé ou inconnu");
         }
       } catch {
@@ -945,6 +1000,7 @@ export function createApp(options = {}) {
             const family = await store.get(familyKey(payload.fid));
             if (family && !family.revoked && family.current !== hashId(secret, payload.jti)) {
               await revokeFamily(payload.fid, payload.absolute_exp);
+              try { wikiSessions.purgeSubject(payload.sub); } catch { /* cache */ }
             }
           } catch { return storeUnavailable(base); }
           return fail(400, "invalid_scope", "scope supérieur au scope accordé");
@@ -973,6 +1029,7 @@ export function createApp(options = {}) {
         return storeUnavailable(base);
       }
       if (rotation.status !== "ok") {
+        try { wikiSessions.purgeSubject(payload.sub); } catch { /* cache */ }
         const description = rotation.status === "reuse"
           ? "refresh_token déjà utilisé: session révoquée (détection de réutilisation)"
           : "refresh_token révoqué ou session expirée";
@@ -996,7 +1053,9 @@ export function createApp(options = {}) {
         if (body.client_id && body.client_id !== payload.client_id) return json(base, 200, {});
         if (typ === "refresh" && payload.fid) {
           await revokeFamily(payload.fid, payload.absolute_exp);
+          try { wikiSessions.purgeSubject(payload.sub); } catch { /* cache */ }
         } else if (typ === "access" && payload.jti) {
+          try { wikiSessions.purgeSubject(payload.sub); } catch { /* cache */ }
           const remaining = Math.max(1, (payload.exp ?? nowSec() + accessTtlSec) - nowSec());
           await store.set(accessRevokedKey(payload.jti), { revoked: true }, remaining);
         }
@@ -1195,6 +1254,9 @@ export function createApp(options = {}) {
               searchDevice: searchDeviceFor(base), searchCloud: store ? createCloudBrowser({ store, fetchImpl, now }) : null, searchRun: store ? createRunLedger({ store, now }) : null,
               searchCommunity: searchCommunityFor(base),
               subject: claims.sub, scopes: grantedScopes, clientId: claims.client_id,
+              authTime: claims.auth_time ?? claims.iat,
+              wikiSessions, wikiSessionMode,
+              wikiOperatorAllowed: wikiOperatorAllowed(claims.sub),
               bridgeSecret: bridgeOk ? bridgeSecret : "",
             });
             return result({
@@ -1281,6 +1343,7 @@ export function createApp(options = {}) {
         store_health_cached: deep.cached === true,
         wiki_link_configured: wikiLinkConfigured,
         wiki_link_operator_configured: wikiOperatorConfigured,
+        wiki_session_mode: wikiSessionMode,
       });
     }
     if (!secretOk || storeConfigError) {

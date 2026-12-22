@@ -26,7 +26,9 @@
 //            quels, type UI dérivé, contenu 64 Kio, statut Chat removed
 //            rendu withdrawn, retry même idempotency_key après retrait =
 //            community_withdrawn, jamais de republication).
-// - wiki   : RPC Supabase PostgREST sous le compte Wiki-AI lié
+// - wiki   : RPC Supabase PostgREST sous le compte Wiki-AI de
+//            l'utilisateur authentifié (session par sujet 2026-12-22,
+//            jamais le compte opérateur en repli silencieux)
 //            (community_addons_catalog, community_addon_read/publish/
 //            install/uninstall/withdraw), jamais de clé service-role ;
 //            catalogue/lecture publics en anon si la clé publishable est
@@ -53,6 +55,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { chatBridgeCall } from "./chat-write.js";
 import { assertPayloadSafe } from "./wiki-space-documents.js";
+import { wikiSessionMode } from "./wiki-write.js";
 import { sign } from "./tokens.js";
 
 export class CommunityError extends Error {
@@ -570,29 +573,81 @@ async function chatTransport(action, backendArgs, ctx, idempotencyKey) {
   return isPlainObject(data?.result) || Array.isArray(data?.result) ? data.result : data;
 }
 
-// Wiki : RPC PostgREST. Écritures sous compte lié ; lectures publiques en
-// anon publishable si configuré et compte non lié (jamais service-role).
+// Wiki : RPC PostgREST. Écritures sous le compte Wiki-AI de l'utilisateur
+// (session par sujet) ; lectures publiques en anon publishable si le
+// compte n'est pas lié (jamais le compte opérateur, jamais service-role).
+const WIKI_LINK_HINT =
+  "Ouvre Wiki-AI et choisis « Continuer avec Quantum » pour lier ton compte (ou Profil > Compte > Lier mon compte Quantum), puis réessaie. wiki.link_start est réservé à l'opérateur serveur.";
+
+function wikiAuthShape(auth) {
+  if (auth?.url && auth?.key && auth?.accessToken
+      && !String(auth.key).startsWith("sb_secret_")
+      && !/service[_-]?role/i.test(String(auth.key))
+      && !/service[_-]?role/i.test(String(auth.accessToken))) {
+    assertPublicHttpsUrl(String(auth.url), "backend Wiki-AI");
+    return { origin: new URL(auth.url).origin, key: auth.key, token: auth.accessToken,
+      source: auth.source ?? "operator", authorId: auth.authorId ?? null };
+  }
+  return null;
+}
+
 async function wikiAuth(ctx, { write }) {
-  const config = ctx.wikiWrite ?? {};
-  if (config.wikiLink && typeof config.wikiLink.resolveAccessToken === "function") {
-    try {
-      const auth = await config.wikiLink.resolveAccessToken();
-      if (auth?.url && auth?.key && auth?.accessToken
-          && !String(auth.key).startsWith("sb_secret_")
-          && !/service[_-]?role/i.test(String(auth.key))
-          && !/service[_-]?role/i.test(String(auth.accessToken))) {
-        assertPublicHttpsUrl(String(auth.url), "backend Wiki-AI");
-        return { origin: new URL(auth.url).origin, key: auth.key, token: auth.accessToken };
+  const config = { ...(ctx.wikiWrite ?? {}),
+    wikiSessions: ctx.wikiSessions ?? ctx.wikiWrite?.wikiSessions,
+    wikiSessionMode: ctx.wikiSessionMode ?? ctx.wikiWrite?.wikiSessionMode };
+  const mode = wikiSessionMode(config);
+  const need = write ? "write" : "read";
+  const authCtx = { subject: ctx.subject, scopes: ctx.scopes, authTime: ctx.authTime };
+  if (mode === "off") {
+    if (write) throw new CommunityError("wiki_session_not_deployed",
+      "Outils Wiki-AI authentifiés désactivés côté serveur : rien n'a été publié ni installé.",
+      { hint: WIKI_LINK_HINT });
+  } else if (mode === "per_user") {
+    if (!config.wikiSessions || typeof config.wikiSessions.resolveAccessToken !== "function") {
+      if (write) throw new CommunityError("wiki_session_not_deployed",
+        "Sessions Wiki-AI par utilisateur non configurées côté serveur MCP : rien n'a été publié ni installé.",
+        { hint: WIKI_LINK_HINT });
+    } else {
+      try {
+        const shaped = wikiAuthShape(
+          await config.wikiSessions.resolveAccessToken(authCtx, need));
+        if (shaped) return { ...shaped,
+          _invalidateSession: () => config.wikiSessions.invalidate?.(authCtx, need) };
+        if (write) throw new CommunityError("wiki_session_invalid",
+          "Session Wiki-AI incomplète (fail-closed) : rien n'a été publié ni installé.",
+          { retryable: true, hint: WIKI_LINK_HINT });
+      } catch (err) {
+        if (err instanceof CommunityError) throw err;
+        if (write) {
+          const code = typeof err?.code === "string" && err.code.startsWith("wiki_")
+            ? err.code : "wiki_not_linked";
+          throw new CommunityError(code,
+            "Publication/installation communautaire Wiki-AI impossible sous ton compte.",
+            { retryable: Boolean(err?.retryable), hint: WIKI_LINK_HINT });
+        }
+        // Lecture : repli anon seulement si non lié (catalogue public),
+        // jamais opérateur ; autres erreurs propagées honnêtement.
+        if (err?.code !== "wiki_not_linked") {
+          const code = typeof err?.code === "string" && err.code.startsWith("wiki_")
+            ? err.code : "wiki_upstream_unavailable";
+          throw new CommunityError(code,
+            "Lecture communautaire Wiki-AI impossible pour le moment.",
+            { retryable: Boolean(err?.retryable), hint: WIKI_LINK_HINT });
+        }
       }
+    }
+  } else if (config.wikiLink && typeof config.wikiLink.resolveAccessToken === "function") {
+    try {
+      const shaped = wikiAuthShape(await config.wikiLink.resolveAccessToken());
+      if (shaped) return shaped;
     } catch (err) {
       if (write) {
         const code = typeof err?.code === "string" && err.code.startsWith("wiki_")
           ? err.code : "wiki_not_linked";
         throw new CommunityError(code,
-          "Compte Wiki-AI non lié côté serveur : publication/installation communautaire impossible.",
-          { hint: "Après approbation, wiki.link_start donne le lien opérateur (mot de passe saisi par l'utilisateur sur /wiki/link, jamais dans le chat)." });
+          "Compte Wiki-AI non lié côté serveur (mode operator) : publication/installation communautaire impossible.",
+          { hint: "Après approbation, wiki.link_start donne le lien opérateur (mot de passe saisi par l'opérateur sur /wiki/link, jamais dans le chat)." });
       }
-      // Lecture : repli anon ci-dessous si configuré.
     }
   }
   if (!write && config.supabaseUrl && config.publishableKey
@@ -600,16 +655,15 @@ async function wikiAuth(ctx, { write }) {
       && !/service[_-]?role/i.test(String(config.publishableKey))) {
     assertPublicHttpsUrl(String(config.supabaseUrl), "backend Wiki-AI");
     return { origin: new URL(config.supabaseUrl).origin,
-      key: config.publishableKey, token: config.publishableKey };
+      key: config.publishableKey, token: config.publishableKey, source: "anon_public" };
   }
   if (write) {
     throw new CommunityError("wiki_not_linked",
-      "Compte Wiki-AI non lié côté serveur : publication/installation communautaire impossible.",
-      { hint: "Après approbation, wiki.link_start donne le lien opérateur (mot de passe saisi par l'utilisateur sur /wiki/link, jamais dans le chat)." });
+      "Compte Wiki-AI non lié : publication/installation communautaire impossible sous ton compte.",
+      { hint: WIKI_LINK_HINT });
   }
-  throw notDeployed("wiki", "ni compte Wiki-AI lié ni clé publishable de lecture configurés");
+  throw notDeployed("wiki", "ni session Wiki-AI utilisateur ni clé publishable de lecture configurées");
 }
-
 const WIKI_RPC = {
   catalog: "community_addons_catalog",
   read: "community_addon_read",
@@ -634,7 +688,13 @@ async function wikiTransport(action, backendArgs, ctx) {
       },
       body: JSON.stringify(params),
     }, "wiki", write);
-  if (!res.ok) throw mapBackendError("wiki", res.status, data, write);
+  if (!res.ok) {
+    if ((res.status === 401 || res.status === 403) &&
+        typeof auth._invalidateSession === "function") {
+      try { auth._invalidateSession(); } catch { /* cache seulement */ }
+    }
+    throw mapBackendError("wiki", res.status, data, write);
+  }
   return data;
 }
 

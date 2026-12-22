@@ -10,7 +10,7 @@ Ordre obligatoire à chaque session :
    toujours ; identité du compte seulement via le pont Chat `account.whoami`
    si `quantum:chat:read` est accordé, sinon `account=null`,
    `identity_source=mcp_token_only` : ne jamais inventer nom/e-mail) +
-   services liés connus (Wiki-AI compte dédié serveur, Quantum Search
+   services liés connus (Wiki-AI compte de l'utilisateur, Quantum Search
    appareils), sans effet de bord
 7. Outils du service visé, dans la limite des scopes accordés
 

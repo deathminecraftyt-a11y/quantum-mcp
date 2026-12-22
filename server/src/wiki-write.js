@@ -13,11 +13,12 @@
 //   contenu exact requise avant l'appel (approved=true), sources https,
 //   scan de secrets, idempotence par hash : un retry ne republie pas un
 //   article supprimé/archivé par un admin.
-// - La liaison compte passe par /wiki/link (wiki-link.js) : mot de passe
-//   du compte Wiki-AI autorisé saisi une fois par l'opérateur, refresh token chiffré
-//   AES-256-GCM dans Upstash, rotation persistée CAS. Aucun jeton Wiki
-//   dans l'environnement, Git ou le chat ; le legacy env-token est ignoré.
-//   Sans liaison, les outils échouent avec l'erreur typée wiki_not_linked
+// - Identité par utilisateur (2026-12-22) : session Wiki-AI du sujet
+//   Quantum authentifié (wiki-session.js, assertion Chat + access-token
+//   natif Wiki, cache mémoire court, aucun refresh stocké). Le compte
+//   opérateur /wiki/link ne sert plus qu'en mode operator explicite ou
+//   break-glass listé côté hébergeur, jamais en repli silencieux.
+//   Sans liaison « Continuer avec Quantum », erreur typée wiki_not_linked
 //   (aucun faux succès) et wiki.draft_propose reste le repli hors-ligne.
 // - Zones interdites en écriture : admin, settings, signature, approvals,
 //   chat, browser. Seuls wiki et edukids ont des articles serveur ;
@@ -126,14 +127,50 @@ async function httpJson(fetchImpl, url, init) {
 
 function mapHttpError(status, what) {
   if (status === 401 || status === 403) {
-    return new WikiWriteError("wiki_auth_expired", `liaison Wiki-AI expirée ou refusée (${what}): relier le compte côté serveur, ne pas réessayer en boucle`);
+    return new WikiWriteError("wiki_auth_expired", `session Wiki-AI expirée ou refusée (${what}) : réessaie une fois (nouvelle session), puis relie ton compte via « Continuer avec Quantum » sur Wiki-AI si ça persiste`);
   }
   if (status === 429) return new WikiWriteError("wiki_rate_limited", "Wiki-AI limite les requêtes, réessaie plus tard", true);
   if (status >= 500) return new WikiWriteError("wiki_upstream_unavailable", `Wiki-AI/Supabase en erreur (${what}), réessaie une fois`, true);
   return new WikiWriteError("wiki_validation", `Wiki-AI a refusé la demande (${what}, HTTP ${status}): vérifier les champs, rien n'a été posté`);
 }
 
-async function resolveAuth(fetchImpl, config) {
+export function wikiSessionMode(config) {
+  const mode = config?.wikiSessionMode;
+  if (mode === "per_user" || mode === "operator" || mode === "off") return mode;
+  return config?.wikiSessions ? "per_user" : "operator";
+}
+
+async function resolveAuth(fetchImpl, config, authCtx = null, need = "write") {
+  const mode = wikiSessionMode(config);
+  if (mode === "off") {
+    throw new WikiWriteError("wiki_session_not_deployed",
+      "outils Wiki-AI authentifiés désactivés côté serveur (QUANTUM_WIKI_SESSION_MODE=off) : lectures publiques seulement, rien n'a été posté");
+  }
+  if (mode === "per_user") {
+    if (!config?.wikiSessions || typeof config.wikiSessions.resolveAccessToken !== "function") {
+      throw new WikiWriteError("wiki_session_not_deployed",
+        "sessions Wiki-AI par utilisateur non configurées côté serveur MCP : rien n'a été posté, aucun compte de remplacement utilisé");
+    }
+    try {
+      const auth = await config.wikiSessions.resolveAccessToken(authCtx, need);
+      if (!auth?.url || !auth?.key || !auth?.accessToken ||
+          !UUID_RE.test(String(auth.authorId ?? ""))) {
+        throw new WikiWriteError("wiki_session_invalid",
+          "session Wiki-AI incomplète (fail-closed) : rien n'a été posté", true);
+      }
+      return { ...auth,
+        _invalidateSession: () => config.wikiSessions.invalidate?.(authCtx, need) };
+    } catch (err) {
+      if (err instanceof WikiWriteError) throw err;
+      if (err?.safe === true && typeof err.code === "string") {
+        const wrapped = new WikiWriteError(err.code, err.message, Boolean(err.retryable));
+        if (typeof err.hint === "string") wrapped.hint = err.hint;
+        throw wrapped;
+      }
+      throw new WikiWriteError("wiki_upstream_unavailable",
+        "session Wiki-AI indisponible (fail-closed) : rien n'a été posté", true);
+    }
+  }
   if (config?.wikiLink) {
     try {
       const auth = await config.wikiLink.resolveAccessToken();
@@ -154,10 +191,9 @@ async function resolveAuth(fetchImpl, config) {
   }
   throw new WikiWriteError(
     "wiki_not_linked",
-    "compte Wiki-AI dédié non lié côté serveur MCP : lier le compte Wiki-AI autorisé sur /wiki/link (jamais de mot de passe ni de jeton dans le chat, Git ou l'environnement). En attendant, wiki.draft_propose prépare le brouillon sans le poster.",
+    "compte Wiki-AI dédié non lié côté serveur MCP (mode operator) : lier le compte Wiki-AI autorisé sur /wiki/link (jamais de mot de passe ni de jeton dans le chat, Git ou l'environnement). En attendant, wiki.draft_propose prépare le brouillon sans le poster.",
   );
 }
-
 async function rest(fetchImpl, auth, path, init = {}) {
   const { res, data } = await httpJson(fetchImpl, `${auth.url}/rest/v1/${path}`, {
     ...init,
@@ -168,6 +204,10 @@ async function rest(fetchImpl, auth, path, init = {}) {
       ...(init.headers ?? {}),
     },
   });
+  if ((res.status === 401 || res.status === 403) &&
+      typeof auth._invalidateSession === "function") {
+    try { auth._invalidateSession(); } catch { /* cache seulement */ }
+  }
   return { res, data };
 }
 
@@ -190,7 +230,7 @@ async function fetchArticle(fetchImpl, auth, articleId) {
   return Array.isArray(data) ? data[0] ?? null : null;
 }
 
-function publishedResult({ article, revisionId, draft, hash, deduplicated, deprecated }) {
+function publishedResult({ article, revisionId, draft, hash, deduplicated, deprecated, auth }) {
   const slug = article.slug;
   const lang = article.lang ?? draft?.lang ?? "fr";
   return {
@@ -200,6 +240,8 @@ function publishedResult({ article, revisionId, draft, hash, deduplicated, depre
     space: draft?.space ?? null, title: article.title ?? draft?.title ?? null,
     lang, slug, url: `${WIKI_BASE}/wiki/${lang}/${slug}`, hash,
     admin_can_delete: true,
+    author_id: auth?.authorId ?? article.author_id ?? null,
+    identity_source: auth?.source ?? "operator",
     human_validated: false,
     moderation: "direct_publication_no_prior_human_review",
     note: "Article publié immédiatement et publiquement sur Wiki-AI (aucune modération préalable, aucun humain ne l'a relu avant publication). Un admin peut le supprimer ensuite.",
@@ -208,7 +250,7 @@ function publishedResult({ article, revisionId, draft, hash, deduplicated, depre
 
 // État réel non public (supprimé/archivé par un admin) : retour honnête
 // deduplicated, jamais une erreur retryable qui pousserait à republier.
-function unpublishedResult({ status, articleId, revisionId, draft, hash, title, lang, slug, deprecated }) {
+function unpublishedResult({ status, articleId, revisionId, draft, hash, title, lang, slug, deprecated, auth }) {
   return {
     status, posted: true, published: false, deduplicated: true,
     ...(deprecated ? { deprecated_alias: "wiki.draft_post", use_instead: "wiki.article_publish" } : {}),
@@ -216,6 +258,8 @@ function unpublishedResult({ status, articleId, revisionId, draft, hash, title, 
     space: draft?.space ?? null, title: title ?? draft?.title ?? null,
     lang: lang ?? draft?.lang ?? "fr", slug: slug ?? null, url: null, hash,
     admin_can_delete: true,
+    author_id: auth?.authorId ?? null,
+    identity_source: auth?.source ?? "operator",
     human_validated: false,
     moderation: "direct_publication_no_prior_human_review",
     note: "Article identique déjà publié puis supprimé/archivé (admin) : aucun doublon et aucune republication automatique par retry. Demande à l'utilisateur avant tout nouveau contenu.",
@@ -231,7 +275,7 @@ async function publishRevision(fetchImpl, auth, revisionId, draft, hash, dedupli
     // 55000 = refus métier B1 (révision deleted / article supprimé ou
     // archivé entre le lookup et la RPC) : état final, pas un retry.
     if (data?.code === "55000") {
-      return unpublishedResult({ status: "deleted", articleId: null, revisionId, draft, hash, deprecated });
+      return unpublishedResult({ status: "deleted", articleId: null, revisionId, draft, hash, deprecated, auth });
     }
     if (res.status === 404) {
       throw new WikiWriteError(
@@ -249,7 +293,7 @@ async function publishRevision(fetchImpl, auth, revisionId, draft, hash, dedupli
   if (row?.published === false && ["archived", "deleted"].includes(row?.status)) {
     return unpublishedResult({
       status: row.status, articleId, revisionId, draft, hash,
-      lang: row.lang, slug: row.slug ?? null, deprecated,
+      lang: row.lang, slug: row.slug ?? null, deprecated, auth,
     });
   }
   if (row?.published !== true || !articleId) {
@@ -267,14 +311,14 @@ async function publishRevision(fetchImpl, auth, revisionId, draft, hash, dedupli
       true,
     );
   }
-  return publishedResult({ article, revisionId, draft, hash, deduplicated, deprecated });
+  return publishedResult({ article, revisionId, draft, hash, deduplicated, deprecated, auth });
 }
 
-export async function wikiArticlePublish(fetchImpl, config, args, { deprecated = false } = {}) {
+export async function wikiArticlePublish(fetchImpl, config, args, { deprecated = false, authCtx = null } = {}) {
   assertApproved(args);
   const draft = validateDraftPost(args);
   const hash = draftHash(draft);
-  const auth = await resolveAuth(fetchImpl, config);
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "write");
   // Idempotence : même auteur + même hash déjà staging/publié => pas de doublon.
   // Un article supprimé/archivé par un admin n'est JAMAIS republié par un retry.
   // 'deleted' : admin_delete_article passe les révisions liées en
@@ -303,13 +347,13 @@ export async function wikiArticlePublish(fetchImpl, config, args, { deprecated =
   for (const dup of dups.filter((r) => r.status === "approved" || r.status === "deleted")) {
     const article = dup.status === "approved" ? await fetchArticle(fetchImpl, auth, dup.article_id) : null;
     if (article?.status === "published" && article.slug) {
-      return publishedResult({ article, revisionId: dup.id, draft, hash, deduplicated: true, deprecated });
+      return publishedResult({ article, revisionId: dup.id, draft, hash, deduplicated: true, deprecated, auth });
     }
     blocked ??= unpublishedResult({
       status: article ? article.status : "deleted",
       articleId: dup.article_id ?? null, revisionId: dup.id, draft, hash,
       title: dup.title, lang: dup.lang ?? draft.lang,
-      slug: article?.slug ?? dup.slug ?? null, deprecated,
+      slug: article?.slug ?? dup.slug ?? null, deprecated, auth,
     });
   }
   if (blocked) return blocked;
@@ -345,13 +389,13 @@ export async function wikiArticlePublish(fetchImpl, config, args, { deprecated =
 }
 
 // Alias historique : même publication directe, nom déprécié.
-export async function wikiDraftPost(fetchImpl, config, args) {
-  return wikiArticlePublish(fetchImpl, config, args, { deprecated: true });
+export async function wikiDraftPost(fetchImpl, config, args, authCtx = null) {
+  return wikiArticlePublish(fetchImpl, config, args, { deprecated: true, authCtx });
 }
 
-export async function wikiDraftStatus(fetchImpl, config, { revision_id }) {
+export async function wikiDraftStatus(fetchImpl, config, { revision_id }, authCtx = null) {
   if (!UUID_RE.test(String(revision_id ?? ""))) throw new WikiWriteError("validation", "revision_id: UUID requis");
-  const auth = await resolveAuth(fetchImpl, config);
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "read");
   // review_note/reviewed_at volontairement NON sélectionnés ni exposés :
   // la RPC de publication directe les remplit automatiquement, les
   // montrer ferait croire à une relecture/validation humaine qui n'a
@@ -408,14 +452,14 @@ async function publishedArticle(fetchImpl, auth, articleId) {
   return row;
 }
 
-export async function wikiCommentPost(fetchImpl, config, { article_id, body, approved }) {
+export async function wikiCommentPost(fetchImpl, config, { article_id, body, approved }, authCtx = null) {
   const text = String(body ?? "").trim();
   if (text.length < 1 || text.length > 2000) throw new WikiWriteError("validation", "body: 1 à 2000 caractères");
   assertNoSecret("commentaire", text);
   if (approved !== true) {
     throw new WikiWriteError("approval_required", "un commentaire Wiki-AI est visible immédiatement: montrer le texte exact à l'utilisateur et n'appeler qu'après son approbation (approved=true)");
   }
-  const auth = await resolveAuth(fetchImpl, config);
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "write");
   const article = await publishedArticle(fetchImpl, auth, article_id);
   const { res, data } = await rest(fetchImpl, auth, "comments", {
     method: "POST",
@@ -427,8 +471,8 @@ export async function wikiCommentPost(fetchImpl, config, { article_id, body, app
   return { posted: true, comment_id: row?.id ?? null, article_id: article.id, hidden: Boolean(row?.hidden), note: row?.hidden ? "Commentaire masqué par la modération Wiki-AI." : "Commentaire publié sous le compte lié (approuvé par l'utilisateur)." };
 }
 
-export async function wikiFavorite(fetchImpl, config, { article_id }, add) {
-  const auth = await resolveAuth(fetchImpl, config);
+export async function wikiFavorite(fetchImpl, config, { article_id }, add, authCtx = null) {
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "write");
   const article = await publishedArticle(fetchImpl, auth, article_id);
   if (add) {
     const { res, data } = await rest(fetchImpl, auth, "favorites", {
@@ -471,7 +515,7 @@ async function restRows(fetchImpl, auth, path, what) {
 const ARTICLE_FIELDS =
   "id,title,summary,content,refs,category_id,lang,slug,version,views,status,created_at,updated_at";
 
-export async function wikiArticleRead(fetchImpl, config, { article_id, slug, lang } = {}) {
+export async function wikiArticleRead(fetchImpl, config, { article_id, slug, lang } = {}, authCtx = null) {
   const byId = typeof article_id === "string" && article_id.length > 0;
   const bySlug = typeof slug === "string" && slug.trim().length > 0;
   if (byId === bySlug) {
@@ -481,7 +525,7 @@ export async function wikiArticleRead(fetchImpl, config, { article_id, slug, lan
   const language = lang ?? "fr";
   if (!["fr", "en"].includes(language)) throw new WikiWriteError("validation", "lang: fr ou en");
   if (bySlug && /[\s/?#\\]/.test(slug.trim())) throw new WikiWriteError("validation", "slug invalide");
-  const auth = await resolveAuth(fetchImpl, config);
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "read");
   const filter = byId
     ? `id=eq.${article_id}`
     : `slug=eq.${encodeURIComponent(slug.trim())}&lang=eq.${language}`;
@@ -504,8 +548,8 @@ export async function wikiArticleRead(fetchImpl, config, { article_id, slug, lan
   };
 }
 
-export async function wikiCategoriesList(fetchImpl, config) {
-  const auth = await resolveAuth(fetchImpl, config);
+export async function wikiCategoriesList(fetchImpl, config, authCtx = null) {
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "read");
   const rows = await restRows(fetchImpl, auth,
     "categories?select=id,name_fr,name_en&order=name_fr.asc&limit=200",
     "lecture des catégories");
@@ -515,8 +559,8 @@ export async function wikiCategoriesList(fetchImpl, config) {
   return { total: categories.length, categories };
 }
 
-export async function wikiCommentsList(fetchImpl, config, { article_id, limit } = {}) {
-  const auth = await resolveAuth(fetchImpl, config);
+export async function wikiCommentsList(fetchImpl, config, { article_id, limit } = {}, authCtx = null) {
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "read");
   const article = await publishedArticle(fetchImpl, auth, article_id);
   const rows = await restRows(fetchImpl, auth,
     `comments?article_id=eq.${article.id}&hidden=eq.false&select=id,body,created_at,author_id&order=created_at.asc&limit=${clampWikiLimit(limit)}`,
@@ -540,8 +584,8 @@ export async function wikiCommentsList(fetchImpl, config, { article_id, limit } 
   };
 }
 
-export async function wikiFavoritesList(fetchImpl, config, { limit } = {}) {
-  const auth = await resolveAuth(fetchImpl, config);
+export async function wikiFavoritesList(fetchImpl, config, { limit } = {}, authCtx = null) {
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "read");
   const rows = await restRows(fetchImpl, auth,
     `favorites?user_id=eq.${auth.authorId}&select=created_at,articles(id,slug,lang,title,status)&order=created_at.desc&limit=${clampWikiLimit(limit)}`,
     "lecture des favoris");
@@ -567,8 +611,8 @@ function sanitizeQuizQuestion(q) {
   };
 }
 
-export async function wikiQuizGet(fetchImpl, config, { article_id } = {}) {
-  const auth = await resolveAuth(fetchImpl, config);
+export async function wikiQuizGet(fetchImpl, config, { article_id } = {}, authCtx = null) {
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "read");
   const article = await publishedArticle(fetchImpl, auth, article_id);
   const { res, data } = await rest(fetchImpl, auth, "rpc/get_quiz", {
     method: "POST", body: JSON.stringify({ _article: article.id }),
@@ -584,7 +628,7 @@ export async function wikiQuizGet(fetchImpl, config, { article_id } = {}) {
   };
 }
 
-export async function wikiQuizSubmit(fetchImpl, config, { article_id, answers, approved } = {}) {
+export async function wikiQuizSubmit(fetchImpl, config, { article_id, answers, approved } = {}, authCtx = null) {
   if (approved !== true) {
     throw new WikiWriteError("approval_required",
       "soumettre un quiz attribue des points au compte Wiki lié : montrer les réponses choisies à l'utilisateur et n'appeler qu'après son approbation (approved=true)");
@@ -602,7 +646,7 @@ export async function wikiQuizSubmit(fetchImpl, config, { article_id, answers, a
       throw new WikiWriteError("validation", "answers: index entier 0 à 10");
     }
   }
-  const auth = await resolveAuth(fetchImpl, config);
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "write");
   const article = await publishedArticle(fetchImpl, auth, article_id);
   const { res, data } = await rest(fetchImpl, auth, "rpc/submit_quiz", {
     method: "POST",
@@ -625,8 +669,8 @@ export async function wikiQuizSubmit(fetchImpl, config, { article_id, answers, a
   };
 }
 
-export async function wikiArticleHistory(fetchImpl, config, { article_id, limit } = {}) {
-  const auth = await resolveAuth(fetchImpl, config);
+export async function wikiArticleHistory(fetchImpl, config, { article_id, limit } = {}, authCtx = null) {
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "read");
   const article = await publishedArticle(fetchImpl, auth, article_id);
   // reviewed_at/comment volontairement non sélectionnés : état interne,
   // ne prouve aucune relecture humaine (même règle que wiki.draft_status).
@@ -646,8 +690,8 @@ export async function wikiArticleHistory(fetchImpl, config, { article_id, limit 
   };
 }
 
-export async function wikiMediaList(fetchImpl, config, { limit } = {}) {
-  const auth = await resolveAuth(fetchImpl, config);
+export async function wikiMediaList(fetchImpl, config, { limit } = {}, authCtx = null) {
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "read");
   const rows = await restRows(fetchImpl, auth,
     `media?select=id,alt,credit,size_bytes,created_at&order=created_at.desc&limit=${clampWikiLimit(limit)}`,
     "lecture des médias");
@@ -662,9 +706,9 @@ export async function wikiMediaList(fetchImpl, config, { limit } = {}) {
   };
 }
 
-export async function wikiProfileRead(fetchImpl, config, { user_id } = {}) {
+export async function wikiProfileRead(fetchImpl, config, { user_id } = {}, authCtx = null) {
   if (!UUID_RE.test(String(user_id ?? ""))) throw new WikiWriteError("validation", "user_id: UUID requis");
-  const auth = await resolveAuth(fetchImpl, config);
+  const auth = await resolveAuth(fetchImpl, config, authCtx, "read");
   const rows = await restRows(fetchImpl, auth,
     `profiles?id=eq.${user_id}&select=id,display_name,bio,points,created_at&limit=1`,
     "lecture du profil public");

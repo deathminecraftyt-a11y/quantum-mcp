@@ -1,11 +1,11 @@
 # 13 — Ajouts communautaires de l'écosystème : contrat backend par app
 
-État au 2026-12-21 (guide v1.20.0) : le MCP Quantum unique expose
+État au 2026-12-21 (guide v1.21.0) : le MCP Quantum unique expose
 **18 outils communautaires** (6 par projet branché) et la CLI
 `quantum <projet> community <action>`. **Les 3 backends sont branchés** :
 Quantum AI/Chat (actions `community.*` du pont signé, même service que
 l'espace `/workspace/community`, déployé sur Render), Wiki-AI (RPC
-Supabase `community_*` sous le compte lié, cycle complet prouvé live le
+Supabase `community_*` sous le compte Wiki-AI de chaque utilisateur (session par sujet depuis le 2026-12-22, guide v1.21.0), cycle complet prouvé live le
 2026-12-21 au soir), Quantum Search (backend hébergé dans le serveur
 MCP, `server/src/search-community.js`, store durable Upstash, compte
 Quantum = `sub`, catalogue public `GET /community/search/catalog` +
@@ -110,7 +110,7 @@ publish/install/remove/withdraw) :
   `UNKNOWN_ACTION`/`NOT_IMPLEMENTED` → le MCP rend
   `community_backend_not_deployed` (honnête, pas un faux succès).
 
-## Contrat Wiki-AI (RPC Supabase, compte lié, jamais service-role)
+## Contrat Wiki-AI (RPC Supabase, compte de chaque utilisateur, jamais service-role)
 
 Le MCP appelle PostgREST sous le compte Wiki-AI lié
 (`apikey` publishable + jeton utilisateur, RLS fait foi) ; catalogue et
@@ -138,7 +138,7 @@ côté Wiki-AI, grants `authenticated` ; `anon` en lecture seulement) :
   published:false}` ; auteur seul (RLS/`auth.uid()`), sinon `42501`.
 - RPC absente (`PGRST202`/`42883`/404 fonction) → le MCP rend
   `community_backend_not_deployed`. Compte non lié en écriture →
-  `wiki_not_linked` (lien opérateur `wiki.link_start`).
+  `wiki_not_linked` (lier via « Continuer avec Quantum » sur Wiki-AI ; session par utilisateur depuis le 2026-12-22, guide v1.21.0, aucun repli opérateur).
 
 ## Contrat Quantum Search (backend hébergé dans le MCP, branché)
 

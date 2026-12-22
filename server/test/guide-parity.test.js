@@ -241,8 +241,12 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
   }
 });
 
-test("guide v1.20.0: long-poll Search + contenteditable/submit + Wiki structuré/quiz + polling média/whoami/tri + page_snapshot documentés", () => {
-  assert.equal(GUIDE_VERSION, "1.20.0");
+test("guide v1.21.0: sessions Wiki par utilisateur + long-poll Search + Wiki structuré/quiz + whoami", () => {
+  assert.equal(GUIDE_VERSION, "1.21.0");
+  const textePerUser = JSON.stringify(GUIDE) + JSON.stringify(PARITY);
+  assert.match(textePerUser, /Continuer avec Quantum/);
+  assert.match(textePerUser, /jamais un compte opérateur partagé|aucun repli sur le compte opérateur/);
+  assert.match(textePerUser, /wiki\.link_start = opérateur serveur/);
   assert.ok(GUIDE.commandes.quantum_search.includes("search.page_snapshot"));
   assert.ok(GUIDE.exemples.some((e) => e.outil === "search.page_snapshot" && e.arguments.tab_id));
   assert.match(JSON.stringify(GUIDE.workflows.quantum_search), /search\.page_snapshot/);

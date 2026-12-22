@@ -48,23 +48,25 @@ désactivé/supprimé, mot de passe changé, e-mail changé, MFA réinitialisée
 l'événement côté Chat. Réconciliation : au login, Chat peut ré-émettre
 le dernier événement (idempotent).
 
-## 2. « Continuer avec Quantum » (Wiki-AI) — contrat, non implémenté
+## 2. « Continuer avec Quantum » (Wiki-AI) — implémenté (2026-12-22, guide v1.21.0)
 
-Côté MCP, rien à provisionner sans secret : le client Wiki confidentiel
-pré-enregistré exige un secret partagé Wiki↔MCP qui n'existe pas encore ;
-le créer est une décision d'exploitation (secret côté serveur uniquement,
-jamais navigateur/chat/Git). Tant qu'il n'existe pas, **aucun mapping
-n'est prétendu** : la liaison Wiki reste le compte dédié de l'opérateur
-(`server_dedicated_account`), et `wiki.link_start` est fail-closed sans
-`QUANTUM_WIKI_LINK_OPERATOR_SUBJECTS` (voir server/README).
-
-Contrat cible (détail : rapport propagation 2026-12-21) : racine `sub`
-Chat, mapping privé unique `quantum_sub ↔ supabase_user_id`, RLS Wiki
-inchangée, provisioning seulement si e-mail vérifié absent de Wiki,
-conflit d'e-mail = preuve des deux côtés (jamais fusion auto), code de
-remise usage unique hashé 60–120 s, aucun jeton dans l'URL, sessions Wiki
-MCP par utilisateur chiffrées/rotées, déliaison = révocation `subject`
-ciblée + purge du lien. La révocation §1 est la brique MCP de ce contrat.
+Implémenté sans nouveau secret : assertion Chat signée par le secret de
+pont existant (action `wiki.session_assertion`, purpose
+`wiki-mcp-session`, 120 s, nonce usage unique) échangée contre un
+access-token Wiki-AI natif (`POST /api/mcp/wiki-session`, refresh jeté).
+Côté MCP (`server/src/wiki-session.js`) : cache mémoire ≤30 min par
+sujet, aucun refresh stocké, purge sur révocation (§1), défaut
+`QUANTUM_WIKI_SESSION_MODE=per_user` (rollback `operator`, arrêt `off`),
+break-glass opérateur seulement si
+`QUANTUM_WIKI_OPERATOR_FALLBACK_SUBJECTS` liste le sujet ET qu'il est
+opérateur autorisé — jamais de repli silencieux. `wiki.link_start`
+reste la gestion opérateur du compte dédié, fail-closed sans
+`QUANTUM_WIKI_LINK_OPERATOR_SUBJECTS`. Mapping privé
+`quantum_sub ↔ supabase_user_id` côté Wiki, provisioning seulement si
+e-mail vérifié absent de Wiki, conflit d'e-mail = claim explicite des
+deux côtés (jamais fusion auto). Fenêtre résiduelle honnête : une
+session déjà émise vit jusqu'à son expiration (cache MCP ≤30 min),
+aucun renouvellement après déliaison/révocation.
 
 ## 3. Spaces Wiki-AI (durci côté MCP, guide v1.13.0)
 

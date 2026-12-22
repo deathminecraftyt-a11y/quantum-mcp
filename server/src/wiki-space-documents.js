@@ -4,8 +4,9 @@
 //
 // À intégrer dans le MCP Quantum unique (server/src/), à côté de
 // wiki-write.js. Même modèle de sécurité que wiki-write.js :
-// - jamais de clé service-role : clé publishable + jeton du compte Wiki-AI
-//   lié (wikiLink.resolveAccessToken), donc RLS propriétaire seul.
+// - jamais de clé service-role : clé publishable + jeton Wiki-AI de
+//   l'utilisateur authentifié (session par sujet, wiki-session.js ;
+//   compte opérateur seulement en mode operator explicite), RLS propriétaire.
 //   Défense en profondeur ici même : une clé sb_secret_* ou un JWT
 //   service_role (clé OU jeton) est refusé avant tout appel réseau, même
 //   si la config/wikiLink est mal réglée ; un JWT utilisateur doit porter
@@ -27,6 +28,7 @@
 //   PGRST202/PGRST205, 42P01/42883, grants absents), jamais sur un 404
 //   générique ni sur « document not found » d'un delete.
 import { createHash } from "node:crypto";
+import { wikiSessionMode } from "./wiki-write.js";
 
 export class WikiSpaceDocError extends Error {
   constructor(code, message, retryable = false) {
@@ -357,13 +359,20 @@ function validateAuth(auth) {
         "liaison Wiki-AI expirée: relier le compte côté serveur, ne pas réessayer en boucle");
     }
   }
-  return { origin, key: auth.key, accessToken: auth.accessToken, authorId: auth.authorId };
+  return { origin, key: auth.key, accessToken: auth.accessToken, authorId: auth.authorId,
+    source: auth.source ?? "operator",
+    _invalidateSession: typeof auth._invalidateSession === "function" ? auth._invalidateSession : null };
 }
 
 // Codes wikiLink propagés tels quels (parité guide), mais message toujours
 // remplacé par un texte fixe : aucun détail amont ne traverse ce module.
 const LINK_ERROR_MESSAGES = {
-  wiki_not_linked: "compte Wiki-AI non lié côté serveur MCP: lier le compte autorisé sur /wiki/link (jamais de mot de passe ni de jeton dans le chat, Git ou l'environnement)",
+  wiki_not_linked: "ton compte Quantum n'est pas lié à Wiki-AI : ouvre Wiki-AI et choisis « Continuer avec Quantum », puis réessaie (jamais de mot de passe ni de jeton dans le chat)",
+  wiki_account_not_linked: "aucun compte Quantum lié à cette autorisation MCP : reconnecte le MCP avec ton compte Quantum",
+  wiki_forbidden: "session Wiki-AI refusée pour ce compte (scope ou compte refusé), ne pas réessayer en boucle",
+  wiki_session_rejected: "session Wiki-AI refusée (assertion invalide ou déjà utilisée) : réessaie une fois",
+  wiki_session_not_deployed: "sessions Wiki-AI par utilisateur non déployées côté serveur : rien lu ni écrit",
+  wiki_session_invalid: "réponse de session Wiki-AI invalide (fail-closed) : rien lu ni écrit",
   wiki_link_disabled: "liaison Wiki-AI désactivée côté serveur (fail-closed)",
   wiki_link_revoked: "liaison Wiki-AI révoquée: relier le compte côté serveur",
   wiki_link_busy: "liaison Wiki-AI occupée, réessaie une fois",
@@ -378,25 +387,38 @@ const LINK_ERROR_MESSAGES = {
   wiki_upstream_unavailable: "Wiki-AI/Supabase injoignable, réessaie une fois puis signale",
 };
 
-async function resolveAuth(config) {
-  if (!config?.wikiLink || typeof config.wikiLink.resolveAccessToken !== "function") {
-    throw new WikiSpaceDocError("wiki_not_linked", LINK_ERROR_MESSAGES.wiki_not_linked);
+async function resolveAuth(config, authCtx = null, need = "read") {
+  const mode = wikiSessionMode(config);
+  if (mode === "off") {
+    throw new WikiSpaceDocError("wiki_session_not_deployed", LINK_ERROR_MESSAGES.wiki_session_not_deployed);
   }
   let auth;
   try {
-    auth = await config.wikiLink.resolveAccessToken();
+    if (mode === "per_user") {
+      if (!config?.wikiSessions || typeof config.wikiSessions.resolveAccessToken !== "function") {
+        throw new WikiSpaceDocError("wiki_session_not_deployed", LINK_ERROR_MESSAGES.wiki_session_not_deployed);
+      }
+      const session = await config.wikiSessions.resolveAccessToken(authCtx, need);
+      auth = { ...session,
+        _invalidateSession: () => config.wikiSessions.invalidate?.(authCtx, need) };
+    } else {
+      if (!config?.wikiLink || typeof config.wikiLink.resolveAccessToken !== "function") {
+        throw new WikiSpaceDocError("wiki_not_linked", LINK_ERROR_MESSAGES.wiki_not_linked);
+      }
+      auth = await config.wikiLink.resolveAccessToken();
+    }
   } catch (err) {
+    if (err instanceof WikiSpaceDocError) throw err;
     if (err?.safe === true && typeof err.code === "string" &&
         Object.hasOwn(LINK_ERROR_MESSAGES, err.code)) {
       throw new WikiSpaceDocError(err.code, LINK_ERROR_MESSAGES[err.code],
         Boolean(err.retryable));
     }
     throw new WikiSpaceDocError("wiki_not_linked",
-      "liaison Wiki-AI indisponible (fail-closed): vérifier /wiki/link côté serveur");
+      "session Wiki-AI indisponible (fail-closed) : rien lu ni écrit");
   }
   return validateAuth(auth);
 }
-
 async function rest(fetchImpl, auth, path, init = {}, what = "requête", mutation = false) {
   if (typeof fetchImpl !== "function") {
     throw new WikiSpaceDocError("wiki_upstream_unavailable",
@@ -454,6 +476,10 @@ async function rest(fetchImpl, auth, path, init = {}, what = "requête", mutatio
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
   } else if (typeof res?.json === "function") {
     data = await res.json().catch(() => null);
+  }
+  if ((res.status === 401 || res.status === 403) &&
+      typeof auth._invalidateSession === "function") {
+    try { auth._invalidateSession(); } catch { /* cache seulement */ }
   }
   return { res, data };
 }
@@ -547,7 +573,7 @@ function validateMetaRow(row, expectedSpace = null) {
   };
 }
 
-export async function wikiSpaceDocumentsList(fetchImpl, config, args = {}) {
+export async function wikiSpaceDocumentsList(fetchImpl, config, args = {}, authCtx = null) {
   const a = requireArgsObject(args);
   let space = null;
   if (a.space !== undefined && a.space !== null) {
@@ -564,7 +590,7 @@ export async function wikiSpaceDocumentsList(fetchImpl, config, args = {}) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
     throw new WikiSpaceDocError("validation", "limit entier entre 1 et 100 requis");
   }
-  const auth = await resolveAuth(config);
+  const auth = await resolveAuth(config, authCtx, "read");
   const q = new URLSearchParams({
     select: "space,doc_key,version,created_at,updated_at",
     user_id: `eq.${auth.authorId}`,
@@ -587,9 +613,9 @@ export async function wikiSpaceDocumentsList(fetchImpl, config, args = {}) {
   };
 }
 
-export async function wikiSpaceDocumentsRead(fetchImpl, config, args = {}) {
+export async function wikiSpaceDocumentsRead(fetchImpl, config, args = {}, authCtx = null) {
   const ref = validateSpaceDocRef(args);
-  const auth = await resolveAuth(config);
+  const auth = await resolveAuth(config, authCtx, "read");
   const q = new URLSearchParams({
     select: "space,doc_key,payload,version,created_at,updated_at",
     user_id: `eq.${auth.authorId}`,
@@ -644,7 +670,7 @@ function validateMutationRow(row, ref, baseVersion, what) {
   return row;
 }
 
-export async function wikiSpaceDocumentsWrite(fetchImpl, config, args = {}) {
+export async function wikiSpaceDocumentsWrite(fetchImpl, config, args = {}, authCtx = null) {
   const a = requireArgsObject(args);
   const ref = validateSpaceDocRef(a);
   const baseVersion = assertBaseVersion(a);
@@ -655,13 +681,13 @@ export async function wikiSpaceDocumentsWrite(fetchImpl, config, args = {}) {
   if (baseVersion === 0) {
     // Quota avant création (course résiduelle assumée : le RPC serveur
     // reste l'autorité ; ici on refuse proprement au-delà de 100 docs).
-    const existing = await wikiSpaceDocumentsList(fetchImpl, config, { limit: SPACE_DOCUMENT_MAX_DOCUMENTS });
+    const existing = await wikiSpaceDocumentsList(fetchImpl, config, { limit: SPACE_DOCUMENT_MAX_DOCUMENTS }, authCtx);
     if (existing.returned >= SPACE_DOCUMENT_MAX_DOCUMENTS) {
       throw new WikiSpaceDocError("quota_exceeded",
         `quota documents spaces atteint (${SPACE_DOCUMENT_MAX_DOCUMENTS} documents du compte lié) : supprime un document avant d'en créer un autre, rien n'a été écrit`);
     }
   }
-  const auth = await resolveAuth(config);
+  const auth = await resolveAuth(config, authCtx, "write");
   const { res, data } = await rest(fetchImpl, auth, "rpc/space_doc_put", {
     method: "POST",
     body: JSON.stringify({
@@ -685,7 +711,7 @@ export async function wikiSpaceDocumentsWrite(fetchImpl, config, args = {}) {
   };
 }
 
-export async function wikiSpaceDocumentsDelete(fetchImpl, config, args = {}) {
+export async function wikiSpaceDocumentsDelete(fetchImpl, config, args = {}, authCtx = null) {
   const a = requireArgsObject(args);
   const ref = validateSpaceDocRef(a);
   const baseVersion = assertBaseVersion(a);
@@ -694,7 +720,7 @@ export async function wikiSpaceDocumentsDelete(fetchImpl, config, args = {}) {
   }
   const pending = approvalGate(a, "wiki.space_documents_delete", ref, baseVersion, null);
   if (pending) return pending;
-  const auth = await resolveAuth(config);
+  const auth = await resolveAuth(config, authCtx, "write");
   const { res, data } = await rest(fetchImpl, auth, "rpc/space_doc_delete", {
     method: "POST",
     body: JSON.stringify({

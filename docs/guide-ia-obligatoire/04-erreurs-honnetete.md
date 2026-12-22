@@ -17,15 +17,18 @@ Erreurs exactes du serveur :
   pour les ids exacts, ne pas deviner.
 - `CHAT_BRIDGE_NOT_DEPLOYED` : pont Quantum Chat non déployé, rien
   lu/envoyé, ne jamais inventer conversations/réponses.
-- `wiki_not_linked` : compte Wiki-AI autorisé non lié, publication impossible ;
-  après approbation, `wiki.link_start` donne un lien opérateur à usage
-  unique (10 min), mot de passe saisi par l'utilisateur sur `/wiki/link`,
-  jamais dans le chat ; repli
+- `wiki_not_linked` : le compte Quantum de l'utilisateur n'est pas lié à
+  Wiki-AI, publication impossible sous son compte (aucun repli opérateur) ;
+  lui dire d'ouvrir Wiki-AI et de choisir « Continuer avec Quantum »
+  (compte existant : Profil > Compte > Lier mon compte Quantum) ; repli
   honnête `wiki.draft_propose`, ne jamais prétendre avoir publié.
-- `wiki_link_not_configured` : liaison Wiki non configurée côté serveur
-  (fail-closed), aucune publication possible.
-- `wiki_link_revoked` : session du compte Wiki-AI autorisé révoquée/expirée, relier
-  via `wiki.link_start`, ne pas réessayer en boucle.
+  `wiki.link_start` = opérateur serveur seulement.
+- `wiki_link_not_configured` : liaison opérateur non configurée côté
+  serveur (fail-closed, compte dédié seulement).
+- `wiki_link_revoked` : liaison déliée/révoquée, rien posté, aucun
+  renouvellement ; session déjà émise jusqu'à expiration (cache ≤30 min).
+- `wiki_forbidden` / `wiki_session_not_deployed` : session refusée ou non
+  déployée, rien posté sous aucun compte de remplacement.
 - `wiki_publish_unavailable` : backend Wiki-AI indisponible ou RPC absente,
   révision de staging conservée non publique ; réessayer le même contenu
   approuvé après déploiement Wiki-AI, ne jamais prétendre que c'est publié.
