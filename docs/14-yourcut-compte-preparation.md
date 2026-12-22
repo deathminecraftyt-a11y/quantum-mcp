@@ -62,10 +62,10 @@ opt-in, jamais `quantum:full`.
   `subject_client` (page compte) coupant whoami + refresh du client
   officiel visé, réduction write→read par refresh immédiate et
   ré-élargissement refusé (`invalid_scope`).
-- Aucun outil `yourcut.*` : `tools/list` reste à 0 yourcut même avec
-  le scope write ou `full` accordé (phase B = branchement des
-  outils, enforcement appareil/plan/hash/révision, guide, connecteur,
-  dans le même lot, en dernier).
+- Phase B (outils, relais, CLI, guide v1.22.0) fusionnée dans le même
+  lot d'activation : voir `docs/15-yourcut-outils-phase-b.md`.
+  Kill-switch `=0` : `tools/list` reste à 0 yourcut même avec
+  `quantum:full`.
 
 Preuves : `server/test/yourcut-account.test.js` (23 tests, vecteurs
 1-5, 8-10, 13, 14 + flux web 2 origines + CORS + PKCE + révocations
@@ -75,15 +75,16 @@ Preuves : `server/test/yourcut-account.test.js` (23 tests, vecteurs
 
 `QUANTUM_YOURCUT_ACCOUNT=0` côté hébergeur + redéploiement coupe
 scopes yourcut (découverte/consentement), les deux clients officiels,
-`/whoami` (404) et les origines CORS PWA, sans toucher au reste du
+`/whoami` (404), les outils `yourcut.*`, le relais `/yourcut/*` (404)
+et les origines CORS PWA, sans toucher au reste du
 MCP. Aucun secret à faire tourner (clients publics + PKCE). Les
 tokens déjà émis avec un scope yourcut ne servent plus à rien côté
 YourCut ; `full` redevient sans yourcut en effectif.
 
 ## Reste hors ce lot (à prouver avant annonce)
 
-1. Déploiement de ce lot (parent/opérateur), puis preuves live
-   phase A : découverte, `/whoami` 401 sans token, flux natif
+1. Déploiement de ce lot, puis preuves live phases A+B : découverte,
+   guide/tools/whoami/scopes, `/whoami` 401 sans token, flux natif
    loopback et flux web complets en compte de test, DCR usurpateur
    libellé, révocation effective.
 2. Côté Quantum Chat : afficher le service YourCut + libellés FR sur
@@ -92,5 +93,6 @@ YourCut ; `full` redevient sans yourcut en effectif.
 3. Côté client YourCut : poser `clientId: "yourcut-web"` + scopes (b)
    dans la PWA, défaut natif `yourcut-natif`, cocher
    `preuves_serveur` une à une avec les preuves live.
-4. Phase B seulement ensuite : outils `yourcut.*`, vecteurs 6, 7,
-   11, 12, guide + connecteur + CLI dans le même lot.
+4. Phase B dans le même lot : prouver en live les vecteurs 6, 7,
+   11, 12 (outils filtrés par scope, appareil non lié honnête),
+   guide + connecteur + CLI alignés.

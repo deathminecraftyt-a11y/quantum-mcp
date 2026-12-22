@@ -13,9 +13,10 @@
 //   <projet>.community_withdraw retirer sa propre publication (approuvé,
 //                               auteur seul, backend fait foi)
 // Projets branchés : chat (Quantum AI), wiki (Wiki-AI), search (Quantum
-// Search). YourCut : registre PRÉPARÉ seulement (YOURCUT_COMMUNITY_PREPARED
-// + YOURCUT_CLI_PREPARED dans cli-bridge.js), aucun outil yourcut.*
-// déployé (décision Nlox : YourCut dans le MCP en toute dernière étape).
+// Search). YourCut communauté : registre PRÉPARÉ seulement
+// (YOURCUT_COMMUNITY_PREPARED), backend non prouvé, aucun
+// yourcut.community_* (les outils de montage yourcut.* phase B vivent
+// dans yourcut-tools.js, activée par défaut (kill-switch serveur =0)).
 //
 // Transports (contrat complet : docs/13-ajouts-communautaires.md) :
 // - chat   : pont signé existant POST /api/mcp-bridge/action, actions
@@ -108,9 +109,9 @@ export const COMMUNITY_PROJECTS = {
   },
 };
 
-// YourCut : préparation seulement, NON déployé. Aucun de ces noms ne doit
-// apparaître dans TOOLS, tools/list, cli.catalog ou les scopes tant que
-// Nlox n'a pas donné le feu vert final YourCut.
+// YourCut communauté : préparation seulement, backend non prouvé.
+// Aucun de ces noms ne doit apparaître dans TOOLS/tools/list/cli tant
+// que le backend communautaire YourCut n'est pas prouvé comme les autres.
 export const YOURCUT_COMMUNITY_PREPARED = {
   project: "yourcut",
   label: "YourCut AI by Quantum",
@@ -119,7 +120,7 @@ export const YOURCUT_COMMUNITY_PREPARED = {
   kinds: ["feature", "visual_effect", "audio_effect", "skill", "template"],
   tools_prepared: COMMUNITY_ACTIONS.map((a) => `yourcut.community_${a}`),
   cli_prepared: COMMUNITY_ACTIONS.map((a) => `quantum yourcut community ${a}`),
-  note: "Préparation seulement : aucun outil yourcut.* live, aucun scope yourcut live. Déploiement en toute dernière étape quand YourCut est fini et prouvé (décision Nlox).",
+  note: "Communauté YourCut non branchée (backend non prouvé) : aucun yourcut.community_*. Les outils de montage yourcut.* phase B sont activée par défaut (kill-switch serveur =0).",
 };
 
 export const communityToolName = (project, action) => `${project}.community_${action}`;

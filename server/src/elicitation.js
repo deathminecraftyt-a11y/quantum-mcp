@@ -13,7 +13,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { sign, verify, hashId } from "./tokens.js";
 
+import { YOURCUT_APPROVAL } from "./yourcut-tools.js";
+
 export const ELICITATION_KEY = "quantum_approval";
+const YOURCUT_SENSITIVE_TOOLS = Object.entries(YOURCUT_APPROVAL)
+  .filter(([, level]) => level === "plan" || level === "enhanced")
+  .map(([name]) => name);
 export const ACCEPT_ALL_TTL_SEC = 30 * 60;
 
 export const SENSITIVE_TOOLS = new Set([
@@ -26,6 +31,10 @@ export const SENSITIVE_TOOLS = new Set([
   ...["chat", "wiki", "search"].flatMap((p) => [
     `${p}.community_publish`, `${p}.community_remove`, `${p}.community_withdraw`,
   ]),
+  // YourCut plan/enhanced : élicitation exacte dans l'app IA en plus de
+  // l'approbation sur l'appareil, jamais Tout accepter session.
+  "yourcut.device_revoke",
+  ...YOURCUT_SENSITIVE_TOOLS,
 ]);
 
 const isObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -73,6 +82,7 @@ export function needsElicitation(tool, args = {}) {
   if (/^(chat|wiki|search)\.community_publish$/.test(tool.name)
       && !args.approval_hash) return false;
   if (tool.name === "wiki.draft_propose") return false; // n'envoie rien
+  if (tool.name === "yourcut.plan_preview") return false; // dry-run, zéro mutation
   return true;
 }
 

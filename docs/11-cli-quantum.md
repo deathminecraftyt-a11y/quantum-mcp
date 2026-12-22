@@ -19,7 +19,8 @@ commande libre**.
 
 ## Ce qui est livré (réel, testé)
 - `cli.catalog` {project?} — commandes `quantum <projet> <commande>` de
-  **chaque projet** (chat 22, wiki 32, search 39, hub, releases, ecosystem, cli),
+  **chaque projet** (chat 22, wiki 32, search 39, hub, releases, ecosystem, cli,
+  yourcut 81 activés par défaut, kill-switch serveur =0),
   dérivées automatiquement du registre d'outils MCP, **filtrées par scopes**.
 - `cli.run` {command, arguments} — dispatch d'**une** commande de l'allowlist
   vers son handler MCP existant : parse strict (aucun métacaractère shell),
@@ -31,8 +32,14 @@ commande libre**.
   `quantum <chat|wiki|search> community <catalog|read|publish|install|remove|withdraw>`
   vers `<projet>.community_*`, mêmes garde-fous (allowlist, scope cible
   re-contrôlé, approbations inchangées, récursion interdite). Registre
-  YourCut `quantum yourcut community …` **préparé mais non déployé**
-  (`YOURCUT_CLI_PREPARED`) : absent du catalogue, refusé par `cli.run`.
+  YourCut communauté `quantum yourcut community …` **non branché**
+  (backend non prouvé) : absent du catalogue, `cli_command_unknown`.
+- YourCut montage (phase B, guide v1.22.0) : `quantum yourcut <commande>`
+  pour les 81 outils (7 méta + 74 branchés), mêmes garde-fous, seulement
+  si la surface est activée (défaut, kill-switch =0) et le scope
+  `quantum:yourcut:*` accordé ; kill-switch =0, catalogue et `cli.run`
+  les masquent/refusent. Catalogue hors ligne : visibles par défaut,
+  masqués avec `QUANTUM_YOURCUT_ACCOUNT=0` local.
 - Programme local `cli/quantum.mjs` : `catalog [projet]` hors ligne (JSON),
   `run "quantum wiki search" '{"query":"Quantum"}'` via le MCP unique
   (`QUANTUM_MCP_TOKEN` par l'environnement, jamais affiché ni en argument).
@@ -42,5 +49,5 @@ commande libre**.
   et n'installe rien : elle pilote les services Quantum via le MCP.
 - Un harness local typé par application (ex. LibreOffice convert) resterait
   côté Quantum Code local, avec carte de permission et journal — pas livré ici.
-- YourCut n'est pas ajouté (dernière étape, décision Nlox) ; il recevra ses
-  commandes `quantum yourcut …` par le même registre le jour de l'intégration.
+- YourCut : commandes phase B activées par défaut (feu vert Nlox
+  2026-12-22, kill-switch `QUANTUM_YOURCUT_ACCOUNT=0`).

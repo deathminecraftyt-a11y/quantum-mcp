@@ -1,13 +1,13 @@
-// Activation compte YourCut (phase A serveur, feu vert Nlox
-// 2026-12-22 19:54) — vecteurs d'acceptation YourCut-ai
+// Activation YourCut phases A+B (feu vert Nlox 2026-12-22 19:54) —
+// vecteurs d'acceptation YourCut-ai
 // docs/connexion/spec-serveur-scopes-yourcut.md §7 : 1 découverte,
 // 2 client officiel hors scopes, 3 scope inconnu, 4 consentement
 // réduit, 5 tools/list sans scope, 8 refresh élargi, 9 ancien refresh
 // rejoué, 10 whoami, 13 code rejoué, 14 DCR usurpateur + flux web
 // yourcut-web (décision périmètre b), CORS PWA, kill-switch rollback.
-// Actif par défaut ; QUANTUM_YOURCUT_ACCOUNT=0 coupe tout.
-// Aucun outil yourcut.* ici (phase B, lot séparé) : tools/list doit
-// rester à 0 yourcut même avec le scope write/full accordé.
+// Actif par défaut ; QUANTUM_YOURCUT_ACCOUNT=0 coupe tout (0 yourcut.*
+// même quantum:full, /whoami 404). Détail relais/CLI/outils phase B :
+// yourcut-tools.test.js.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
@@ -414,18 +414,31 @@ test("vecteur 14 : DCR nommé YourCut AI libellé non vérifié", async () => {
   assert.ok(!isReservedClientName("YourCut Studio"));
 });
 
-test("phase B absente : tools/list = 0 outil yourcut même scope write accordé", async () => {
+test("phase B surface activée : tools/list yourcut filtré par scope, exclus absents", async () => {
+  const listTools = async (app, token) => {
+    const res = await postJson(app, "/mcp",
+      { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+      { authorization: `Bearer ${token}` });
+    assert.equal(res.status, 200, res.body.slice(0, 200));
+    return JSON.parse(res.body).result.tools.map((t) => t.name);
+  };
   const app = makeApp({ yourcutAccount: true });
-  const { tokens } = await nativeFlow(app, {
+  const write = await nativeFlow(app, {
     scope: "quantum:yourcut:read quantum:yourcut:write",
     granted: "quantum:yourcut:read quantum:yourcut:write",
   });
-  const res = await postJson(app, "/mcp",
-    { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
-    { authorization: `Bearer ${tokens.access_token}` });
-  assert.equal(res.status, 200, res.body);
-  const tools = JSON.parse(res.body).result.tools;
-  assert.ok(!tools.some((t) => t.name.startsWith("yourcut.")), JSON.stringify(tools));
+  const writeTools = await listTools(app, write.tokens.access_token);
+  assert.equal(writeTools.filter((n) => n.startsWith("yourcut.")).length, 81);
+  for (const absent of ["yourcut.voice_generate", "yourcut.render_create",
+                        "yourcut.export_interchange", "yourcut.community_catalog"])
+    assert.ok(!writeTools.includes(absent), absent);
+  const read = await nativeFlow(app, {
+    scope: "quantum:yourcut:read", granted: "quantum:yourcut:read",
+  });
+  const readTools = await listTools(app, read.tokens.access_token);
+  assert.ok(readTools.includes("yourcut.project_list"));
+  assert.ok(!readTools.includes("yourcut.clip_split"), "écriture invisible en lecture seule");
+  assert.ok(!readTools.includes("yourcut.pairing_start"), "appairage = écriture");
 });
 
 test("vecteur 9 : ancien refresh rejoué après rotation = famille révoquée", async () => {
@@ -525,7 +538,7 @@ test("révocation access seul puis refresh web : whoami 401", async () => {
   assert.equal((await whoami(app, next.access_token)).status, 401);
 });
 
-test("full (client IA) inclut yourcut en effectif, 0 outil yourcut (phase B absente)", async () => {
+test("full (client IA) inclut yourcut en effectif + 81 outils yourcut (activation A+B)", async () => {
   const app = makeApp();
   const reg = await postJson(app, "/register", {
     redirect_uris: ["https://client.example/callback"], client_name: "Client IA",
@@ -545,7 +558,8 @@ test("full (client IA) inclut yourcut en effectif, 0 outil yourcut (phase B abse
   assert.ok(effective.includes("quantum:yourcut:read"), JSON.stringify(effective));
   assert.ok(effective.includes("quantum:yourcut:write"), JSON.stringify(effective));
   const list = await call("tools/list", {});
-  assert.ok(!list.result.tools.some((t) => t.name.startsWith("yourcut.")));
+  assert.equal(list.result.tools.filter((t) => t.name.startsWith("yourcut.")).length, 81);
+  assert.equal(list.result.tools.length, 188);
   // GET /whoami : scopes exacts du token (full), le client natif le refuse.
   assert.deepEqual(JSON.parse((await whoami(app, tokens.access_token)).body).scopes,
     ["quantum:full"]);

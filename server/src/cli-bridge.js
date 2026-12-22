@@ -11,9 +11,11 @@
 // outils d'écriture (approved=true, approval_hash, approbation appareil
 // Search) restent exigées par leurs handlers, inchangées.
 
-// YourCut : registre CLI PRÉPARÉ seulement, NON déployé (décision Nlox :
-// YourCut dans le MCP en toute dernière étape). Ces commandes ne sont ni
-// dans CLI_PROJECTS, ni dans cli.catalog, ni parseables par cli.run.
+// YourCut communauté : PRÉPARÉ seulement, backend non prouvé — ces
+// commandes community ne sont pas parseables (outil inconnu). Les
+// commandes d'édition « quantum yourcut <commande> », elles, sont dans
+// l'allowlist ci-dessous (phase B, activée par défaut (kill-switch serveur =0) : app.js
+// et cli.catalog/cli.run les masquent kill-switch =0).
 export const YOURCUT_CLI_PREPARED = {
   project: "yourcut",
   deployed: false,
@@ -25,7 +27,7 @@ export const YOURCUT_CLI_PREPARED = {
     "quantum yourcut community remove",
     "quantum yourcut community withdraw",
   ],
-  note: "Préparation seulement : aucun outil yourcut.* live, cli.run refuse quantum yourcut … (projet non déployé).",
+  note: "Communauté YourCut non branchée : cli.run refuse quantum yourcut community … (outil inconnu). Édition : quantum yourcut <commande> via l'allowlist, kill-switch serveur =0 coupe la surface.",
 };
 
 export const CLI_PROJECTS = {
@@ -36,6 +38,7 @@ export const CLI_PROJECTS = {
   releases: "Releases Quantum",
   ecosystem: "Écosystème Quantum",
   cli: "CLI Quantum (méta)",
+  yourcut: "YourCut AI by Quantum (montage, appareil lié)",
 };
 
 /**

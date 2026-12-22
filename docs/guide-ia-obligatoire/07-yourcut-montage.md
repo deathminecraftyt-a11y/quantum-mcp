@@ -1,0 +1,136 @@
+# 07 — YourCut AI montage (guide v1.22.0)
+
+Surface **activée par défaut** (feu vert Nlox 2026-12-22 ; kill-switch
+serveur `QUANTUM_YOURCUT_ACCOUNT=0`) : si `tools/list` n'expose aucun
+`yourcut.*`, le scope `quantum:yourcut:read|write` n'est pas accordé
+ou le kill-switch est posé — ne la promets pas. `tools/list` fait foi.
+
+7 outils méta + 74 outils de montage **branchés** dispatchés vers
+l'appareil YourCut lié au compte Quantum (relais sortant poll/result,
+projets et médias sur l'appareil). Sans appareil lié :
+`status=device_not_linked`, rien lu ni modifié, rien inventé.
+
+**Non branchés, absents de `tools/list`, jamais promis** :
+`yourcut.voice_generate`, `yourcut.render_create`,
+`yourcut.export_interchange`, et la communauté `yourcut.community_*`
+(backend non prouvé).
+
+## Méta (état, capacités, appairage)
+
+- `yourcut.status`
+- `yourcut.capabilities`
+- `yourcut.device_status`
+- `yourcut.pairing_start`
+- `yourcut.pairing_status`
+- `yourcut.device_revoke`
+- `yourcut.command_status`
+
+Appairage : approbation explicite → `yourcut.pairing_start` → code saisi
+dans YourCut (connexion Quantum) → `yourcut.pairing_status` jusqu'à
+`claimed`. Révocation : `yourcut.device_revoke` (approbation exacte).
+Dispatch `pending` : suivre `yourcut.command_status`, jamais redispatched.
+
+## Lecture (`quantum:yourcut:read`, approbation aucune)
+
+- `yourcut.asset_list` — Assets d'un projet (par asset_id, jamais par chemin).
+- `yourcut.asset_probe` — Probe stocké d'un asset, présence locale et hash vérifié.
+- `yourcut.asset_scene_list` — Scènes et meilleurs segments animés d'un asset vidéo pour montage IA, JSON compact : cuts, durée, mouvement, freeze, texte/UI suspect, popup de fin exclu avec raison, meilleurs segments source_in/out classés par score. Source jamais modifiée ni envoyée. Exactement un de file (confiné racine) ou project_id+asset_id.
+- `yourcut.audio_meter_list` — Mètres audio mesurés sur un asset audio/vidéo du projet (fenêtre start_ms/duration_ms optionnelle) : pic et RMS par canal et global (ffmpeg astats), facteur de crête, DC offset, loudness intégrée LUFS / true peak / LRA (loudnorm mesurée). Lecture seule, aucun fichier produit ; silence = valeurs nulles déclarées, jamais inventées.
+- `yourcut.audio_waveform` — Peaks de forme d'onde stockés, réduits à buckets ; waveform_unavailable si aucun, jamais de décodage en lecture.
+- `yourcut.captions_get` — Pistes de sous-titres et cues en ticks, paginés par piste.
+- `yourcut.color_scope_list` — Scopes numériques mesurés sur une image d'un asset vidéo/image du projet à at_ms (extraction en mémoire, aucun fichier produit) : niveaux par canal, histogramme 32 cases, waveform/parade par colonnes, vectorscope (Cb/Cr, saturation, teintes). Échantillon réduit à 320 px de large, déclaré dans la réponse.
+- `yourcut.effect_catalog` — Catalogue des effets (bundle si présent, sinon intégré).
+- `yourcut.export_preview` — Aperçu d'export sans mutation : paramètres validés, preset, taille estimée, avertissements. Le rendu réel reste render_create approuvé.
+- `yourcut.history_list` — Journal d'opérations du projet (append-only, lecture).
+- `yourcut.job_list` — Liste les jobs locaux récents et les kinds disponibles.
+- `yourcut.job_status` — État d'un job local : statut, progression 0..1, message, résultat ou erreur typée.
+- `yourcut.lut_diff_get` — Différence mesurée entre deux LUT .cube du projet (parseur borné : taille 3D, domaine, écart moyen/max par canal sur les entrées communes).
+- `yourcut.lut_list` — LUT (.cube) présentes comme assets du projet : id, présence locale, hash déclaré, taille. Aucun catalogue global inventé : seuls les assets du bundle.
+- `yourcut.music_analyze` — Analyse complète d'une musique pour IA, JSON compact économe en tokens : BPM, grille beats/downbeats, drop, accents, sections, énergie, waveform, loudness, recommandations cuts/shakes/velocity/texte centre translucide et sfx large bande déjà présents dans le mix ([t,force,type,conf,dur_s], impact/boom/pop/whoosh/riser, distincts des beats, cuts inchangés ; sfx=false pour couper). Musique jamais modifiée ni envoyée. Exactement un de file (confiné racine) ou project_id+asset_id.
+- `yourcut.preset_list` — Les 7 presets de livraison fermés (yourcut.export) + presets utilisateur du store local (preset_create, source=user).
+- `yourcut.preview_contact_sheet` — Référence de planche-contact stockée et aperçus paginés.
+- `yourcut.preview_frame` — Référence (id + hash) de l'aperçu stocké le plus proche ; preview_unavailable si aucun, jamais de rendu en lecture.
+- `yourcut.project_get` — Détail d'un projet : réglages, documents, compteurs, révision.
+- `yourcut.project_list` — Liste les projets YourCut liés (bundle local).
+- `yourcut.publish_list` — Publications du projet lues au journal chaîné du bundle (événements publish.* de yourcut.export.publish) : un état par plan (preview/package_prepared/approved/started/done/failed…), plateforme, compte, titre, visibilité, url/id distant si publié, paquet local si préparé (published=false). Lecture seule : aucun compte plateforme n'est contacté.
+- `yourcut.publish_metric_get` — Métriques plateforme d'une publication distante (remote_id du journal). Sans connecteur plateforme injecté côté hôte dans ce serveur local : refus typé connector_unavailable, aucune métrique inventée, aucun compte contacté.
+- `yourcut.qa_catalog_list` — Presets QA et codes de contrôle réellement émis par yourcut.qa.analyze.
+- `yourcut.qa_check` — Contrôles d'intégrité du bundle d'un projet (pas une analyse de rendu ; voir qa_file_check).
+- `yourcut.qa_contact_sheet_generate` — Planche-contact d'un fichier rendu confiné racine (vignettes horodatées, plafond 60) pour prouver un edit sans sortir de YourCut. Artefact écrit dans le cache QA local .yourcut-qa/ seulement : aucun projet modifié, référence id + sha256, unverified obligatoire.
+- `yourcut.qa_file_check` — Analyse QA réelle d'un fichier rendu confiné à la racine (ffprobe, noir/gel/silence, LUFS/true peak).
+- `yourcut.qa_freeze_check` — freezedetect direct sur un fichier rendu confiné racine : intervalles gelés (noise_db, min_duration_s), statut pass si aucun gel. crop_center_square ignore letterbox.
+- `yourcut.qa_report` — Rapport QA stocké, sinon contrôles d'intégrité du bundle étiquetés avec unverified explicite.
+- `yourcut.qa_sync` — QA sync P0-3 : cuts planifiés vs grille beats (music_offset_s = temps musique à 0 timeline, demi-beats optionnels) et vs cuts réels détectés dans le rendu (render_file confiné racine, détection de scènes appariée au plus proche). Écarts ms/frames max/moyenne, verdict ±1 frame (tolerance_frames), détections extra rapportées. beats_s et/ou render_file requis.
+- `yourcut.render_estimate_size` — Estimation de taille d'export depuis le débit du preset (duration_ms ou project_id, exactement un des deux).
+- `yourcut.render_estimate_time` — Intervalle de temps de rendu estimé, modèle non calibré déclaré (duration_ms ou project_id, exactement un).
+- `yourcut.render_status` — État des rendus connus du bundle (aucun rendu lancé).
+- `yourcut.template_list` — Catalogue réel des templates motion Quantum (validé).
+- `yourcut.timeline_get` — Timeline d'un projet : pistes et clips en ticks, paginés.
+- `yourcut.transition_catalog` — Catalogue des transitions (bundle si présent, sinon intégré).
+
+## Écriture (`quantum:yourcut:write`, inclut la lecture)
+
+Scope ≠ approbation. **plan** : `yourcut.plan_preview` (dry-run) → diff
+exact montré → approbation humaine dans YourCut → outil avec `plan_id`,
+`plan_hash`, `expected_revision`, `idempotency_key` unique.
+**enhanced** : 1er appel = demande déposée (`approval_required` +
+`approval_request_id`) → approbation humaine hors MCP → réappel à
+l'identique. Élicitation exacte dans l'app IA en plus pour plan/enhanced,
+jamais « Tout accepter » session. Un hash fourni par l'IA ne vaut jamais
+approbation. `approval_required` = rien exécuté.
+
+- `yourcut.asset_import` (approbation enhanced) — Enregistre dans le projet un asset déjà déposé par l'utilisateur dans le registre confiné (CLI locale : yourcut import deposit), par asset_id, kind et sha256 exacts (jamais de chemin ni d'URL libre). Approbation renforcée par approval_request_id : premier appel = demande déposée avec les paramètres exacts validés (dépôt, kind et hash vérifiés avant), réappel après approbation humaine hors MCP = enregistrement unique (média copié dans le bundle, visible via asset_list). kind=police : refus typé, aucun sniff de police.
+- `yourcut.audio_dialogue_restore_create` (approbation enhanced) — Restauration dialogue réelle (passe-haut, anti-hum 50/60 Hz, déclick, réduction de bruit spectrale, limiteur ; moteur ffmpeg du dépôt), WAV publié dans le bundle avec mesures avant/après. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.audio_ducking_create` (approbation enhanced) — Mixage ducking sidechain réel (musique sous la voix, moteur ffmpeg du dépôt) + loudnorm mesurée, WAV publié dans le bundle avec mesures avant/après. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.audio_mix_update` (approbation plan) — Modifie le gain audio d'un clip en dB (audio.set_gain). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.audio_normalize_create` (approbation enhanced) — Normalisation loudness deux passes mesurée (loudnorm ffmpeg) d'un asset audio du projet vers target_lufs / true_peak_dbtp, WAV publié dans le bundle avec LUFS avant/après mesurés. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.captions_generate` (approbation enhanced) — Transcrit un asset audio/vidéo du projet en captions (faster-whisper local, moteur engines/captions) : artefact JSON du bundle (spans + QA), rien n'est appliqué à la timeline. Exige le provisionnement hôte YOURCUT_CAPTIONS_PYTHON (venv faster-whisper) et poids locaux (YOURCUT_CAPTIONS_MODEL_DIR) : sans lui, refus engine_unavailable avant toute approbation, rien n'est téléchargé. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.captions_update` (approbation plan) — Crée/modifie (action=set : start_ms, end_ms, text) ou retire (action=remove) un sous-titre (caption.set/remove). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.clip_move` (approbation plan) — Déplace un clip sur une piste à start_ms (clip.move). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.clip_speed_set` (approbation plan) — Pose la vitesse constante rationnelle exacte d'un clip (opération clip.set_speed : speed_num/speed_den réduits, ratio borné [1/8, 8] ; durée timeline inchangée, span source consommé = duration_ms × vitesse, appliqué au rendu local setpts/atempo). Exige un plan approuvé par l'utilisateur (plan_preview avec l'opération clip.set_speed exacte, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.clip_split` (approbation plan) — Coupe un clip en deux à at_ms (opération clip.split ; le segment droit garde l'offset source exact de la coupe). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.clip_trim` (approbation plan) — Raccourcit/allonge un clip (clip.trim ; start_ms, duration_ms et/ou source_in_ms — source_in_ms avance le point d'entrée dans le média, ex. trim de tête). source_duration_ms pose la borne du média source (depuis asset_probe) : allonger au-delà est alors refusé. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.color_match_apply` (approbation enhanced) — Correspondance couleur mesurée entre un asset et un asset de référence du projet : moyenne/écart-type par canal sur images échantillonnées à at_ms/reference_at_ms, transformée affine par canal (strength 0..1) matérialisée en LUT .cube puis appliquée (ffmpeg lut3d), artefact MP4/PNG + mesures avant/référence/après. Méthode statistique globale déclarée, pas un étalonnage perceptuel. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.color_update` (approbation plan) — Étalonnage couleur d'un clip (effet color, intensity 0..1 ; créé ou remplacé en lot atomique). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.effect_add` (approbation plan) — Ajoute un effet du catalogue à un clip (effect.add). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.effect_update` (approbation plan) — Modifie un effet existant (lot atomique effect.remove + effect.add du même effect_id ; le plan_preview doit porter ces deux opérations). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.history_redo` (approbation plan) — Refait le dernier lot annulé. Approbation par approval_request_id.
+- `yourcut.history_undo` (approbation plan) — Annule le dernier lot appliqué (révision monotone). Approbation par approval_request_id, comme project_create.
+- `yourcut.interchange_import` (approbation enhanced) — Importe un fichier d'échange confiné à la racine locale (OTIO JSON, EDL CMX 3600 ou FCPXML, parseurs bornés) en timeline JSON normalisée publiée comme artefact du bundle, avec pertes explicites. La timeline du projet n'est pas modifiée : aucun clip n'est appliqué sans plan approuvé. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.job_cancel` (approbation none) — Annule un job (coopératif : en file = jamais démarré, en cours = arrêt au prochain point de contrôle, aucun résultat partiel publié).
+- `yourcut.job_priority_set` (approbation none) — Pose la priorité d'un job local en file (queued) : entier -10..10, plus haut = exécuté plus tôt, FIFO à priorité égale, aucun vieillissement automatique. Réordonne réellement la file du serveur local et persiste avant retour (previous_priority + queue_position renvoyés). Job en cours/terminé : refus typé job_not_queued, rien n'est simulé. Scope write, sans approbation d'artefact comme job_cancel ; suivre avec job_status/job_list (priority + queue_position).
+- `yourcut.job_start` (approbation none) — Démarre un job local long (kind allowlisté par le serveur, ex. qa_report) sans bloquer l'appel ; suivre avec job_status, annuler avec job_cancel, réordonner la file avec job_priority_set (priority initiale optionnelle -10..10, défaut 0). Jobs persistés (store local relu au redémarrage). Les kinds à approbation renforcée (render) sont refusés ici : passer par l'outil dédié approuvé (render_create).
+- `yourcut.keyframe_set` (approbation plan) — Pose/modifie (upsert par propriété+at_ms relatif au début du clip) une image-clé sur une propriété d'effet (keyframe.set ; value bornée par propriété, 3 décimales max). Rendu local : scale/rotation/opacity animés (x/y = fraction du canvas) ; intensity/gain_db = refus dès la pose (core), pas au rendu. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.lut_apply` (approbation enhanced) — Applique une LUT .cube du projet (lut_asset_id) à un asset vidéo/image du projet (ffmpeg lut3d, intensity 0..1 mélangée à l'original), artefact MP4/PNG publié dans le bundle avec id + sha256. L'asset source n'est pas modifié. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.plan_preview` (approbation none) — Prépare un plan d'écriture réel (diff + hash d'approbation) et dépose la demande d'approbation locale (effet de bord : chaque appel crée un nouveau plan). summary_fr est hors hash, non approuvé. L'utilisateur approuve hors MCP, puis l'outil d'écriture est appelé avec le même lot d'opérations.
+- `yourcut.preset_create` (approbation enhanced) — Crée un preset de livraison utilisateur (id user-*, dérivé d'un preset du catalogue fermé, surcharges bornées) dans le store local de la racine : listé par preset_list, utilisable par render_estimate_size/time. Le rendu réel (render_create/render_batch_create) reste au catalogue fermé, déclaré. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.preset_delete` (approbation enhanced) — Supprime un preset utilisateur du store local (id user-* uniquement ; le catalogue fermé est insupprimable). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.project_create` (approbation enhanced) — Crée un projet YourCut (bundle local). Approbation renforcée par approval_request_id : premier appel = demande déposée, réappel après approbation humaine = création unique. expected_revision doit valoir 0.
+- `yourcut.project_snapshot` (approbation plan) — Crée un instantané nommé du projet (copie du document maître, jamais d'écrasement). Approbation par approval_request_id.
+- `yourcut.publish_cancel` (approbation enhanced) — Annulerait une publication distante via un connecteur plateforme hôte + approbation step-up en ligne. Les deux sont absents de ce serveur local : refus typé connector_unavailable avant toute approbation, rien n'est annulé à distance.
+- `yourcut.publish_create` (approbation enhanced) — Prépare un PAQUET LOCAL de publication (décision P1-10 A) : ZIP approuvé signé renforcé contenant la vidéo rendue (artifact_id, hash revérifié), metadata.json exact (plateforme/compte/titre/description/hashtags/visibilité/preset), manifest.json (plan_hash + sha256) et miniature optionnelle (thumbnail_artifact_id). NE PUBLIE RIEN : aucun connecteur plateforme n'est branché dans ce serveur local, aucun envoi réseau, statut package_prepared avec published=false ; l'utilisateur téléverse manuellement. L'envoi direct exigera connecteur hôte + step-up en ligne (yourcut.publish.approve, fermé hors-ligne). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.publish_metadata_generate` (approbation enhanced) — Génère des métadonnées de publication (titres, description, hashtags) par gabarit déterministe depuis le projet (nom, durée, captions) et topic/keywords fournis, artefact JSON du bundle. Aucune plateforme contactée, aucune IA revendiquée : texte à relire avant publish_create (paquet local, aucun envoi). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.publish_update` (approbation enhanced) — Modifierait les métadonnées d'une publication distante via un connecteur plateforme hôte + approbation step-up en ligne. Les deux sont absents de ce serveur local : refus typé connector_unavailable avant toute approbation, rien n'est modifié (le paquet local se reprépare avec publish_create).
+- `yourcut.render_batch_create` (approbation enhanced) — Lot de rendus (1 à 8 presets du catalogue fermé, mêmes paramètres que render_create par item) démarrés comme jobs persistants après une seule approbation renforcée portant sur le lot exact ; suivre chaque job avec job_status, annuler avec job_cancel. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.template_render_create` (approbation enhanced) — Rend un template motion du catalogue fermé (template_list) en PNG statique état final (formes + textes validés contre les props du template, format landscape_16_9/portrait_9_16/square_1_1) publié dans le bundle. L'animation ressort n'est pas rendue : image fixe déclarée. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.text_update` (approbation plan) — Crée/modifie (action=set : track_id, start_ms, end_ms, text, template_id/position optionnels en enums fermés) ou retire (action=remove) un titre/texte à l'écran (opérations core text.set/text.remove, section texts du bundle ; chevauchement sur la même piste refusé). Exige un plan approuvé par l'utilisateur (plan_preview avec l'opération text.set/text.remove exacte, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key. Rendu local : titre incrusté (title_render, style fermé du template).
+- `yourcut.thumbnail_generate` (approbation enhanced) — Miniature PNG extraite d'un asset vidéo du projet à at_ms (moteur previews du dépôt, largeur bornée), publiée dans le bundle avec id + sha256. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.timeline_apply_operations` (approbation plan) — Applique un lot atomique d'opérations de timeline (un seul pas d'undo). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.transition_set` (approbation plan) — Pose/modifie (upsert par transition_id) une transition entre deux clips adjacents de la même piste (transition.set ; direction requise ssi wipe/slide, cut => duration_ms 0, durée ≤ plus petit clip). État documentaire branché (section transitions du bundle) ; le rendu local n'applique pas encore les transitions. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.voice_synthesize` (approbation enhanced) — Synthétise une voix Kokoro prédéfinie du catalogue fermé (ff_siwis fr, af_heart/am_michael/am_adam en ; aucun clonage), WAV publié dans le bundle. Exige le provisionnement hôte YOURCUT_KOKORO_PYTHON + YOURCUT_KOKORO_MODEL_DIR (poids de l'utilisateur) : sans lui, refus engine_unavailable avant toute approbation. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+
+## CLI
+
+`quantum yourcut <commande>` via `cli.run` (allowlist = registre, scope
+cible re-contrôlé, arguments JSON séparés, aucun shell, mêmes
+approbations appareil). Exemple : `quantum yourcut project-list`.
+`quantum yourcut community …` = inconnu (non branché).
+
+## Erreurs
+
+- `device_not_linked` : aucun appareil lié, proposer l'appairage approuvé.
+- `approval_required` (+ `details.approval_request_id`) : rien exécuté,
+  faire approuver dans YourCut, réappeler à l'identique.
+- `tool_not_available` : outil non branché, refus typé, aucun faux succès.
+- `unsupported_action` : capacité non annoncée par l'appareil lié.
+- `insufficient_scope` : scope `quantum:yourcut:*` manquant, reconnecter.

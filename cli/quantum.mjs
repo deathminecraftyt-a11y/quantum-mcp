@@ -3,7 +3,7 @@
 // Méthode inspirée de CLI-Anything (HKUDS, Apache-2.0) réimplémentée en
 // propre : aucun code tiers copié, aucune installation de harness, aucun
 // shell, aucun subprocess. Chaque projet Quantum (chat, wiki, search, hub,
-// releases, ecosystem) expose ses commandes « quantum <projet> <commande> »
+// releases, ecosystem, yourcut) expose ses commandes « quantum <projet> <commande> »
 // dérivées du registre d'outils MCP ; l'exécution passe par l'outil MCP
 // cli.run, qui re-contrôle scopes et approbations côté serveur.
 //
@@ -27,7 +27,7 @@ if (!cmd || cmd === "help" || cmd === "--help") {
   console.log(JSON.stringify({
     cli: "quantum",
     usage: [
-      "quantum catalog [chat|wiki|search|hub|releases|ecosystem|cli]",
+      "quantum catalog [chat|wiki|search|hub|releases|ecosystem|cli|yourcut]",
       'quantum run "quantum <projet> <commande>" \'<arguments JSON>\'',
     ],
     shell: false,
@@ -35,11 +35,13 @@ if (!cmd || cmd === "help" || cmd === "--help") {
   }, null, 2));
 } else if (cmd === "catalog") {
   const project = rest[0] ?? null;
-  if (project && !["chat", "wiki", "search", "hub", "releases", "ecosystem", "cli"].includes(project))
+  if (project && !["chat", "wiki", "search", "hub", "releases", "ecosystem", "cli", "yourcut"].includes(project))
     fail(`projet inconnu: ${project}`);
   // Catalogue public complet hors ligne (noms/scopes seulement, aucun secret) ;
   // le catalogue MCP cli.catalog, lui, est filtré par les scopes accordés.
-  console.log(JSON.stringify(buildCliCatalog(TOOLS, ["quantum:full"], hasScope, project), null, 2));
+  const tools = process.env.QUANTUM_YOURCUT_ACCOUNT !== "0"
+    ? TOOLS : TOOLS.filter((t) => !t.name.startsWith("yourcut."));
+  console.log(JSON.stringify(buildCliCatalog(tools, ["quantum:full"], hasScope, project), null, 2));
 } else if (cmd === "run") {
   const [command, argsJson] = rest;
   if (!command || !parseCliCommand(command))
