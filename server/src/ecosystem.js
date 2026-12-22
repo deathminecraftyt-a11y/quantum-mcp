@@ -141,11 +141,76 @@ export const wikiSpaceRead = (fetchImpl, spaceId) =>
 export const ecosystemStatus = (fetchImpl, now) =>
   cachedEco(fetchImpl, "ecosystem-status", 30_000, () => ecosystemStatusUncached(fetchImpl, now));
 
-export function searchStatus() {
+// Dernière release Quantum Search connue en repli, si l'API GitHub est
+// injoignable. La source de vérité est le dépôt public Quantum-Releases
+// (même lecture que releases.list) : le build codé en dur restait faux
+// après chaque publication (93 annoncé alors que le 116/117 existait).
+export const SEARCH_RELEASE_FALLBACK = {
+  version: "0.3.0",
+  build: 117,
+  published_at: "2026-12-22",
+  download: "https://github.com/deathminecraftyt-a11y/Quantum-Releases/releases/download/quantum-search-android-0.3.0-117/Quantum-0.3.0-117.apk",
+  tag: "quantum-search-android-0.3.0-117",
+  prerelease: true,
+  source: "fallback-known",
+};
+
+/**
+ * Choisit la release Android Quantum Search au build le plus élevé parmi
+ * les releases GitHub publiques (préversions incluses, brouillons exclus).
+ * Pur et testable : aucun fetch ici.
+ */
+export function parseLatestSearchRelease(releases) {
+  let best = null;
+  for (const release of Array.isArray(releases) ? releases : []) {
+    if (!release || release.draft) continue;
+    for (const asset of Array.isArray(release.assets) ? release.assets : []) {
+      const match = /^Quantum-(\d+\.\d+\.\d+)-(\d+)\.apk$/.exec(asset?.name ?? "");
+      if (!match) continue;
+      const candidate = {
+        version: match[1],
+        build: Number(match[2]),
+        published_at: String(release.published_at ?? "").slice(0, 10),
+        download: asset.browser_download_url ?? release.html_url ?? SEARCH_RELEASE_FALLBACK.download,
+        tag: release.tag_name ?? null,
+        prerelease: Boolean(release.prerelease),
+        source: "quantum-releases-github",
+      };
+      if (!best || candidate.build > best.build ||
+          (candidate.build === best.build && candidate.published_at > best.published_at)) {
+        best = candidate;
+      }
+    }
+  }
+  return best;
+}
+
+async function latestSearchReleaseUncached(fetchImpl) {
+  try {
+    const res = await fetchImpl(
+      "https://api.github.com/repos/deathminecraftyt-a11y/Quantum-Releases/releases?per_page=30",
+      {
+        headers: { accept: "application/vnd.github+json", "user-agent": "quantum-mcp/1.0" },
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (!res.ok) return { ...SEARCH_RELEASE_FALLBACK };
+    return parseLatestSearchRelease(await res.json()) ?? { ...SEARCH_RELEASE_FALLBACK };
+  } catch {
+    return { ...SEARCH_RELEASE_FALLBACK };
+  }
+}
+
+export const latestSearchRelease = (fetchImpl) =>
+  cachedEco(fetchImpl, "search-latest-release", 60_000, () => latestSearchReleaseUncached(fetchImpl));
+
+export async function searchStatus(fetchImpl) {
   return {
     service: "quantum-search",
     platform: "Android (WebView Blink + Kotlin), desktop Electron",
-    latest_known_release: { version: "0.3.0", build: 93, published_at: "2026-12-17", download: "https://github.com/deathminecraftyt-a11y/Quantum-Releases" },
+    latest_known_release: fetchImpl
+      ? await latestSearchRelease(fetchImpl)
+      : { ...SEARCH_RELEASE_FALLBACK },
     device_linked: false,
     note: "Aucun appareil lié au MCP pour l'instant : lecture/pilotage des onglets indisponibles tant que l'appairage (QR/compte Quantum) n'est pas fait dans l'app. Données locales (historique, favoris, QSYNC1) jamais exposées sans liaison.",
   };

@@ -108,3 +108,44 @@ test("ecosystem.services: textes honnêtes Lovable + Trustpilot (vérifiés 2026
   assert.match(tp.access, /403 anti-bot attendu/);
   assert.match(tp.access, /pas une panne Quantum/);
 });
+
+test("search.status: latest_known_release dynamique depuis Quantum-Releases, jamais codé en dur", async () => {
+  const { parseLatestSearchRelease, SEARCH_RELEASE_FALLBACK } = await import("../src/ecosystem.js");
+  const releases = [
+    { tag_name: "quantum-search-android-0.3.0-93-release", published_at: "2026-12-17T14:22:41Z", prerelease: false, draft: false,
+      assets: [{ name: "Quantum-0.3.0-93.apk", browser_download_url: "https://example.test/93.apk" }] },
+    { tag_name: "quantum-search-android-0.3.0-117", published_at: "2026-12-22T00:34:00Z", prerelease: true, draft: false,
+      assets: [{ name: "Quantum-0.3.0-117.apk", browser_download_url: "https://example.test/117.apk" }] },
+    { tag_name: "brouillon-999", published_at: "2026-12-23T00:00:00Z", prerelease: true, draft: true,
+      assets: [{ name: "Quantum-0.3.0-999.apk", browser_download_url: "https://example.test/999.apk" }] },
+    { tag_name: "v1.0.2", published_at: "2026-12-13T00:00:00Z", prerelease: false, draft: false,
+      assets: [{ name: "Quantum-Desktop-1.0.2.zip", browser_download_url: "https://example.test/desktop.zip" }] },
+  ];
+  const latest = parseLatestSearchRelease(releases);
+  assert.equal(latest.build, 117);
+  assert.equal(latest.version, "0.3.0");
+  assert.equal(latest.published_at, "2026-12-22");
+  assert.equal(latest.download, "https://example.test/117.apk");
+  assert.equal(latest.prerelease, true);
+  assert.equal(latest.source, "quantum-releases-github");
+  assert.equal(parseLatestSearchRelease([]), null);
+  assert.equal(parseLatestSearchRelease(null), null);
+
+  const liveCtx = {
+    ...ctx,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => releases, text: async () => "" }),
+  };
+  const st = await runTool("search.status", {}, liveCtx);
+  assert.equal(st.latest_known_release.build, 117);
+  assert.equal(st.latest_known_release.source, "quantum-releases-github");
+
+  // GitHub injoignable : repli honnête et étiqueté, jamais l'ancien 93.
+  const downCtx = {
+    ...ctx,
+    fetchImpl: async () => { throw new Error("network down"); },
+  };
+  const fallback = await runTool("search.status", {}, downCtx);
+  assert.equal(fallback.latest_known_release.build, SEARCH_RELEASE_FALLBACK.build);
+  assert.ok(fallback.latest_known_release.build >= 117);
+  assert.equal(fallback.latest_known_release.source, "fallback-known");
+});

@@ -559,7 +559,7 @@ const OUTPUT_SCHEMAS = {
   }, ["profile", "untrusted_content", "note"]),
   "search.status": _obj({
     service: _S, platform: _S, device_linked: _B, note: _S,
-    latest_known_release: _obj({ version: _S, build: _I, published_at: _S, download: _S }),
+    latest_known_release: _obj({ version: _S, build: _I, published_at: _S, download: _S, tag: _SN, prerelease: _B, source: _S }),
     devices: _arr(_obj({ device_id: _S })), session: { type: ["object", "null"] }, protocol: _S,
   }, ["service", "device_linked"]),
   "search.capabilities": _obj({
@@ -1859,7 +1859,12 @@ export async function runTool(name, args = {}, ctx) {
       }
       return ctx.wikiLinkStart(args, ctx.subject);
     }
-    case "search.status": return ctx.searchDevice ? { ...searchStatus(), ...(await ctx.searchDevice.deviceStatus(ctx.subject)) } : searchStatus();
+    case "search.status": {
+      const base = await searchStatus(ctx.fetchImpl);
+      return ctx.searchDevice
+        ? { ...base, ...(await ctx.searchDevice.deviceStatus(ctx.subject)), latest_known_release: base.latest_known_release }
+        : base;
+    }
     case "search.capabilities": return ctx.searchDevice ? { ...searchCapabilities(), ...(await ctx.searchDevice.deviceStatus(ctx.subject)) } : searchCapabilities();
     case "search.device_status": return searchDeviceOrNotLinked(ctx, (svc) => svc.deviceStatus(ctx.subject));
     case "search.pairing_start": return searchDeviceOrNotLinked(ctx, (svc) => svc.pairingStart(ctx.subject));
