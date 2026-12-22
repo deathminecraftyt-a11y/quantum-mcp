@@ -3,8 +3,9 @@
 // 1 découverte, 2 client officiel hors scopes, 3 scope inconnu,
 // 4 consentement réduit, 8 refresh élargi, 10 whoami, 13 code rejoué,
 // 14 DCR usurpateur. Drapeau éteint par défaut = état live actuel.
-// Aucun outil yourcut.* ici (phase B, dernière étape) : tools/list
-// doit rester à 0 yourcut même avec le scope accordé.
+// Phase B (docs/15) derrière le même drapeau : drapeau éteint,
+// tools/list reste à 0 yourcut même quantum:full ; allumé, filtré
+// par scope. Détail relais/CLI : yourcut-tools.test.js.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
@@ -292,16 +293,29 @@ test("vecteur 14 : DCR nommé YourCut AI libellé non vérifié", async () => {
   assert.ok(!isReservedClientName("YourCut Studio"));
 });
 
-test("phase B absente : tools/list = 0 outil yourcut même scope write accordé", async () => {
+test("phase B drapeau allumé : tools/list yourcut filtré par scope, exclus absents", async () => {
+  const listTools = async (app, token) => {
+    const res = await postJson(app, "/mcp",
+      { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+      { authorization: `Bearer ${token}` });
+    assert.equal(res.status, 200, res.body.slice(0, 200));
+    return JSON.parse(res.body).result.tools.map((t) => t.name);
+  };
   const app = makeApp({ yourcutAccount: true });
-  const { tokens } = await nativeFlow(app, {
+  const write = await nativeFlow(app, {
     scope: "quantum:yourcut:read quantum:yourcut:write",
     granted: "quantum:yourcut:read quantum:yourcut:write",
   });
-  const res = await postJson(app, "/mcp",
-    { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
-    { authorization: `Bearer ${tokens.access_token}` });
-  assert.equal(res.status, 200, res.body);
-  const tools = JSON.parse(res.body).result.tools;
-  assert.ok(!tools.some((t) => t.name.startsWith("yourcut.")), JSON.stringify(tools));
+  const writeTools = await listTools(app, write.tokens.access_token);
+  assert.equal(writeTools.filter((n) => n.startsWith("yourcut.")).length, 81);
+  for (const absent of ["yourcut.voice_generate", "yourcut.render_create",
+                        "yourcut.export_interchange", "yourcut.community_catalog"])
+    assert.ok(!writeTools.includes(absent), absent);
+  const read = await nativeFlow(app, {
+    scope: "quantum:yourcut:read", granted: "quantum:yourcut:read",
+  });
+  const readTools = await listTools(app, read.tokens.access_token);
+  assert.ok(readTools.includes("yourcut.project_list"));
+  assert.ok(!readTools.includes("yourcut.clip_split"), "écriture invisible en lecture seule");
+  assert.ok(!readTools.includes("yourcut.pairing_start"), "appairage = écriture");
 });

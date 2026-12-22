@@ -42,9 +42,10 @@ Drapeau allumé (`server/src/yourcut-account.js` + branchement
   consentement Chat signée (champs optionnels validés, portés par
   code → access/refresh) ; absents = pas d'email, `role: "user"`
   (moindre privilège, jamais admin déduit d'un e-mail).
-- Aucun outil `yourcut.*` : `tools/list` reste à 0 yourcut même avec
-  le scope write accordé (phase B = branchement des outils, guide,
-  connecteur, en dernier).
+- Phase B (outils, relais, CLI, guide v1.22.0) codée dans la même
+  branche derrière le même drapeau : voir
+  `docs/15-yourcut-outils-phase-b.md`. Drapeau éteint, `tools/list`
+  reste à 0 yourcut même avec `quantum:full`.
 
 Preuves : `server/test/yourcut-account.test.js` (12 tests, vecteurs
 1-4, 8, 10, 13, 14 + drapeau éteint + redirect strict + phase B
@@ -61,10 +62,8 @@ absente), suite complète verte drapeau éteint.
 3. Poser `QUANTUM_YOURCUT_ACCOUNT=1` côté hébergeur, prouver en live
    les vecteurs phase A (découverte, flux natif loopback compte de
    test, DCR usurpateur libellé), sans annonce.
-4. Phase B seulement ensuite : outils `yourcut.*` (source
-   `yourcut/mcp/scopes.py` de YourCut-ai), enforcement
-   scope → appareil lié → plan → hash → révision, guide + connecteur
-   dans le même lot, vecteurs 5-7, 11-12.
+4. Phase B codée (docs/15) : activer seulement après go A, prouver
+   les vecteurs 5-7, 11-12 en live, connecteur Muse dans le même lot.
 5. Côté client YourCut : cocher `preuves_serveur` du manifeste une à
    une avec preuves, poser les `client_id`, relancer les suites
    connexion. Nlox ne saisit jamais de `client_id`.

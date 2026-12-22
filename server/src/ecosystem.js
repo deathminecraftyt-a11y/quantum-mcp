@@ -5,6 +5,7 @@
 // supprimer), wiki.draft_propose reste le repli hors-ligne qui n'envoie rien.
 import { createHash } from "node:crypto";
 import { GUIDE_VERSION } from "./guide.js";
+import { yourcutToolDefs } from "./yourcut-tools.js";
 
 export const WIKI_BASE = "https://wiki-ai.lovable.app";
 export const CHAT_BASE = "https://quantum-chat-8wlu.onrender.com";
@@ -35,6 +36,11 @@ export const ECOSYSTEM_SERVICES = [
   { id: "quantum-search", name: "Quantum Search (Android)", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "navigateur Android", access: "APK public, données locales, appareil à lier pour piloter", mcp: ["search.status", "search.capabilities", "search.device_status", "search.pairing_start", "search.pairing_status", "search.live_view_token", "search.device_revoke", "search.session_control", "search.live_events", "search.command_status", "search.tabs_list", "search.tab_read", "search.tab_screenshot", "search.page_snapshot", "search.fetch_content", "search.run_start", "search.run_status", "search.runs_list", "search.run_control", "search.runs_batch_status", "search.runs_batch_cancel", "search.page_search", "search.history_search", "search.bookmarks_list", "search.tab_open", "search.tab_navigate", "search.tab_close", "search.web_search", "search.page_click", "search.page_type", "search.page_scroll", "search.bookmark_add", "search.bookmark_remove", "search.community_catalog", "search.community_read", "search.community_publish", "search.community_install", "search.community_remove", "search.community_withdraw"] },
   { id: "hub", name: "Hub skills Quantum", url: null, kind: "skills", access: "repo privé, catalogue+contenus via MCP", mcp: ["hub.skills_search", "hub.skills_list", "hub.skills_read", "hub.skills_install"] },
   { id: "releases", name: "Quantum Releases", url: "https://github.com/deathminecraftyt-a11y/Quantum-Releases", kind: "releases", access: "public GitHub", mcp: ["releases.latest", "releases.list", "releases.download_link"] },
+  // YourCut phase B : outils dans le registre, listés/appelables
+  // seulement si le drapeau serveur QUANTUM_YOURCUT_ACCOUNT=1 est posé
+  // (non déployé par défaut) et le scope yourcut accordé ; tools/list
+  // fait foi, ce catalogue ne promet rien drapeau éteint.
+  { id: "yourcut", name: "YourCut AI by Quantum", url: "https://github.com/deathminecraftyt-a11y/YourCut-ai", kind: "montage vidéo (appareil lié)", access: "compte Quantum + appareil YourCut lié (yourcut.pairing_start) ; surface MCP derrière drapeau serveur, non déployée par défaut ; voice_generate/render_create/export_interchange non branchés", mcp: yourcutToolDefs().map((t) => t.name) },
   { id: "quantum-mcp", name: "Quantum MCP", url: "https://quantum-mcp-nlox.vercel.app/mcp", kind: "mcp", access: "OAuth compte Quantum, Tout accepter/Choisir/Tout refuser", mcp: ["ecosystem.guide", "ecosystem.parity", "ecosystem.services", "ecosystem.status", "ecosystem.whoami", "cli.catalog", "cli.run"] },
   // Vérifié en lecture publique le 2026-12-21 : l'URL répond et sert la
   // vitrine Quantum (landing + téléchargement desktop), pas l'app

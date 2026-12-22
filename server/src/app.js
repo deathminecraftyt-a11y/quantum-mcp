@@ -42,6 +42,8 @@ import {
   YOURCUT_SCOPES, YOURCUT_SCOPE_LABELS, assertionIdentity,
   displayClientName, isReservedClientName, resolveOfficialClient,
 } from "./yourcut-account.js";
+import { createYourcutDeviceService, YourcutDeviceError } from "./yourcut-device.js";
+import { isYourcutTool } from "./yourcut-tools.js";
 
 const MAX_BODY = 256 * 1024;
 const MAX_REDIRECT_URIS = 10;
@@ -104,19 +106,24 @@ export function createApp(options = {}) {
   const bridgeSecret = options.bridgeSecret ?? process.env.QUANTUM_MCP_BRIDGE_SECRET ?? "";
   const bridgeOk = typeof bridgeSecret === "string" && bridgeSecret.length >= 32 && bridgeSecret !== secret;
 
-  // Préparation compte YourCut (phase A) : désactivée par défaut.
-  // yourcut.* n'entre dans le MCP qu'en toute dernière étape, YourCut
-  // fini et prouvé ; ce drapeau ne doit être posé côté hébergeur qu'à
-  // ce moment-là, sur décision explicite. Éteint = catalogue actuel.
+  // YourCut phases A+B : désactivé par défaut. yourcut.* n'entre dans
+  // le MCP qu'en toute dernière étape, YourCut fini et prouvé ; ce
+  // drapeau ne doit être posé côté hébergeur qu'à ce moment-là, sur
+  // décision explicite. Éteint = catalogue actuel exact : aucun scope
+  // yourcut en découverte, 0 outil yourcut.* en tools/list (même
+  // quantum:full), endpoints /yourcut/* en 404, /whoami en 404.
   const yourcutAccount = options.yourcutAccount ??
     String((options.env ?? process.env).QUANTUM_YOURCUT_ACCOUNT ?? "") === "1";
   const catalogueScopes = yourcutAccount
-    ? [...SCOPES.slice(0, -1), ...YOURCUT_SCOPES, "quantum:full"]
-    : SCOPES;
+    ? SCOPES
+    : SCOPES.filter((scope) => !YOURCUT_SCOPES.includes(scope));
   const catalogueLabels = yourcutAccount
-    ? { ...SCOPE_LABELS, ...YOURCUT_SCOPE_LABELS,
-        "quantum:full": "Accès complet Quantum : lecture et écriture de tous les services (hub, releases, chat, wiki, search, écosystème, YourCut AI)" }
-    : SCOPE_LABELS;
+    ? SCOPE_LABELS
+    : Object.fromEntries(Object.entries(SCOPE_LABELS)
+        .filter(([scope]) => !YOURCUT_SCOPES.includes(scope))
+        .map(([scope, label]) => [scope, scope === "quantum:full"
+          ? "Accès complet Quantum : lecture et écriture de tous les services (hub, releases, chat, wiki, search, écosystème)"
+          : label]));
 
   const codeTtlSec = options.codeTtlSec ?? 300;
   // 15 min: mobile OAuth clients may sit on the client-id/consent screens
@@ -171,6 +178,9 @@ export function createApp(options = {}) {
   const searchDeviceFor = (base) => store ? createSearchDeviceService({ store, now, baseUrl: base, signingSecret: secretOk ? secret : null }) : null;
   // Backend communautaire Quantum Search hébergé dans le MCP (store durable).
   const searchCommunityFor = (base) => store ? createSearchCommunityBackend({ store, now, publicBase: base }) : null;
+  // Relais appareil YourCut (phase B) : seulement drapeau allumé.
+  const yourcutDeviceFor = (base) => store && yourcutAccount
+    ? createYourcutDeviceService({ store, now, baseUrl: base }) : null;
 
   // Liaison Wiki-AI : fail-closed. Le service n'existe que si l'inspection
   // complète passe (Upstash + clé dédiée distincte + compte dédié). Le mot
@@ -1277,7 +1287,8 @@ export function createApp(options = {}) {
           const key = grantedScopes.join(" ");
           let tools = toolsListCache.get(key);
           if (!tools) {
-            tools = TOOLS.filter((t) => hasScope(grantedScopes, t.scope)).map(({ scope, ...tool }) => ({
+            tools = TOOLS.filter((t) => (yourcutAccount || !isYourcutTool(t.name)) &&
+              hasScope(grantedScopes, t.scope)).map(({ scope, ...tool }) => ({
               ...tool,
               outputSchema: tool.outputSchema ?? { type: "object", additionalProperties: true },
             }));
@@ -1307,7 +1318,8 @@ export function createApp(options = {}) {
             return rpcError(msg.id, -32602, "Invalid params: name requis");
           }
           const tool = toolByName(msg.params.name);
-          if (!tool) return rpcError(msg.id, -32602, `unknown tool: ${msg.params.name.slice(0, 128)}`);
+          if (!tool || (!yourcutAccount && isYourcutTool(tool.name)))
+            return rpcError(msg.id, -32602, `unknown tool: ${msg.params.name.slice(0, 128)}`);
           if (!hasScope(grantedScopes, tool.scope)) {
             return rpcError(msg.id, -32003, `insufficient_scope: ${tool.scope} requis`);
           }
@@ -1359,6 +1371,7 @@ export function createApp(options = {}) {
               wikiLinkStart: (args, subject) => wikiLinkStart(args, subject, base),
               searchDevice: searchDeviceFor(base), searchCloud: store ? createCloudBrowser({ store, fetchImpl, now }) : null, searchRun: store ? createRunLedger({ store, now }) : null,
               searchCommunity: searchCommunityFor(base),
+              yourcutDevice: yourcutDeviceFor(base), yourcutEnabled: yourcutAccount,
               subject: claims.sub, scopes: grantedScopes, clientId: claims.client_id,
               authTime: claims.auth_time ?? claims.iat,
               wikiSessions, wikiSessionMode,
@@ -1377,7 +1390,9 @@ export function createApp(options = {}) {
               // Erreur typée : code + message + retryable + hint actionnable
               // (hint seulement si l'erreur en porte un, jamais inventé ici).
               const error = { code: err.code, message: err.message, retryable: Boolean(err.retryable),
-                ...(typeof err.hint === "string" && err.hint ? { hint: err.hint } : {}) };
+                ...(typeof err.hint === "string" && err.hint ? { hint: err.hint } : {}),
+                ...(err.details && typeof err.details === "object" && !Array.isArray(err.details)
+                  ? { details: err.details } : {}) };
               return result({
                 content: [{ type: "text", text: JSON.stringify({ error }) }],
                 structuredContent: { error },
@@ -1451,13 +1466,15 @@ export function createApp(options = {}) {
         wiki_link_operator_configured: wikiOperatorConfigured,
         wiki_session_mode: wikiSessionMode,
         yourcut_account: yourcutAccount,
+        yourcut_tools: yourcutAccount ? TOOLS.filter((t) => isYourcutTool(t.name)).length : 0,
       });
     }
     if (!secretOk || storeConfigError) {
       return oauthError(base, 500, "server_error",
         !secretOk ? "QUANTUM_MCP_SECRET manquant ou trop court (32 caractères minimum)" : storeConfigError);
     }
-    if (body && Buffer.byteLength(body) > MAX_BODY) {
+    const maxBody = path === "/yourcut/device/result" ? 8 * 1024 * 1024 : MAX_BODY;
+    if (body && Buffer.byteLength(body) > maxBody) {
       return oauthError(base, 413, "invalid_request", "corps trop volumineux");
     }
 
@@ -1764,6 +1781,61 @@ export function createApp(options = {}) {
           return withCors(json(base, 404, { error: "not_found" }));
         } catch (err) {
           if (err instanceof SearchDeviceError) return withCors(oauthError(base, 400, err.code, err.message));
+          throw err;
+        }
+      }
+      // ---- Relais YourCut (phase B, drapeau QUANTUM_YOURCUT_ACCOUNT) ----
+      // Contrat client yourcut/mcp/relay.py : claim par code, puis
+      // poll/result/revoke authentifiés par le jeton d'appareil (Bearer,
+      // hashé serveur). Drapeau éteint = 404, comme si rien n'existait.
+      if (path === "/yourcut/pair/claim" || path.startsWith("/yourcut/device/")) {
+        if (!yourcutAccount) return withCors(json(base, 404, { error: { code: "not_found", message: "Introuvable" } }));
+        if (method !== "POST") return withCors(methodNotAllowed("POST"));
+        const svc = yourcutDeviceFor(base);
+        if (!svc) return withCors(storeUnavailable(base));
+        const limit = await rateCheck(`yourcut-relay:${ipKey(ip)}`, rateLimits.mcpToolCall);
+        if (!limit.allowed) return withCors(tooMany(base, limit.retryAfterSec));
+        const { data, error } = parseBody(lower, body, ["application/json"]);
+        if (error || !data || typeof data !== "object" || Array.isArray(data))
+          return withCors(json(base, 400, { error: { code: "invalid_argument", message: "JSON invalide" } }));
+        const relayError = (status, code, message) =>
+          withCors(json(base, status, { error: { code, message } }));
+        try {
+          if (path === "/yourcut/pair/claim") {
+            if (!boundedString(data.code, 128)) return relayError(400, "invalid_argument", "code requis");
+            return withCors(json(base, 200, await svc.pairingClaim(data.code, {
+              deviceName: typeof data.device_name === "string" ? data.device_name.slice(0, 128) : undefined,
+              capabilities: Array.isArray(data.capabilities) ? data.capabilities.slice(0, 128) : [],
+            })));
+          }
+          const auth = lower.authorization ?? "";
+          const token = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
+          const device = await svc.authenticateDevice(data.device_id, token);
+          if (!device) return relayError(401, "unauthorized", "Appareil inconnu, révoqué ou jeton invalide");
+          if (path === "/yourcut/device/poll") {
+            return withCors(json(base, 200, await svc.poll(device, {
+              capabilities: Array.isArray(data.capabilities) ? data.capabilities.slice(0, 128) : undefined,
+            })));
+          }
+          if (path === "/yourcut/device/result") {
+            if (!boundedString(data.command_id, 128)) return relayError(400, "invalid_argument", "command_id requis");
+            return withCors(json(base, 200, await svc.reportResult(device, data.command_id, {
+              ok: data.ok === true, result: data.result ?? null,
+            })));
+          }
+          if (path === "/yourcut/device/revoke") {
+            return withCors(json(base, 200, await svc.revokeSelf(device)));
+          }
+          return relayError(404, "not_found", "Introuvable");
+        } catch (err) {
+          if (err instanceof YourcutDeviceError) {
+            const code = {
+              "pairing-unknown-code": "pairing_code_invalid",
+              "pairing-expired": "pairing_code_expired",
+              unknown_command: "command_not_found",
+            }[err.code] ?? err.code;
+            return relayError(400, code, err.message);
+          }
           throw err;
         }
       }

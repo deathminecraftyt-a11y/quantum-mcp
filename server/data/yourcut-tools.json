@@ -1,0 +1,7308 @@
+{
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (miroir phase B, 2026-12-22)",
+ "manifest_sha256": "sha256:78faadc5aef657a29d2e808ff3b4cfb25065ae00c340d9d069df9aae759cd339",
+ "excluded_not_wired": [
+  "yourcut.export_interchange",
+  "yourcut.render_create",
+  "yourcut.voice_generate"
+ ],
+ "tools": [
+  {
+   "name": "yourcut.asset_import",
+   "description_fr": "Enregistre dans le projet un asset déjà déposé par l'utilisateur dans le registre confiné (CLI locale : yourcut import deposit), par asset_id, kind et sha256 exacts (jamais de chemin ni d'URL libre). Approbation renforcée par approval_request_id : premier appel = demande déposée avec les paramètres exacts validés (dépôt, kind et hash vérifiés avant), réappel après approbation humaine hors MCP = enregistrement unique (média copié dans le bundle, visible via asset_list). kind=police : refus typé, aucun sniff de police.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "asset_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "video",
+       "audio",
+       "image",
+       "texte",
+       "lut",
+       "police"
+      ]
+     },
+     "sha256": {
+      "type": "string",
+      "pattern": "^(sha256:)?[0-9a-f]{64}$"
+     },
+     "audio_only": {
+      "type": "boolean"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id",
+     "kind",
+     "sha256",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.asset_list",
+   "description_fr": "Assets d'un projet (par asset_id, jamais par chemin).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "kind": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     },
+     "assets": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.asset_probe",
+   "description_fr": "Probe stocké d'un asset, présence locale et hash vérifié.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "asset_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "asset_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "online": {
+      "type": "boolean"
+     },
+     "probe": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "probe_status": {
+      "enum": [
+       "stored",
+       "unavailable"
+      ]
+     },
+     "hash_verified": {
+      "type": [
+       "boolean",
+       "null"
+      ]
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.asset_scene_list",
+   "description_fr": "Scènes et meilleurs segments animés d'un asset vidéo pour montage IA, JSON compact : cuts, durée, mouvement, freeze, texte/UI suspect, popup de fin exclu avec raison, meilleurs segments source_in/out classés par score. Source jamais modifiée ni envoyée. Exactement un de file (confiné racine) ou project_id+asset_id.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "start_s": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 3600
+     },
+     "duration_s": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 600
+     },
+     "sample_fps": {
+      "type": "number",
+      "minimum": 2,
+      "maximum": 30
+     },
+     "threshold": {
+      "type": "number",
+      "minimum": 0.05,
+      "maximum": 0.95
+     },
+     "min_scene_len_s": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 10
+     },
+     "min_usable_s": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 30
+     },
+     "target_segment_s": {
+      "type": "number",
+      "minimum": 0.2,
+      "maximum": 30
+     },
+     "ui_safety_s": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 5
+     },
+     "include_ui_truncated": {
+      "type": "boolean"
+     },
+     "max_segments": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 300
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "schema": {
+      "type": "string"
+     },
+     "counts": {
+      "type": "object"
+     },
+     "scenes": {
+      "type": "array"
+     },
+     "best_segments": {
+      "type": "array"
+     },
+     "excluded": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.audio_dialogue_restore_create",
+   "description_fr": "Restauration dialogue réelle (passe-haut, anti-hum 50/60 Hz, déclick, réduction de bruit spectrale, limiteur ; moteur ffmpeg du dépôt), WAV publié dans le bundle avec mesures avant/après. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "highpass_hz": {
+      "type": "number",
+      "minimum": 20,
+      "maximum": 150
+     },
+     "hum_hz": {
+      "type": "integer",
+      "enum": [
+       0,
+       50,
+       60
+      ]
+     },
+     "hum_harmonics": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
+     },
+     "declick": {
+      "type": "boolean"
+     },
+     "noise_reduction_db": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 40
+     },
+     "leveler": {
+      "type": "boolean"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "artifact": {
+      "type": "object"
+     },
+     "measurements": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.audio_ducking_create",
+   "description_fr": "Mixage ducking sidechain réel (musique sous la voix, moteur ffmpeg du dépôt) + loudnorm mesurée, WAV publié dans le bundle avec mesures avant/après. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "voice_asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "music_asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "threshold": {
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 0.5
+     },
+     "ratio": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 20
+     },
+     "attack_ms": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 500
+     },
+     "release_ms": {
+      "type": "number",
+      "minimum": 10,
+      "maximum": 3000
+     },
+     "target_lufs": {
+      "type": "number",
+      "minimum": -40,
+      "maximum": -5
+     },
+     "true_peak_dbtp": {
+      "type": "number",
+      "minimum": -9,
+      "maximum": 0
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "voice_asset_id",
+     "music_asset_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "artifact": {
+      "type": "object"
+     },
+     "measurements": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.audio_meter_list",
+   "description_fr": "Mètres audio mesurés sur un asset audio/vidéo du projet (fenêtre start_ms/duration_ms optionnelle) : pic et RMS par canal et global (ffmpeg astats), facteur de crête, DC offset, loudness intégrée LUFS / true peak / LRA (loudnorm mesurée). Lecture seule, aucun fichier produit ; silence = valeurs nulles déclarées, jamais inventées.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "start_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "duration_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400000
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "window": {
+      "type": "object"
+     },
+     "meters": {
+      "type": "array"
+     },
+     "loudness": {
+      "type": [
+       "object",
+       "null"
+      ]
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.audio_mix_update",
+   "description_fr": "Modifie le gain audio d'un clip en dB (audio.set_gain). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "clip_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "gain_db": {
+      "type": "number",
+      "minimum": -60,
+      "maximum": 12
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "clip_id",
+     "gain_db",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.audio_normalize_create",
+   "description_fr": "Normalisation loudness deux passes mesurée (loudnorm ffmpeg) d'un asset audio du projet vers target_lufs / true_peak_dbtp, WAV publié dans le bundle avec LUFS avant/après mesurés. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "target_lufs": {
+      "type": "number",
+      "minimum": -40,
+      "maximum": -5
+     },
+     "true_peak_dbtp": {
+      "type": "number",
+      "minimum": -9,
+      "maximum": 0
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "artifact": {
+      "type": "object"
+     },
+     "measurements": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.audio_waveform",
+   "description_fr": "Peaks de forme d'onde stockés, réduits à buckets ; waveform_unavailable si aucun, jamais de décodage en lecture.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "asset_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "timeline_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "buckets": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2000,
+      "default": 200
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2000,
+      "default": 2000
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     },
+     "peaks": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.captions_generate",
+   "description_fr": "Transcrit un asset audio/vidéo du projet en captions (faster-whisper local, moteur engines/captions) : artefact JSON du bundle (spans + QA), rien n'est appliqué à la timeline. Exige le provisionnement hôte YOURCUT_CAPTIONS_PYTHON (venv faster-whisper) et poids locaux (YOURCUT_CAPTIONS_MODEL_DIR) : sans lui, refus engine_unavailable avant toute approbation, rien n'est téléchargé. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$"
+     },
+     "model": {
+      "type": "string",
+      "enum": [
+       "tiny",
+       "base",
+       "small",
+       "medium",
+       "large-v3"
+      ]
+     },
+     "width": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 7680
+     },
+     "height": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 7680
+     },
+     "fps": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 240
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "artifact": {
+      "type": "object"
+     },
+     "caption_count": {
+      "type": "integer"
+     },
+     "captions": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.captions_get",
+   "description_fr": "Pistes de sous-titres et cues en ticks, paginés par piste.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "track_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "language": {
+      "type": "string",
+      "maxLength": 35
+     },
+     "include_words": {
+      "type": "boolean",
+      "default": false
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 200
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     },
+     "tracks": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.captions_update",
+   "description_fr": "Crée/modifie (action=set : start_ms, end_ms, text) ou retire (action=remove) un sous-titre (caption.set/remove). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "action": {
+      "type": "string",
+      "enum": [
+       "set",
+       "remove"
+      ]
+     },
+     "caption_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "start_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "end_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "action",
+     "caption_id",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.clip_move",
+   "description_fr": "Déplace un clip sur une piste à start_ms (clip.move). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "clip_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "track_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "start_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "clip_id",
+     "track_id",
+     "start_ms",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.clip_speed_set",
+   "description_fr": "Pose la vitesse constante rationnelle exacte d'un clip (opération clip.set_speed : speed_num/speed_den réduits, ratio borné [1/8, 8] ; durée timeline inchangée, span source consommé = duration_ms × vitesse, appliqué au rendu local setpts/atempo). Exige un plan approuvé par l'utilisateur (plan_preview avec l'opération clip.set_speed exacte, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "clip_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "speed_num": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+     },
+     "speed_den": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "clip_id",
+     "speed_num",
+     "speed_den",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "result_revision": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.clip_split",
+   "description_fr": "Coupe un clip en deux à at_ms (opération clip.split ; le segment droit garde l'offset source exact de la coupe). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "clip_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "new_clip_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "at_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "clip_id",
+     "new_clip_id",
+     "at_ms",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.clip_trim",
+   "description_fr": "Raccourcit/allonge un clip (clip.trim ; start_ms, duration_ms et/ou source_in_ms — source_in_ms avance le point d'entrée dans le média, ex. trim de tête). source_duration_ms pose la borne du média source (depuis asset_probe) : allonger au-delà est alors refusé. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "clip_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "start_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "duration_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400000
+     },
+     "source_in_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "source_duration_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400000
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "clip_id",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.color_match_apply",
+   "description_fr": "Correspondance couleur mesurée entre un asset et un asset de référence du projet : moyenne/écart-type par canal sur images échantillonnées à at_ms/reference_at_ms, transformée affine par canal (strength 0..1) matérialisée en LUT .cube puis appliquée (ffmpeg lut3d), artefact MP4/PNG + mesures avant/référence/après. Méthode statistique globale déclarée, pas un étalonnage perceptuel. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "reference_asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "at_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "reference_at_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "strength": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id",
+     "reference_asset_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "artifact": {
+      "type": "object"
+     },
+     "measurements": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.color_scope_list",
+   "description_fr": "Scopes numériques mesurés sur une image d'un asset vidéo/image du projet à at_ms (extraction en mémoire, aucun fichier produit) : niveaux par canal, histogramme 32 cases, waveform/parade par colonnes, vectorscope (Cb/Cr, saturation, teintes). Échantillon réduit à 320 px de large, déclaré dans la réponse.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "at_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "columns": {
+      "type": "integer",
+      "minimum": 4,
+      "maximum": 32
+     },
+     "scopes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+       "type": "string",
+       "enum": [
+        "histogram",
+        "waveform",
+        "parade",
+        "vectorscope"
+       ]
+      }
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "at_ms": {
+      "type": "integer"
+     },
+     "sample": {
+      "type": "object"
+     },
+     "levels": {
+      "type": "object"
+     },
+     "scopes": {
+      "type": "object"
+     },
+     "alerts_fr": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.color_update",
+   "description_fr": "Étalonnage couleur d'un clip (effet color, intensity 0..1 ; créé ou remplacé en lot atomique). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "effect_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "clip_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "intensity": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "effect_id",
+     "clip_id",
+     "intensity",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.effect_add",
+   "description_fr": "Ajoute un effet du catalogue à un clip (effect.add). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "effect_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "clip_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "effect_kind": {
+      "type": "string",
+      "enum": [
+       "blur",
+       "color",
+       "fade_in",
+       "fade_out",
+       "flash",
+       "punch_zoom",
+       "reframe_fill",
+       "rotation",
+       "shake",
+       "subject_track",
+       "velocity_curve",
+       "whip",
+       "zoom"
+      ]
+     },
+     "intensity": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "preset": {
+      "type": "string",
+      "enum": [
+       "nlox_shake_medium",
+       "nlox_shake_small",
+       "nlox_punch_drop",
+       "nlox_punch_small",
+       "nlox_velocity_u",
+       "nlox_reframe_blur"
+      ]
+     },
+     "amplitude_px": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 120
+     },
+     "frequency_hz": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 30
+     },
+     "decay": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 30
+     },
+     "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999999
+     },
+     "peak_pct": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 150
+     },
+     "speed_from": {
+      "type": "number",
+      "minimum": 0.125,
+      "maximum": 4
+     },
+     "speed_to": {
+      "type": "number",
+      "minimum": 0.125,
+      "maximum": 4
+     },
+     "speed_mid": {
+      "type": "number",
+      "minimum": 0.125,
+      "maximum": 4
+     },
+     "curve": {
+      "type": "string",
+      "enum": [
+       "linear",
+       "u",
+       "ease_in",
+       "ease_out",
+       "ease_in_out"
+      ]
+     },
+     "reframe_mode": {
+      "type": "string",
+      "enum": [
+       "fill",
+       "blur_fill"
+      ]
+     },
+     "blur_sigma": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 100
+     },
+     "focal_x": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "focal_y": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "effect_id",
+     "clip_id",
+     "effect_kind",
+     "intensity",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.effect_catalog",
+   "description_fr": "Catalogue des effets (bundle si présent, sinon intégré).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "category": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 100
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "source": {
+      "enum": [
+       "builtin",
+       "bundle"
+      ]
+     },
+     "entries": {
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.effect_update",
+   "description_fr": "Modifie un effet existant (lot atomique effect.remove + effect.add du même effect_id ; le plan_preview doit porter ces deux opérations). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "effect_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "clip_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "effect_kind": {
+      "type": "string",
+      "enum": [
+       "blur",
+       "color",
+       "fade_in",
+       "fade_out",
+       "flash",
+       "punch_zoom",
+       "reframe_fill",
+       "rotation",
+       "shake",
+       "subject_track",
+       "velocity_curve",
+       "whip",
+       "zoom"
+      ]
+     },
+     "intensity": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "preset": {
+      "type": "string",
+      "enum": [
+       "nlox_shake_medium",
+       "nlox_shake_small",
+       "nlox_punch_drop",
+       "nlox_punch_small",
+       "nlox_velocity_u",
+       "nlox_reframe_blur"
+      ]
+     },
+     "amplitude_px": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 120
+     },
+     "frequency_hz": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 30
+     },
+     "decay": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 30
+     },
+     "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999999
+     },
+     "peak_pct": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 150
+     },
+     "speed_from": {
+      "type": "number",
+      "minimum": 0.125,
+      "maximum": 4
+     },
+     "speed_to": {
+      "type": "number",
+      "minimum": 0.125,
+      "maximum": 4
+     },
+     "speed_mid": {
+      "type": "number",
+      "minimum": 0.125,
+      "maximum": 4
+     },
+     "curve": {
+      "type": "string",
+      "enum": [
+       "linear",
+       "u",
+       "ease_in",
+       "ease_out",
+       "ease_in_out"
+      ]
+     },
+     "reframe_mode": {
+      "type": "string",
+      "enum": [
+       "fill",
+       "blur_fill"
+      ]
+     },
+     "blur_sigma": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 100
+     },
+     "focal_x": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "focal_y": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "effect_id",
+     "clip_id",
+     "effect_kind",
+     "intensity",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.export_preview",
+   "description_fr": "Aperçu d'export sans mutation : paramètres validés, preset, taille estimée, avertissements. Le rendu réel reste render_create approuvé.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "preset_id": {
+      "type": "string",
+      "enum": [
+       "yourcut-youtube-1080p",
+       "yourcut-youtube-4k",
+       "yourcut-shorts",
+       "yourcut-tiktok",
+       "yourcut-reels",
+       "yourcut-master-prores",
+       "yourcut-apercu-rapide"
+      ]
+     },
+     "timeline_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "width": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 7680
+     },
+     "height": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 7680
+     },
+     "fps_num": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 240000
+     },
+     "fps_den": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1001
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "memory_budget_mb": {
+      "type": "integer",
+      "minimum": 64,
+      "maximum": 65536
+     }
+    },
+    "required": [
+     "project_id",
+     "preset_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "preset": {
+      "type": "object"
+     },
+     "estimated_bytes": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "memory_budget": {
+      "type": "object"
+     },
+     "estimate": {
+      "type": "object"
+     },
+     "warnings_fr": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.history_list",
+   "description_fr": "Journal d'opérations du projet (append-only, lecture).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500,
+      "default": 50
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     },
+     "operations": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.history_redo",
+   "description_fr": "Refait le dernier lot annulé. Approbation par approval_request_id.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.history_undo",
+   "description_fr": "Annule le dernier lot appliqué (révision monotone). Approbation par approval_request_id, comme project_create.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.interchange_import",
+   "description_fr": "Importe un fichier d'échange confiné à la racine locale (OTIO JSON, EDL CMX 3600 ou FCPXML, parseurs bornés) en timeline JSON normalisée publiée comme artefact du bundle, avec pertes explicites. La timeline du projet n'est pas modifiée : aucun clip n'est appliqué sans plan approuvé. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "file": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "otio",
+       "edl",
+       "fcpxml"
+      ]
+     },
+     "fps": {
+      "type": "integer",
+      "enum": [
+       24,
+       25,
+       30,
+       50,
+       60
+      ]
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "file",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "artifact": {
+      "type": "object"
+     },
+     "timeline": {
+      "type": "object"
+     },
+     "losses": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.job_cancel",
+   "description_fr": "Annule un job (coopératif : en file = jamais démarré, en cours = arrêt au prochain point de contrôle, aucun résultat partiel publié).",
+   "scope": "quantum:yourcut:write",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "job_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     }
+    },
+    "required": [
+     "job_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.job_list",
+   "description_fr": "Liste les jobs locaux récents et les kinds disponibles.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.job_priority_set",
+   "description_fr": "Pose la priorité d'un job local en file (queued) : entier -10..10, plus haut = exécuté plus tôt, FIFO à priorité égale, aucun vieillissement automatique. Réordonne réellement la file du serveur local et persiste avant retour (previous_priority + queue_position renvoyés). Job en cours/terminé : refus typé job_not_queued, rien n'est simulé. Scope write, sans approbation d'artefact comme job_cancel ; suivre avec job_status/job_list (priority + queue_position).",
+   "scope": "quantum:yourcut:write",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "job_id": {
+      "type": "string",
+      "pattern": "^job_[0-9a-f]{24}$"
+     },
+     "priority": {
+      "type": "integer",
+      "minimum": -10,
+      "maximum": 10
+     }
+    },
+    "required": [
+     "job_id",
+     "priority"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "job_id": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "priority": {
+      "type": "integer"
+     },
+     "previous_priority": {
+      "type": "integer"
+     },
+     "queue_position": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "queued_total": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.job_start",
+   "description_fr": "Démarre un job local long (kind allowlisté par le serveur, ex. qa_report) sans bloquer l'appel ; suivre avec job_status, annuler avec job_cancel, réordonner la file avec job_priority_set (priority initiale optionnelle -10..10, défaut 0). Jobs persistés (store local relu au redémarrage). Les kinds à approbation renforcée (render) sont refusés ici : passer par l'outil dédié approuvé (render_create).",
+   "scope": "quantum:yourcut:write",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+     },
+     "params": {
+      "type": "object"
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "priority": {
+      "type": "integer",
+      "minimum": -10,
+      "maximum": 10
+     }
+    },
+    "required": [
+     "kind",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.job_status",
+   "description_fr": "État d'un job local : statut, progression 0..1, message, résultat ou erreur typée.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "job_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     }
+    },
+    "required": [
+     "job_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.keyframe_set",
+   "description_fr": "Pose/modifie (upsert par propriété+at_ms relatif au début du clip) une image-clé sur une propriété d'effet (keyframe.set ; value bornée par propriété, 3 décimales max). Rendu local : scale/rotation/opacity animés (x/y = fraction du canvas) ; intensity/gain_db = refus dès la pose (core), pas au rendu. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "effect_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "clip_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "property": {
+      "type": "string",
+      "enum": [
+       "opacity",
+       "scale",
+       "x",
+       "y",
+       "rotation",
+       "gain_db",
+       "intensity"
+      ]
+     },
+     "at_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "value": {
+      "type": "number"
+     },
+     "interpolation": {
+      "type": "string",
+      "enum": [
+       "linear",
+       "hold",
+       "bezier"
+      ]
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "effect_id",
+     "clip_id",
+     "property",
+     "at_ms",
+     "value",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.lut_apply",
+   "description_fr": "Applique une LUT .cube du projet (lut_asset_id) à un asset vidéo/image du projet (ffmpeg lut3d, intensity 0..1 mélangée à l'original), artefact MP4/PNG publié dans le bundle avec id + sha256. L'asset source n'est pas modifié. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "lut_asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "intensity": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id",
+     "lut_asset_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "artifact": {
+      "type": "object"
+     },
+     "measurements": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.lut_diff_get",
+   "description_fr": "Différence mesurée entre deux LUT .cube du projet (parseur borné : taille 3D, domaine, écart moyen/max par canal sur les entrées communes).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id_a": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id_b": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id_a",
+     "asset_id_b"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "a": {
+      "type": "object"
+     },
+     "b": {
+      "type": "object"
+     },
+     "diff": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.lut_list",
+   "description_fr": "LUT (.cube) présentes comme assets du projet : id, présence locale, hash déclaré, taille. Aucun catalogue global inventé : seuls les assets du bundle.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "luts": {
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.music_analyze",
+   "description_fr": "Analyse complète d'une musique pour IA, JSON compact économe en tokens : BPM, grille beats/downbeats, drop, accents, sections, énergie, waveform, loudness, recommandations cuts/shakes/velocity/texte centre translucide et sfx large bande déjà présents dans le mix ([t,force,type,conf,dur_s], impact/boom/pop/whoosh/riser, distincts des beats, cuts inchangés ; sfx=false pour couper). Musique jamais modifiée ni envoyée. Exactement un de file (confiné racine) ou project_id+asset_id.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "start_s": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 3600
+     },
+     "duration_s": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 600
+     },
+     "fps": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 240,
+      "default": 30
+     },
+     "detail": {
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "max_accents": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 300
+     },
+     "sfx": {
+      "type": "boolean"
+     },
+     "max_sfx": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "schema": {
+      "type": "string"
+     },
+     "bpm": {
+      "type": "number"
+     },
+     "beats": {
+      "type": "array"
+     },
+     "accents": {
+      "type": "array"
+     },
+     "sfx": {
+      "type": "array"
+     },
+     "drop": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "sections": {
+      "type": "array"
+     },
+     "rec": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.plan_preview",
+   "description_fr": "Prépare un plan d'écriture réel (diff + hash d'approbation) et dépose la demande d'approbation locale (effet de bord : chaque appel crée un nouveau plan). summary_fr est hors hash, non approuvé. L'utilisateur approuve hors MCP, puis l'outil d'écriture est appelé avec le même lot d'opérations.",
+   "scope": "quantum:yourcut:write",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "operations": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1000,
+      "items": {
+       "oneOf": [
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "audio.set_gain"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "gain_db": {
+             "type": "number",
+             "minimum": -60,
+             "maximum": 12
+            }
+           },
+           "required": [
+            "clip_id",
+            "gain_db"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "caption.remove"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "caption_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "caption_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "caption.set"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "caption_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "start_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "end_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "text": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 500
+            }
+           },
+           "required": [
+            "caption_id",
+            "end_ms",
+            "start_ms",
+            "text"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "clip.add"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "track_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "asset_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "start_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "duration_ms": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 86400000
+            },
+            "source_in_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "source_duration_ms": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 86400000
+            },
+            "speed_num": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 1000
+            },
+            "speed_den": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 1000
+            },
+            "audio_only": {
+             "type": "boolean"
+            }
+           },
+           "required": [
+            "asset_id",
+            "clip_id",
+            "duration_ms",
+            "start_ms",
+            "track_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "clip.move"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "track_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "start_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            }
+           },
+           "required": [
+            "clip_id",
+            "start_ms",
+            "track_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "clip.remove"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "clip_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "clip.set_speed"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "speed_num": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 1000
+            },
+            "speed_den": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 1000
+            }
+           },
+           "required": [
+            "clip_id",
+            "speed_den",
+            "speed_num"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "clip.split"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "new_clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "at_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            }
+           },
+           "required": [
+            "at_ms",
+            "clip_id",
+            "new_clip_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "clip.trim"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "start_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "duration_ms": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 86400000
+            },
+            "source_in_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "source_duration_ms": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 86400000
+            }
+           },
+           "required": [
+            "clip_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "effect.add"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "effect_kind": {
+             "type": "string",
+             "enum": [
+              "blur",
+              "color",
+              "fade_in",
+              "fade_out",
+              "flash",
+              "punch_zoom",
+              "reframe_fill",
+              "rotation",
+              "shake",
+              "subject_track",
+              "velocity_curve",
+              "whip",
+              "zoom"
+             ]
+            },
+            "intensity": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "preset": {
+             "type": "string",
+             "enum": [
+              "nlox_shake_medium",
+              "nlox_shake_small",
+              "nlox_punch_drop",
+              "nlox_punch_small",
+              "nlox_velocity_u",
+              "nlox_reframe_blur"
+             ]
+            },
+            "amplitude_px": {
+             "type": "number",
+             "minimum": 0.5,
+             "maximum": 120
+            },
+            "frequency_hz": {
+             "type": "number",
+             "minimum": 1,
+             "maximum": 30
+            },
+            "decay": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 30
+            },
+            "seed": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 999999
+            },
+            "peak_pct": {
+             "type": "number",
+             "minimum": 0.5,
+             "maximum": 150
+            },
+            "speed_from": {
+             "type": "number",
+             "minimum": 0.125,
+             "maximum": 4
+            },
+            "speed_to": {
+             "type": "number",
+             "minimum": 0.125,
+             "maximum": 4
+            },
+            "speed_mid": {
+             "type": "number",
+             "minimum": 0.125,
+             "maximum": 4
+            },
+            "curve": {
+             "type": "string",
+             "enum": [
+              "linear",
+              "u",
+              "ease_in",
+              "ease_out",
+              "ease_in_out"
+             ]
+            },
+            "reframe_mode": {
+             "type": "string",
+             "enum": [
+              "fill",
+              "blur_fill"
+             ]
+            },
+            "blur_sigma": {
+             "type": "number",
+             "minimum": 1,
+             "maximum": 100
+            },
+            "focal_x": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "focal_y": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            }
+           },
+           "required": [
+            "clip_id",
+            "effect_id",
+            "effect_kind",
+            "intensity"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "effect.remove"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "effect_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "keyframe.remove"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "property": {
+             "type": "string",
+             "enum": [
+              "gain_db",
+              "intensity",
+              "opacity",
+              "rotation",
+              "scale",
+              "x",
+              "y"
+             ]
+            },
+            "at_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            }
+           },
+           "required": [
+            "at_ms",
+            "clip_id",
+            "effect_id",
+            "property"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "keyframe.set"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "property": {
+             "type": "string",
+             "enum": [
+              "gain_db",
+              "intensity",
+              "opacity",
+              "rotation",
+              "scale",
+              "x",
+              "y"
+             ]
+            },
+            "at_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "value": {
+             "type": "number",
+             "minimum": -360,
+             "maximum": 360
+            },
+            "interpolation": {
+             "type": "string",
+             "enum": [
+              "linear",
+              "hold",
+              "bezier"
+             ]
+            }
+           },
+           "required": [
+            "at_ms",
+            "clip_id",
+            "effect_id",
+            "property",
+            "value"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "text.remove"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "text_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "text_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "text.set"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "text_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "track_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "start_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "end_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "text": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 500
+            },
+            "template_id": {
+             "type": "string",
+             "enum": [
+              "lower-third-royal-glass",
+              "lower-third-royal-pill",
+              "outro-royal-credits",
+              "outro-royal-cta",
+              "title-royal-center",
+              "title-royal-chapter"
+             ]
+            },
+            "position": {
+             "type": "string",
+             "enum": [
+              "center",
+              "lower_third",
+              "top"
+             ]
+            },
+            "reveal": {
+             "type": "string",
+             "enum": [
+              "word_by_word",
+              "pop"
+             ]
+            },
+            "reveal_frames": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 120
+            },
+            "opacity": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "pop_frames": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 120
+            },
+            "pop_scale": {
+             "type": "number",
+             "minimum": 0.1,
+             "maximum": 2
+            },
+            "pop_overshoot": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 0.5
+            },
+            "pop_easing": {
+             "type": "string",
+             "enum": [
+              "linear",
+              "ease_in",
+              "ease_out",
+              "ease_in_out"
+             ]
+            }
+           },
+           "required": [
+            "end_ms",
+            "start_ms",
+            "text",
+            "text_id",
+            "track_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "transition.remove"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "transition_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "transition_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "transition.set"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "transition_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "from_clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "to_clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "transition_kind": {
+             "type": "string",
+             "enum": [
+              "crossfade",
+              "cut",
+              "dip_to_color",
+              "fade_to_black",
+              "fade_to_white",
+              "slide",
+              "wipe",
+              "zoom"
+             ]
+            },
+            "duration_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "direction": {
+             "type": "string",
+             "enum": [
+              "left",
+              "right",
+              "up",
+              "down"
+             ]
+            }
+           },
+           "required": [
+            "duration_ms",
+            "from_clip_id",
+            "to_clip_id",
+            "transition_id",
+            "transition_kind"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        }
+       ]
+      },
+      "description": "Opérations typées {op, params} du catalogue fermé YourCut (clip.add/set_speed/split/trim/move/remove, audio.set_gain, caption.set/remove, effect.add/remove). Temps en millisecondes entières."
+     },
+     "summary_fr": {
+      "type": "string",
+      "maxLength": 500
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "operations"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.preset_create",
+   "description_fr": "Crée un preset de livraison utilisateur (id user-*, dérivé d'un preset du catalogue fermé, surcharges bornées) dans le store local de la racine : listé par preset_list, utilisable par render_estimate_size/time. Le rendu réel (render_create/render_batch_create) reste au catalogue fermé, déclaré. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "preset_id": {
+      "type": "string",
+      "pattern": "^user-[a-z0-9][a-z0-9_\\-]{1,63}$"
+     },
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+     },
+     "base_preset_id": {
+      "type": "string",
+      "enum": [
+       "yourcut-youtube-1080p",
+       "yourcut-youtube-4k",
+       "yourcut-shorts",
+       "yourcut-tiktok",
+       "yourcut-reels",
+       "yourcut-master-prores",
+       "yourcut-apercu-rapide"
+      ]
+     },
+     "width": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 7680
+     },
+     "height": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 7680
+     },
+     "video_bitrate_mbps": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 200
+     },
+     "audio_bitrate_kbps": {
+      "type": "integer",
+      "minimum": 32,
+      "maximum": 512
+     },
+     "loudness_lufs": {
+      "type": "number",
+      "minimum": -40,
+      "maximum": -5
+     },
+     "true_peak_dbtp": {
+      "type": "number",
+      "minimum": -9,
+      "maximum": 0
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "preset_id",
+     "name",
+     "base_preset_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "preset": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.preset_delete",
+   "description_fr": "Supprime un preset utilisateur du store local (id user-* uniquement ; le catalogue fermé est insupprimable). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "preset_id": {
+      "type": "string",
+      "pattern": "^user-[a-z0-9][a-z0-9_\\-]{1,63}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "preset_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "deleted_preset_id": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.preset_list",
+   "description_fr": "Les 7 presets de livraison fermés (yourcut.export) + presets utilisateur du store local (preset_create, source=user).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "container": {
+      "type": "string",
+      "enum": [
+       "mp4",
+       "mov"
+      ]
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "presets": {
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.preview_contact_sheet",
+   "description_fr": "Référence de planche-contact stockée et aperçus paginés.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "timeline_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 60
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     },
+     "contact_sheet": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "frames": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.preview_frame",
+   "description_fr": "Référence (id + hash) de l'aperçu stocké le plus proche ; preview_unavailable si aucun, jamais de rendu en lecture.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "timeline_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "at_ticks": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "exact": {
+      "type": "boolean"
+     },
+     "preview": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.project_create",
+   "description_fr": "Crée un projet YourCut (bundle local). Approbation renforcée par approval_request_id : premier appel = demande déposée, réappel après approbation humaine = création unique. expected_revision doit valoir 0.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+     },
+     "width": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 16384
+     },
+     "height": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 16384
+     },
+     "fps_num": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+     },
+     "fps_den": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+     },
+     "language": {
+      "type": "string",
+      "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "name",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.project_get",
+   "description_fr": "Détail d'un projet : réglages, documents, compteurs, révision.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "name": {
+      "type": "string"
+     },
+     "revision": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "settings": {
+      "type": "object"
+     },
+     "documents": {
+      "type": "array"
+     },
+     "counts": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.project_list",
+   "description_fr": "Liste les projets YourCut liés (bundle local).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "projects": {
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.project_snapshot",
+   "description_fr": "Crée un instantané nommé du projet (copie du document maître, jamais d'écrasement). Approbation par approval_request_id.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "label": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "label",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.publish_cancel",
+   "description_fr": "Annulerait une publication distante via un connecteur plateforme hôte + approbation step-up en ligne. Les deux sont absents de ce serveur local : refus typé connector_unavailable avant toute approbation, rien n'est annulé à distance.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "platform": {
+      "type": "string",
+      "enum": [
+       "youtube",
+       "tiktok",
+       "instagram",
+       "x",
+       "facebook"
+      ]
+     },
+     "account_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "remote_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "platform",
+     "account_id",
+     "remote_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.publish_create",
+   "description_fr": "Prépare un PAQUET LOCAL de publication (décision P1-10 A) : ZIP approuvé signé renforcé contenant la vidéo rendue (artifact_id, hash revérifié), metadata.json exact (plateforme/compte/titre/description/hashtags/visibilité/preset), manifest.json (plan_hash + sha256) et miniature optionnelle (thumbnail_artifact_id). NE PUBLIE RIEN : aucun connecteur plateforme n'est branché dans ce serveur local, aucun envoi réseau, statut package_prepared avec published=false ; l'utilisateur téléverse manuellement. L'envoi direct exigera connecteur hôte + step-up en ligne (yourcut.publish.approve, fermé hors-ligne). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "artifact_id": {
+      "type": "string",
+      "pattern": "^art_[0-9a-f]{24}$"
+     },
+     "thumbnail_artifact_id": {
+      "type": "string",
+      "pattern": "^art_[0-9a-f]{24}$"
+     },
+     "platform": {
+      "type": "string",
+      "enum": [
+       "youtube",
+       "tiktok",
+       "instagram",
+       "x",
+       "facebook"
+      ]
+     },
+     "account_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+     },
+     "description": {
+      "type": "string",
+      "maxLength": 5000
+     },
+     "hashtags": {
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 60
+      }
+     },
+     "visibility": {
+      "type": "string",
+      "enum": [
+       "private",
+       "unlisted",
+       "public"
+      ]
+     },
+     "preset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "artifact_id",
+     "platform",
+     "account_id",
+     "title",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "status": {
+      "type": "string"
+     },
+     "published": {
+      "type": "boolean"
+     },
+     "artifact": {
+      "type": "object"
+     },
+     "plan_hash": {
+      "type": "string"
+     },
+     "metadata": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.publish_list",
+   "description_fr": "Publications du projet lues au journal chaîné du bundle (événements publish.* de yourcut.export.publish) : un état par plan (preview/package_prepared/approved/started/done/failed…), plateforme, compte, titre, visibilité, url/id distant si publié, paquet local si préparé (published=false). Lecture seule : aucun compte plateforme n'est contacté.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "preview",
+       "package_prepared",
+       "approved",
+       "started",
+       "done",
+       "failed",
+       "updated",
+       "update_failed",
+       "cancelled",
+       "cancel_failed"
+      ]
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "publications": {
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.publish_metadata_generate",
+   "description_fr": "Génère des métadonnées de publication (titres, description, hashtags) par gabarit déterministe depuis le projet (nom, durée, captions) et topic/keywords fournis, artefact JSON du bundle. Aucune plateforme contactée, aucune IA revendiquée : texte à relire avant publish_create (paquet local, aucun envoi). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "platform": {
+      "type": "string",
+      "enum": [
+       "youtube",
+       "tiktok",
+       "instagram",
+       "x",
+       "facebook"
+      ]
+     },
+     "topic": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "keywords": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 40
+      }
+     },
+     "language": {
+      "type": "string",
+      "enum": [
+       "fr",
+       "en"
+      ]
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "platform",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "artifact": {
+      "type": "object"
+     },
+     "metadata": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.publish_metric_get",
+   "description_fr": "Métriques plateforme d'une publication distante (remote_id du journal). Sans connecteur plateforme injecté côté hôte dans ce serveur local : refus typé connector_unavailable, aucune métrique inventée, aucun compte contacté.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "platform": {
+      "type": "string",
+      "enum": [
+       "youtube",
+       "tiktok",
+       "instagram",
+       "x",
+       "facebook"
+      ]
+     },
+     "account_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "remote_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "platform",
+     "account_id",
+     "remote_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "metrics": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.publish_update",
+   "description_fr": "Modifierait les métadonnées d'une publication distante via un connecteur plateforme hôte + approbation step-up en ligne. Les deux sont absents de ce serveur local : refus typé connector_unavailable avant toute approbation, rien n'est modifié (le paquet local se reprépare avec publish_create).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "platform": {
+      "type": "string",
+      "enum": [
+       "youtube",
+       "tiktok",
+       "instagram",
+       "x",
+       "facebook"
+      ]
+     },
+     "account_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "remote_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+     },
+     "description": {
+      "type": "string",
+      "maxLength": 5000
+     },
+     "hashtags": {
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 60
+      }
+     },
+     "visibility": {
+      "type": "string",
+      "enum": [
+       "private",
+       "unlisted",
+       "public"
+      ]
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "platform",
+     "account_id",
+     "remote_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.qa_catalog_list",
+   "description_fr": "Presets QA et codes de contrôle réellement émis par yourcut.qa.analyze.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "presets": {
+      "type": "array"
+     },
+     "checks": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.qa_check",
+   "description_fr": "Contrôles d'intégrité du bundle d'un projet (pas une analyse de rendu ; voir qa_file_check).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "source": {
+      "type": "string"
+     },
+     "report": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.qa_contact_sheet_generate",
+   "description_fr": "Planche-contact d'un fichier rendu confiné racine (vignettes horodatées, plafond 60) pour prouver un edit sans sortir de YourCut. Artefact écrit dans le cache QA local .yourcut-qa/ seulement : aucun projet modifié, référence id + sha256, unverified obligatoire.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "interval_s": {
+      "type": "number",
+      "minimum": 0.05,
+      "maximum": 3600
+     },
+     "max_tiles": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60
+     },
+     "columns": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 12
+     },
+     "tile_width": {
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 1080
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "schema": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "sheet": {
+      "type": "object"
+     },
+     "tile_count": {
+      "type": "integer"
+     },
+     "timestamps_s": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.qa_file_check",
+   "description_fr": "Analyse QA réelle d'un fichier rendu confiné à la racine (ffprobe, noir/gel/silence, LUFS/true peak).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "preset_id": {
+      "type": "string",
+      "enum": [
+       "podcast-audio",
+       "shorts-1080x1920-30"
+      ],
+      "default": "shorts-1080x1920-30"
+     },
+     "expected_duration_s": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 86400
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "pass",
+       "warn",
+       "fail"
+      ]
+     },
+     "checks": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.qa_freeze_check",
+   "description_fr": "freezedetect direct sur un fichier rendu confiné racine : intervalles gelés (noise_db, min_duration_s), statut pass si aucun gel. crop_center_square ignore letterbox.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "noise_db": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 0
+     },
+     "min_duration_s": {
+      "type": "number",
+      "minimum": 0.05,
+      "maximum": 60
+     },
+     "crop_center_square": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "schema": {
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "pass",
+       "warn"
+      ]
+     },
+     "freeze_intervals": {
+      "type": "array"
+     },
+     "freeze_count": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.qa_report",
+   "description_fr": "Rapport QA stocké, sinon contrôles d'intégrité du bundle étiquetés avec unverified explicite.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "render_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "report_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "source": {
+      "enum": [
+       "stored",
+       "bundle_checks"
+      ]
+     },
+     "report": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.qa_sync",
+   "description_fr": "QA sync P0-3 : cuts planifiés vs grille beats (music_offset_s = temps musique à 0 timeline, demi-beats optionnels) et vs cuts réels détectés dans le rendu (render_file confiné racine, détection de scènes appariée au plus proche). Écarts ms/frames max/moyenne, verdict ±1 frame (tolerance_frames), détections extra rapportées. beats_s et/ou render_file requis.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "planned_cuts_s": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2000,
+      "items": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 86400
+      }
+     },
+     "beats_s": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10000,
+      "items": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 86400
+      }
+     },
+     "render_file": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     },
+     "fps": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 240,
+      "default": 30
+     },
+     "music_offset_s": {
+      "type": "number",
+      "minimum": -3600,
+      "maximum": 3600
+     },
+     "include_half_beats": {
+      "type": "boolean"
+     },
+     "tolerance_frames": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 30
+     },
+     "match_window_ms": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 5000
+     },
+     "scene_threshold": {
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 0.99
+     },
+     "crop_center_square": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "planned_cuts_s"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "schema": {
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "pass",
+       "warn",
+       "fail"
+      ]
+     },
+     "fps": {
+      "type": "number"
+     },
+     "planned_vs_beats": {
+      "type": "object"
+     },
+     "planned_vs_render": {
+      "type": "object"
+     },
+     "warnings": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.render_batch_create",
+   "description_fr": "Lot de rendus (1 à 8 presets du catalogue fermé, mêmes paramètres que render_create par item) démarrés comme jobs persistants après une seule approbation renforcée portant sur le lot exact ; suivre chaque job avec job_status, annuler avec job_cancel. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+       "type": "object",
+       "properties": {
+        "preset_id": {
+         "type": "string",
+         "enum": [
+          "yourcut-youtube-1080p",
+          "yourcut-youtube-4k",
+          "yourcut-shorts",
+          "yourcut-tiktok",
+          "yourcut-reels",
+          "yourcut-master-prores",
+          "yourcut-apercu-rapide",
+          "shorts-1080x1920",
+          "youtube-1080p",
+          "youtube-4k",
+          "proxy-540p"
+         ]
+        },
+        "timeline_id": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 128,
+         "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+        },
+        "width": {
+         "type": "integer",
+         "minimum": 16,
+         "maximum": 7680
+        },
+        "height": {
+         "type": "integer",
+         "minimum": 16,
+         "maximum": 7680
+        },
+        "fps_num": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 1000
+        },
+        "fps_den": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 1000
+        },
+        "crf": {
+         "type": "integer",
+         "minimum": 12,
+         "maximum": 32
+        },
+        "include_before_after": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "preset_id"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "items",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "jobs": {
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.render_estimate_size",
+   "description_fr": "Estimation de taille d'export depuis le débit du preset (duration_ms ou project_id, exactement un des deux).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "preset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "duration_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400000
+     },
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "width": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 7680
+     },
+     "height": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 7680
+     },
+     "fps": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 240,
+      "default": 30
+     }
+    },
+    "required": [
+     "preset_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "preset_id": {
+      "type": "string"
+     },
+     "estimated_bytes": {
+      "type": "integer"
+     },
+     "assumptions_fr": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.render_estimate_time",
+   "description_fr": "Intervalle de temps de rendu estimé, modèle non calibré déclaré (duration_ms ou project_id, exactement un).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "preset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "duration_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400000
+     },
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "width": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 7680
+     },
+     "height": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 7680
+     },
+     "fps": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 240,
+      "default": 30
+     }
+    },
+    "required": [
+     "preset_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "preset_id": {
+      "type": "string"
+     },
+     "estimated_seconds_min": {
+      "type": "number"
+     },
+     "estimated_seconds_max": {
+      "type": "number"
+     },
+     "calibrated": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.render_status",
+   "description_fr": "État des rendus connus du bundle (aucun rendu lancé).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "render_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     },
+     "renders": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.template_list",
+   "description_fr": "Catalogue réel des templates motion Quantum (validé).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "category": {
+      "type": "string",
+      "enum": [
+       "lower-third",
+       "outro",
+       "title"
+      ]
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "templates": {
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.template_render_create",
+   "description_fr": "Rend un template motion du catalogue fermé (template_list) en PNG statique état final (formes + textes validés contre les props du template, format landscape_16_9/portrait_9_16/square_1_1) publié dans le bundle. L'animation ressort n'est pas rendue : image fixe déclarée. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "template_id": {
+      "type": "string",
+      "enum": [
+       "title-royal-center",
+       "title-royal-chapter",
+       "lower-third-royal-glass",
+       "lower-third-royal-pill",
+       "outro-royal-cta",
+       "outro-royal-credits"
+      ]
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "landscape_16_9",
+       "portrait_9_16",
+       "square_1_1"
+      ]
+     },
+     "width": {
+      "type": "integer",
+      "minimum": 320,
+      "maximum": 3840
+     },
+     "texts": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 128,
+         "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+        },
+        "value": {
+         "type": "string",
+         "maxLength": 500
+        }
+       },
+       "required": [
+        "name",
+        "value"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "template_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "artifact": {
+      "type": "object"
+     },
+     "measurements": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.text_update",
+   "description_fr": "Crée/modifie (action=set : track_id, start_ms, end_ms, text, template_id/position optionnels en enums fermés) ou retire (action=remove) un titre/texte à l'écran (opérations core text.set/text.remove, section texts du bundle ; chevauchement sur la même piste refusé). Exige un plan approuvé par l'utilisateur (plan_preview avec l'opération text.set/text.remove exacte, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key. Rendu local : titre incrusté (title_render, style fermé du template).",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "action": {
+      "type": "string",
+      "enum": [
+       "set",
+       "remove"
+      ]
+     },
+     "text_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "track_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "start_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "end_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+     },
+     "template_id": {
+      "type": "string",
+      "enum": [
+       "title-royal-center",
+       "title-royal-chapter",
+       "lower-third-royal-glass",
+       "lower-third-royal-pill",
+       "outro-royal-cta",
+       "outro-royal-credits"
+      ]
+     },
+     "position": {
+      "type": "string",
+      "enum": [
+       "center",
+       "lower_third",
+       "top"
+      ]
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "action",
+     "text_id",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "result_revision": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.thumbnail_generate",
+   "description_fr": "Miniature PNG extraite d'un asset vidéo du projet à at_ms (moteur previews du dépôt, largeur bornée), publiée dans le bundle avec id + sha256. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "at_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "width": {
+      "type": "integer",
+      "minimum": 90,
+      "maximum": 2160
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id",
+     "at_ms",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "artifact": {
+      "type": "object"
+     },
+     "at_s": {
+      "type": "number"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.timeline_apply_operations",
+   "description_fr": "Applique un lot atomique d'opérations de timeline (un seul pas d'undo). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "operations": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1000,
+      "items": {
+       "oneOf": [
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "audio.set_gain"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "gain_db": {
+             "type": "number",
+             "minimum": -60,
+             "maximum": 12
+            }
+           },
+           "required": [
+            "clip_id",
+            "gain_db"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "caption.remove"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "caption_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "caption_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "caption.set"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "caption_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "start_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "end_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "text": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 500
+            }
+           },
+           "required": [
+            "caption_id",
+            "end_ms",
+            "start_ms",
+            "text"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "clip.add"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "track_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "asset_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "start_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "duration_ms": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 86400000
+            },
+            "source_in_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "source_duration_ms": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 86400000
+            },
+            "speed_num": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 1000
+            },
+            "speed_den": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 1000
+            },
+            "audio_only": {
+             "type": "boolean"
+            }
+           },
+           "required": [
+            "asset_id",
+            "clip_id",
+            "duration_ms",
+            "start_ms",
+            "track_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "clip.move"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "track_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "start_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            }
+           },
+           "required": [
+            "clip_id",
+            "start_ms",
+            "track_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "clip.remove"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "clip_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "clip.set_speed"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "speed_num": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 1000
+            },
+            "speed_den": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 1000
+            }
+           },
+           "required": [
+            "clip_id",
+            "speed_den",
+            "speed_num"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "clip.split"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "new_clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "at_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            }
+           },
+           "required": [
+            "at_ms",
+            "clip_id",
+            "new_clip_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "clip.trim"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "start_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "duration_ms": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 86400000
+            },
+            "source_in_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "source_duration_ms": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 86400000
+            }
+           },
+           "required": [
+            "clip_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "effect.add"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "effect_kind": {
+             "type": "string",
+             "enum": [
+              "blur",
+              "color",
+              "fade_in",
+              "fade_out",
+              "flash",
+              "punch_zoom",
+              "reframe_fill",
+              "rotation",
+              "shake",
+              "subject_track",
+              "velocity_curve",
+              "whip",
+              "zoom"
+             ]
+            },
+            "intensity": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "preset": {
+             "type": "string",
+             "enum": [
+              "nlox_shake_medium",
+              "nlox_shake_small",
+              "nlox_punch_drop",
+              "nlox_punch_small",
+              "nlox_velocity_u",
+              "nlox_reframe_blur"
+             ]
+            },
+            "amplitude_px": {
+             "type": "number",
+             "minimum": 0.5,
+             "maximum": 120
+            },
+            "frequency_hz": {
+             "type": "number",
+             "minimum": 1,
+             "maximum": 30
+            },
+            "decay": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 30
+            },
+            "seed": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 999999
+            },
+            "peak_pct": {
+             "type": "number",
+             "minimum": 0.5,
+             "maximum": 150
+            },
+            "speed_from": {
+             "type": "number",
+             "minimum": 0.125,
+             "maximum": 4
+            },
+            "speed_to": {
+             "type": "number",
+             "minimum": 0.125,
+             "maximum": 4
+            },
+            "speed_mid": {
+             "type": "number",
+             "minimum": 0.125,
+             "maximum": 4
+            },
+            "curve": {
+             "type": "string",
+             "enum": [
+              "linear",
+              "u",
+              "ease_in",
+              "ease_out",
+              "ease_in_out"
+             ]
+            },
+            "reframe_mode": {
+             "type": "string",
+             "enum": [
+              "fill",
+              "blur_fill"
+             ]
+            },
+            "blur_sigma": {
+             "type": "number",
+             "minimum": 1,
+             "maximum": 100
+            },
+            "focal_x": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "focal_y": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            }
+           },
+           "required": [
+            "clip_id",
+            "effect_id",
+            "effect_kind",
+            "intensity"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "effect.remove"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "effect_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "keyframe.remove"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "property": {
+             "type": "string",
+             "enum": [
+              "gain_db",
+              "intensity",
+              "opacity",
+              "rotation",
+              "scale",
+              "x",
+              "y"
+             ]
+            },
+            "at_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            }
+           },
+           "required": [
+            "at_ms",
+            "clip_id",
+            "effect_id",
+            "property"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "keyframe.set"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "property": {
+             "type": "string",
+             "enum": [
+              "gain_db",
+              "intensity",
+              "opacity",
+              "rotation",
+              "scale",
+              "x",
+              "y"
+             ]
+            },
+            "at_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "value": {
+             "type": "number",
+             "minimum": -360,
+             "maximum": 360
+            },
+            "interpolation": {
+             "type": "string",
+             "enum": [
+              "linear",
+              "hold",
+              "bezier"
+             ]
+            }
+           },
+           "required": [
+            "at_ms",
+            "clip_id",
+            "effect_id",
+            "property",
+            "value"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "text.remove"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "text_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "text_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "text.set"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "text_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "track_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "start_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "end_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "text": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 500
+            },
+            "template_id": {
+             "type": "string",
+             "enum": [
+              "lower-third-royal-glass",
+              "lower-third-royal-pill",
+              "outro-royal-credits",
+              "outro-royal-cta",
+              "title-royal-center",
+              "title-royal-chapter"
+             ]
+            },
+            "position": {
+             "type": "string",
+             "enum": [
+              "center",
+              "lower_third",
+              "top"
+             ]
+            },
+            "reveal": {
+             "type": "string",
+             "enum": [
+              "word_by_word",
+              "pop"
+             ]
+            },
+            "reveal_frames": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 120
+            },
+            "opacity": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "pop_frames": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 120
+            },
+            "pop_scale": {
+             "type": "number",
+             "minimum": 0.1,
+             "maximum": 2
+            },
+            "pop_overshoot": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 0.5
+            },
+            "pop_easing": {
+             "type": "string",
+             "enum": [
+              "linear",
+              "ease_in",
+              "ease_out",
+              "ease_in_out"
+             ]
+            }
+           },
+           "required": [
+            "end_ms",
+            "start_ms",
+            "text",
+            "text_id",
+            "track_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "transition.remove"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "transition_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "transition_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "transition.set"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "transition_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "from_clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "to_clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "transition_kind": {
+             "type": "string",
+             "enum": [
+              "crossfade",
+              "cut",
+              "dip_to_color",
+              "fade_to_black",
+              "fade_to_white",
+              "slide",
+              "wipe",
+              "zoom"
+             ]
+            },
+            "duration_ms": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 86400000
+            },
+            "direction": {
+             "type": "string",
+             "enum": [
+              "left",
+              "right",
+              "up",
+              "down"
+             ]
+            }
+           },
+           "required": [
+            "duration_ms",
+            "from_clip_id",
+            "to_clip_id",
+            "transition_id",
+            "transition_kind"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        }
+       ]
+      },
+      "description": "Opérations typées {op, params} du catalogue fermé YourCut (clip.add/set_speed/split/trim/move/remove, audio.set_gain, caption.set/remove, effect.add/remove). Temps en millisecondes entières."
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "operations",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.timeline_get",
+   "description_fr": "Timeline d'un projet : pistes et clips en ticks, paginés.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "timeline_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 100
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     },
+     "timeline_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "duration_ticks": {
+      "type": "integer"
+     },
+     "tracks": {
+      "type": "array"
+     },
+     "clips": {
+      "type": "array"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.transition_catalog",
+   "description_fr": "Catalogue des transitions (bundle si présent, sinon intégré).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "category": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 100
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "source": {
+      "enum": [
+       "builtin",
+       "bundle"
+      ]
+     },
+     "entries": {
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.transition_set",
+   "description_fr": "Pose/modifie (upsert par transition_id) une transition entre deux clips adjacents de la même piste (transition.set ; direction requise ssi wipe/slide, cut => duration_ms 0, durée ≤ plus petit clip). État documentaire branché (section transitions du bundle) ; le rendu local n'applique pas encore les transitions. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "scope": "quantum:yourcut:write",
+   "approval": "plan",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "transition_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "clip_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "next_clip_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "transition_kind": {
+      "type": "string",
+      "enum": [
+       "cut",
+       "crossfade",
+       "fade_to_black",
+       "fade_to_white",
+       "dip_to_color",
+       "wipe",
+       "slide",
+       "zoom"
+      ]
+     },
+     "duration_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     },
+     "direction": {
+      "type": "string",
+      "enum": [
+       "left",
+       "right",
+       "up",
+       "down"
+      ]
+     },
+     "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     }
+    },
+    "required": [
+     "project_id",
+     "transition_id",
+     "clip_id",
+     "next_clip_id",
+     "transition_kind",
+     "duration_ms",
+     "plan_id",
+     "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.voice_synthesize",
+   "description_fr": "Synthétise une voix Kokoro prédéfinie du catalogue fermé (ff_siwis fr, af_heart/am_michael/am_adam en ; aucun clonage), WAV publié dans le bundle. Exige le provisionnement hôte YOURCUT_KOKORO_PYTHON + YOURCUT_KOKORO_MODEL_DIR (poids de l'utilisateur) : sans lui, refus engine_unavailable avant toute approbation. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 10000
+     },
+     "voice_id": {
+      "type": "string",
+      "enum": [
+       "ff_siwis",
+       "af_heart",
+       "am_michael",
+       "am_adam"
+      ]
+     },
+     "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2}(-[A-Z]{2})?$"
+     },
+     "speed": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 2
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "text",
+     "voice_id",
+     "language",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "artifact": {
+      "type": "object"
+     },
+     "measurements": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  }
+ ]
+}

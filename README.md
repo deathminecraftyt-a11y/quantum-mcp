@@ -1,8 +1,12 @@
 # Quantum MCP — module unique, compte unique, URL unique
 
-> **État honnête (2026-12-20 soir)** : serveur MCP déployé
-> (https://quantum-mcp-nlox.vercel.app/mcp, OAuth compte Quantum), **107 outils**
-> (guide obligatoire IA v1.14.0 : `ecosystem.guide`), écriture Quantum AI et
+> **État honnête (2026-12-22, branche phase B YourCut non déployée)** :
+> serveur MCP déployé (https://quantum-mcp-nlox.vercel.app/mcp, OAuth
+> compte Quantum), registre **188 outils** dont 81 `yourcut.*` (7 méta +
+> 74 montage branchés) derrière le drapeau serveur
+> `QUANTUM_YOURCUT_ACCOUNT=1`, éteint par défaut : en live drapeau éteint,
+> 107 outils et 0 `yourcut.*`. Guide obligatoire IA v1.22.0
+> (`ecosystem.guide`). Écriture Quantum AI et
 > publication Wiki-AI directe prouvées bout-en-bout, appairage + navigation
 > Quantum Search implémentés côté MCP (pilotage seulement appareil lié +
 > approbation sur l'appareil ; écran appairage/vue live app et publication de
@@ -53,6 +57,8 @@ Détail : [`docs/01-architecture-anti-suppression.md`](docs/01-architecture-anti
 | [`docs/07-deploiement-render.md`](docs/07-deploiement-render.md) | Déploiement Render (historique ; production actuelle Vercel) |
 | [`docs/08-pont-ecriture-quantum-chat.md`](docs/08-pont-ecriture-quantum-chat.md) | Pont signé MCP → Quantum Chat (conversations, envoi approuvé, image/vidéo) |
 | [`docs/09-appairage-navigation-directe-search.md`](docs/09-appairage-navigation-directe-search.md) | Appairage QR/code + navigation directe Quantum Search, vue live |
+| [`docs/14-yourcut-compte-preparation.md`](docs/14-yourcut-compte-preparation.md) | Compte YourCut phase A : scopes, client officiel, `/whoami`, derrière drapeau éteint |
+| [`docs/15-yourcut-outils-phase-b.md`](docs/15-yourcut-outils-phase-b.md) | Outils YourCut phase B : 74 branchés + 7 méta, relais appareil, CLI, guide v1.22.0, non déployé |
 | [`docs/guide-ia-obligatoire/`](docs/guide-ia-obligatoire/README.md) | Dossier obligatoire IA (même contenu que `ecosystem.guide`, anti-dérive testée) |
 
 ## Structure du module

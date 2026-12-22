@@ -1,4 +1,4 @@
-# 06 — Ajouts communautaires (guide v1.21.0)
+# 06 — Ajouts communautaires (guide v1.22.0)
 
 6 outils par projet branché, scopes du projet, CLI
 `quantum <projet> community <action>` via `cli.run`. Contrat backend
@@ -50,5 +50,6 @@ un catalogue, une publication ou une installation.
 - Installer/retirer : `approved=true` après approbation de l'ajout
   exact. Publier/retirer = élicitation exacte dans l'app IA, jamais
   « Tout accepter » session.
-- YourCut communautaire : préparation seulement, aucun outil
-  `yourcut.*` déployé, ne pas le promettre.
+- YourCut communautaire : non branché (backend non prouvé), aucun
+  `yourcut.community_*`, ne pas le promettre. Montage `yourcut.*` :
+  voir `07-yourcut-montage.md` (derrière drapeau serveur).
