@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 13 : captions max_lines/rewrap, preset conteneur/codecs WebM VP9/VP8, bounce MP3 transcodé déclaré, 2026-12-23)",
- "manifest_sha256": "sha256:0bb3802193ce13758f413b6ec40624d6e6105f58802938fad0e1706d35af46fc",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 14 : preset_create bitrate_mode vbr/cbr + passes 1/2 multipasse x264 + audio eac3, 2026-12-23)",
+ "manifest_sha256": "sha256:47ce14910b23e91d93028fa0ad1b18ca2bb2fc8bfba06b017c22d64d347a1d8c",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -5505,7 +5505,7 @@
   },
   {
    "name": "yourcut.preset_create",
-   "description_fr": "Crée un preset de livraison utilisateur (id user-*, dérivé d'un preset du catalogue fermé, surcharges bornées dont container mp4/webm/mov/mkv + video_codec h264/vp9/vp8/prores_422_hq + audio_codec aac/opus/mp3/pcm_s16le/pcm_s24le en combinaison fermée compatible — webm exige vp9/vp8 + opus, vague 13) dans le store local de la racine : listé par preset_list, utilisable par render_estimate_size/time, export_preview et le rendu réel (render_create/render_batch_create, résolution du store avant approbation et dans le job). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "description_fr": "Crée un preset de livraison utilisateur (id user-*, dérivé d'un preset du catalogue fermé, surcharges bornées dont container mp4/webm/mov/mkv + video_codec h264/vp9/vp8/prores_422_hq + audio_codec aac/opus/mp3/eac3/pcm_s16le/pcm_s24le en combinaison fermée compatible — webm exige vp9/vp8 + opus, vague 13 ; bitrate_mode vbr/cbr + passes 1/2 vague 14 : cbr = débit constant strict au video_bitrate_mbps borné (b:v=minrate=maxrate, bufsize 1 s, nal-hrd=cbr x264, refus prores), passes=2 = deux passes x264 réel exigeant cbr + h264, passlog confiné) dans le store local de la racine : listé par preset_list, utilisable par render_estimate_size/time, export_preview et le rendu réel (render_create/render_batch_create, résolution du store avant approbation et dans le job). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
@@ -5598,8 +5598,23 @@
        "aac",
        "opus",
        "mp3",
+       "eac3",
        "pcm_s16le",
        "pcm_s24le"
+      ]
+     },
+     "bitrate_mode": {
+      "type": "string",
+      "enum": [
+       "vbr",
+       "cbr"
+      ]
+     },
+     "passes": {
+      "type": "integer",
+      "enum": [
+       1,
+       2
       ]
      },
      "expected_revision": {
@@ -5708,7 +5723,7 @@
   },
   {
    "name": "yourcut.preset_list",
-   "description_fr": "Les 7 presets de livraison fermés (yourcut.export) + presets utilisateur du store local (preset_create, source=user, conteneurs mp4/webm/mov/mkv vague 13).",
+   "description_fr": "Les 7 presets de livraison fermés (yourcut.export) + presets utilisateur du store local (preset_create, source=user, conteneurs mp4/webm/mov/mkv vague 13, bitrate_mode vbr/cbr + passes 1/2 + audio eac3 vague 14 relus tels quels).",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
