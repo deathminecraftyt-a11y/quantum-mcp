@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 15/17 : color_update vibrance/shadows/midtones/highlights -1..1, import PSD/SVG, 2026-12-23)",
- "manifest_sha256": "sha256:feab9ddcb80a9f214c77892e613b0796ea7bd915382df140c41f98e314f519ac",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 18 : roues chromatiques wheel_* -1..1, correction secondaire selective_* enum fermé, qa_sync av_sync offset/dérive A/V, 2026-12-23)",
+ "manifest_sha256": "sha256:19d0d8c89c1a8a292addeb2b7b04a36762fcf55ab86e2efd3a0ad0c1da93819b",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -2360,7 +2360,7 @@
   },
   {
    "name": "yourcut.color_update",
-   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs, roues chromatiques wheel_shadows/midtones/highlights_red/green/blue -1..1, correction secondaire selective_range (enum fermé reds/yellows/greens/cyans/blues/magentas/whites/neutrals/blacks) + selective_cyan/magenta/yellow/black -1..1) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -2444,6 +2444,98 @@
       "maximum": 1.0
      },
      "highlights": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_shadows_red": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_shadows_green": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_shadows_blue": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_midtones_red": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_midtones_green": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_midtones_blue": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_highlights_red": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_highlights_green": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_highlights_blue": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "selective_range": {
+      "type": "string",
+      "enum": [
+       "blacks",
+       "blues",
+       "cyans",
+       "greens",
+       "magentas",
+       "neutrals",
+       "reds",
+       "whites",
+       "yellows"
+      ]
+     },
+     "selective_cyan": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "selective_magenta": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "selective_yellow": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "selective_black": {
       "type": "number",
       "multipleOf": 0.001,
       "minimum": -1.0,
@@ -2713,6 +2805,98 @@
       "maximum": 1.0
      },
      "highlights": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_shadows_red": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_shadows_green": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_shadows_blue": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_midtones_red": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_midtones_green": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_midtones_blue": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_highlights_red": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_highlights_green": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_highlights_blue": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "selective_range": {
+      "type": "string",
+      "enum": [
+       "blacks",
+       "blues",
+       "cyans",
+       "greens",
+       "magentas",
+       "neutrals",
+       "reds",
+       "whites",
+       "yellows"
+      ]
+     },
+     "selective_cyan": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "selective_magenta": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "selective_yellow": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "selective_black": {
       "type": "number",
       "multipleOf": 0.001,
       "minimum": -1.0,
@@ -3178,6 +3362,98 @@
       "maximum": 1.0
      },
      "highlights": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_shadows_red": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_shadows_green": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_shadows_blue": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_midtones_red": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_midtones_green": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_midtones_blue": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_highlights_red": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_highlights_green": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "wheel_highlights_blue": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "selective_range": {
+      "type": "string",
+      "enum": [
+       "blacks",
+       "blues",
+       "cyans",
+       "greens",
+       "magentas",
+       "neutrals",
+       "reds",
+       "whites",
+       "yellows"
+      ]
+     },
+     "selective_cyan": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "selective_magenta": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "selective_yellow": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "selective_black": {
       "type": "number",
       "multipleOf": 0.001,
       "minimum": -1.0,
@@ -5170,6 +5446,85 @@
              "type": "number",
              "minimum": -1,
              "maximum": 1
+            },
+            "wheel_shadows_red": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_shadows_green": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_shadows_blue": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_midtones_red": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_midtones_green": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_midtones_blue": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_highlights_red": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_highlights_green": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_highlights_blue": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "selective_range": {
+             "type": "string",
+             "enum": [
+              "reds",
+              "yellows",
+              "greens",
+              "cyans",
+              "blues",
+              "magentas",
+              "whites",
+              "neutrals",
+              "blacks"
+             ]
+            },
+            "selective_cyan": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "selective_magenta": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "selective_yellow": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "selective_black": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
             }
            },
            "required": [
@@ -7039,7 +7394,7 @@
   },
   {
    "name": "yourcut.qa_sync",
-   "description_fr": "QA sync P0-3 : cuts planifiés vs grille beats (music_offset_s = temps musique à 0 timeline, demi-beats optionnels) et vs cuts réels détectés dans le rendu (render_file confiné racine, détection de scènes appariée au plus proche). Écarts ms/frames max/moyenne, verdict ±1 frame (tolerance_frames), détections extra rapportées. beats_s et/ou render_file requis.",
+   "description_fr": "QA sync P0-3 : cuts planifiés vs grille beats (music_offset_s = temps musique à 0 timeline, demi-beats optionnels) et vs cuts réels détectés dans le rendu (render_file confiné racine, détection de scènes appariée au plus proche). Écarts ms/frames max/moyenne, verdict ±1 frame (tolerance_frames), détections extra rapportées. beats_s et/ou render_file requis. av_sync=true (render_file requis) : détection des erreurs de synchronisation A/V — offset médian audio-image et dérive ms/min mesurés (cuts vidéo vs débuts de sons), av_tolerance_ms borné 1..2000 (défaut 80).",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
@@ -7107,6 +7462,14 @@
      },
      "crop_center_square": {
       "type": "boolean"
+     },
+     "av_sync": {
+      "type": "boolean"
+     },
+     "av_tolerance_ms": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 2000
      }
     },
     "required": [
@@ -7134,6 +7497,9 @@
       "type": "object"
      },
      "planned_vs_render": {
+      "type": "object"
+     },
+     "av_sync": {
       "type": "object"
      },
      "warnings": {
@@ -8857,6 +9223,85 @@
              "maximum": 1
             },
             "highlights": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_shadows_red": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_shadows_green": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_shadows_blue": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_midtones_red": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_midtones_green": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_midtones_blue": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_highlights_red": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_highlights_green": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "wheel_highlights_blue": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "selective_range": {
+             "type": "string",
+             "enum": [
+              "reds",
+              "yellows",
+              "greens",
+              "cyans",
+              "blues",
+              "magentas",
+              "whites",
+              "neutrals",
+              "blacks"
+             ]
+            },
+            "selective_cyan": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "selective_magenta": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "selective_yellow": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "selective_black": {
              "type": "number",
              "minimum": -1,
              "maximum": 1
