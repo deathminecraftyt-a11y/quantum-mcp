@@ -223,6 +223,9 @@ function sampleValue(key, schema) {
       if (pattern.includes("[0-9a-f]{64}")) return "0".repeat(64);
       if (pattern.startsWith("^job_")) return `job_${"0".repeat(24)}`;
       if (pattern.startsWith("^art_")) return `art_${"0".repeat(24)}`;
+      // Vague 9 : publish_create accepte art_* et render_*.
+      if (pattern.startsWith("^(art|render)_"))
+        return `render_${"0".repeat(24)}`;
       if (pattern.startsWith("^user-")) return "user-exemple";
       if (key === "preset_id") return "yourcut-shorts";
       if (key === "language") return "fr";
