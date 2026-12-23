@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 23 : tone mapping tone_map/tone_map_strength, masques colorimetriques color_mask_mode/color_mask_range, 2026-12-23)",
- "manifest_sha256": "sha256:4c70d1056d264417360251279b7afa43fbe23fb4f3059121f4cce7e593f34d67",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 24 : conversion d'espace color_space_convert, livraison HDR hdr_delivery pq/hlg, livraison SDR sdr_delivery from_pq/from_hlg, 2026-12-23)",
+ "manifest_sha256": "sha256:367fc131e2f1e4310d66984d96c740804ca4f4ccb9153c2aa25b3255ec233293",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -2361,14 +2361,14 @@
   },
   {
    "name": "yourcut.color_update",
-   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs, roues chromatiques wheel_shadows/midtones/highlights_red/green/blue -1..1, correction secondaire selective_range (enum fermé reds/yellows/greens/cyans/blues/magentas/whites/neutrals/blacks) + selective_cyan/magenta/yellow/black -1..1, sélection par couleur HSL hsl_range (enum fermé reds/yellows/greens/cyans/blues/magentas) + hsl_hue_shift/hsl_saturation_shift/hsl_intensity_shift -1..1 dans la sélection seule, isolation isolate_range (même enum, autres familles désaturées), plage de luminance luma_min/luma_max 0..1 + luma_shift -1..1 dans la plage seule, correction de peau skin_strength 0..1 + skin_warmth -1..1 (masque tons chair heuristique Cb/Cr, pas détection de visage), bruit chromatique chroma_denoise 0..1, bruit temporel temporal_denoise 0..1, netteté sélective selective_sharpen 0..1 limitée à sharpen_range, tone mapping tone_map reinhard/hable/mobius + tone_map_strength 0..1, masque colorimétrique color_mask_mode off/white_black/color_gray + color_mask_range) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs, roues chromatiques wheel_shadows/midtones/highlights_red/green/blue -1..1, correction secondaire selective_range (enum fermé reds/yellows/greens/cyans/blues/magentas/whites/neutrals/blacks) + selective_cyan/magenta/yellow/black -1..1, sélection par couleur HSL hsl_range (enum fermé reds/yellows/greens/cyans/blues/magentas) + hsl_hue_shift/hsl_saturation_shift/hsl_intensity_shift -1..1 dans la sélection seule, isolation isolate_range (même enum, autres familles désaturées), plage de luminance luma_min/luma_max 0..1 + luma_shift -1..1 dans la plage seule, correction de peau skin_strength 0..1 + skin_warmth -1..1 (masque tons chair heuristique Cb/Cr, pas détection de visage), bruit chromatique chroma_denoise 0..1, bruit temporel temporal_denoise 0..1, netteté sélective selective_sharpen 0..1 limitée à sharpen_range, tone mapping tone_map reinhard/hable/mobius + tone_map_strength 0..1, masque colorimétrique color_mask_mode off/white_black/color_gray + color_mask_range, conversion d'espace color_space_convert off/bt601_to_bt709/bt709_to_bt2020/bt2020_to_bt709, livraison HDR hdr_delivery off/pq/hlg (zscale BT.2020 PQ/HLG, rendu timeline 8 bits déclaré, pas un master HDR 10 bits certifié), livraison SDR sdr_delivery off/from_pq/from_hlg vers BT.709, jamais HDR et SDR simultanés) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
-    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false
+    "openWorldHint": false,
+    "readOnlyHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2674,6 +2674,31 @@
        "yellows"
       ]
      },
+     "color_space_convert": {
+      "type": "string",
+      "enum": [
+       "bt2020_to_bt709",
+       "bt601_to_bt709",
+       "bt709_to_bt2020",
+       "off"
+      ]
+     },
+     "hdr_delivery": {
+      "type": "string",
+      "enum": [
+       "hlg",
+       "off",
+       "pq"
+      ]
+     },
+     "sdr_delivery": {
+      "type": "string",
+      "enum": [
+       "from_hlg",
+       "from_pq",
+       "off"
+      ]
+     },
      "plan_id": {
       "type": "string",
       "minLength": 1,
@@ -2716,10 +2741,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
-    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false
+    "openWorldHint": false,
+    "readOnlyHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -3165,6 +3190,31 @@
        "magentas",
        "reds",
        "yellows"
+      ]
+     },
+     "color_space_convert": {
+      "type": "string",
+      "enum": [
+       "bt2020_to_bt709",
+       "bt601_to_bt709",
+       "bt709_to_bt2020",
+       "off"
+      ]
+     },
+     "hdr_delivery": {
+      "type": "string",
+      "enum": [
+       "hlg",
+       "off",
+       "pq"
+      ]
+     },
+     "sdr_delivery": {
+      "type": "string",
+      "enum": [
+       "from_hlg",
+       "from_pq",
+       "off"
       ]
      },
      "radius": {
@@ -3405,10 +3455,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
-    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false
+    "openWorldHint": false,
+    "readOnlyHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -3854,6 +3904,31 @@
        "magentas",
        "reds",
        "yellows"
+      ]
+     },
+     "color_space_convert": {
+      "type": "string",
+      "enum": [
+       "bt2020_to_bt709",
+       "bt601_to_bt709",
+       "bt709_to_bt2020",
+       "off"
+      ]
+     },
+     "hdr_delivery": {
+      "type": "string",
+      "enum": [
+       "hlg",
+       "off",
+       "pq"
+      ]
+     },
+     "sdr_delivery": {
+      "type": "string",
+      "enum": [
+       "from_hlg",
+       "from_pq",
+       "off"
       ]
      },
      "radius": {
@@ -5074,10 +5149,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "none",
    "annotations": {
-    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": false,
-    "openWorldHint": false
+    "openWorldHint": false,
+    "readOnlyHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6041,6 +6116,31 @@
               "cyans",
               "blues",
               "magentas"
+             ]
+            },
+            "color_space_convert": {
+             "type": "string",
+             "enum": [
+              "off",
+              "bt601_to_bt709",
+              "bt709_to_bt2020",
+              "bt2020_to_bt709"
+             ]
+            },
+            "hdr_delivery": {
+             "type": "string",
+             "enum": [
+              "off",
+              "pq",
+              "hlg"
+             ]
+            },
+            "sdr_delivery": {
+             "type": "string",
+             "enum": [
+              "off",
+              "from_pq",
+              "from_hlg"
              ]
             }
            },
@@ -8978,10 +9078,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
-    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false
+    "openWorldHint": false,
+    "readOnlyHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9941,6 +10041,31 @@
               "cyans",
               "blues",
               "magentas"
+             ]
+            },
+            "color_space_convert": {
+             "type": "string",
+             "enum": [
+              "off",
+              "bt601_to_bt709",
+              "bt709_to_bt2020",
+              "bt2020_to_bt709"
+             ]
+            },
+            "hdr_delivery": {
+             "type": "string",
+             "enum": [
+              "off",
+              "pq",
+              "hlg"
+             ]
+            },
+            "sdr_delivery": {
+             "type": "string",
+             "enum": [
+              "off",
+              "from_pq",
+              "from_hlg"
              ]
             }
            },
