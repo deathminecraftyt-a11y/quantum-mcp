@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 5 : typed_preset effect_add/update, bounce QA, catalogues typed/color, 2026-12-23)",
- "manifest_sha256": "sha256:2b6cbf20530b8e4fc9b6b2a3d6f5ff5fc8a1f59b240416a0344be1994a3c6043",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 8 : probe/waveform import, ETA job_status, alias limiter, 2026-12-23)",
+ "manifest_sha256": "sha256:b22bf4afe230c7fc2ab27f3ea44d5cbc1672a7f94cd760d89c87e43a5db2b917",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -132,7 +132,7 @@
   },
   {
    "name": "yourcut.asset_probe",
-   "description_fr": "Probe stocké d'un asset, présence locale et hash vérifié.",
+   "description_fr": "Probe mesuré à l'import (ffprobe : dimensions, fps, durée, codecs, canaux, rotation/orientation, frames, animé), présence locale et hash vérifié.",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
@@ -942,7 +942,7 @@
   },
   {
    "name": "yourcut.audio_plugin_list",
-   "description_fr": "Catalogue des 32 plugins built-in SoundCraft (EQ, compresseur, gate, de-esser, reverb, delay, chorus, saturator, pitch, instruments synthé/batterie/sampler) avec chaque paramètre id/min/max/défaut/unité. Lecture.",
+   "description_fr": "Catalogue des 32 plugins built-in SoundCraft (EQ, compresseur, gate, de-esser, reverb, delay, chorus, saturator, pitch, instruments synthé/batterie/sampler) avec chaque paramètre id/min/max/défaut/unité ; alias documenté limiter = maximizer (brickwall). Lecture.",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
@@ -968,6 +968,9 @@
      },
      "total": {
       "type": "integer"
+     },
+     "aliases": {
+      "type": "object"
      }
     },
     "additionalProperties": true
@@ -1515,7 +1518,7 @@
   },
   {
    "name": "yourcut.audio_waveform",
-   "description_fr": "Peaks de forme d'onde stockés, réduits à buckets ; waveform_unavailable si aucun, jamais de décodage en lecture.",
+   "description_fr": "Peaks de forme d'onde générés à l'import (décodage borné) ou stockés, réduits à buckets ; waveform_unavailable si aucun, jamais de décodage en lecture.",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
@@ -3746,7 +3749,7 @@
   },
   {
    "name": "yourcut.job_status",
-   "description_fr": "État d'un job local : statut, progression 0..1, message, résultat ou erreur typée.",
+   "description_fr": "État d'un job local : statut, progression 0..1, message, eta_s honnête (extrapolée si progression mesurable, sinon null + eta_basis), résultat ou erreur typée.",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
