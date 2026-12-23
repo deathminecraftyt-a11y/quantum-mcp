@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 24 : conversion d'espace color_space_convert, livraison HDR hdr_delivery pq/hlg, livraison SDR sdr_delivery from_pq/from_hlg, 2026-12-23)",
- "manifest_sha256": "sha256:367fc131e2f1e4310d66984d96c740804ca4f4ccb9153c2aa25b3255ec233293",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 25 : pellicule film_look/film_grain_*/film_flicker_*/light_leak_*, debreath_strength, 2026-12-23)",
+ "manifest_sha256": "sha256:b26c6c2ed1471164a0b4f1056ea8df2324c4b030b959722b8c194387ebf9f8e5",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -487,7 +487,7 @@
   },
   {
    "name": "yourcut.audio_dialogue_restore_create",
-   "description_fr": "Restauration dialogue réelle (passe-haut, anti-hum 50/60 Hz, déclick, réduction de bruit spectrale, limiteur ; moteur ffmpeg du dépôt), WAV publié dans le bundle avec mesures avant/après. Fenêtres bruit/voix détectées sur la durée réelle (ou explicites noise_window_*/voice_window_*) et renvoyées dans measurements. Artefact WAV détaché (exports/) : pas posé sur la timeline ni enregistré comme asset. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "description_fr": "Restauration dialogue réelle (passe-haut, anti-hum 50/60 Hz, déclick, réduction de bruit spectrale, limiteur, suppression du souffle debreath_strength 0..1 par gate borné entre phrases ; moteur ffmpeg du dépôt), WAV publié dans le bundle avec mesures avant/après. Fenêtres bruit/voix détectées sur la durée réelle (ou explicites noise_window_*/voice_window_*) et renvoyées dans measurements. Artefact WAV détaché (exports/) : pas posé sur la timeline ni enregistré comme asset. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
@@ -539,6 +539,11 @@
      },
      "leveler": {
       "type": "boolean"
+     },
+     "debreath_strength": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
      },
      "noise_window_start_s": {
       "type": "number",
@@ -2361,7 +2366,7 @@
   },
   {
    "name": "yourcut.color_update",
-   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs, roues chromatiques wheel_shadows/midtones/highlights_red/green/blue -1..1, correction secondaire selective_range (enum fermé reds/yellows/greens/cyans/blues/magentas/whites/neutrals/blacks) + selective_cyan/magenta/yellow/black -1..1, sélection par couleur HSL hsl_range (enum fermé reds/yellows/greens/cyans/blues/magentas) + hsl_hue_shift/hsl_saturation_shift/hsl_intensity_shift -1..1 dans la sélection seule, isolation isolate_range (même enum, autres familles désaturées), plage de luminance luma_min/luma_max 0..1 + luma_shift -1..1 dans la plage seule, correction de peau skin_strength 0..1 + skin_warmth -1..1 (masque tons chair heuristique Cb/Cr, pas détection de visage), bruit chromatique chroma_denoise 0..1, bruit temporel temporal_denoise 0..1, netteté sélective selective_sharpen 0..1 limitée à sharpen_range, tone mapping tone_map reinhard/hable/mobius + tone_map_strength 0..1, masque colorimétrique color_mask_mode off/white_black/color_gray + color_mask_range, conversion d'espace color_space_convert off/bt601_to_bt709/bt709_to_bt2020/bt2020_to_bt709, livraison HDR hdr_delivery off/pq/hlg (zscale BT.2020 PQ/HLG, rendu timeline 8 bits déclaré, pas un master HDR 10 bits certifié), livraison SDR sdr_delivery off/from_pq/from_hlg vers BT.709, jamais HDR et SDR simultanés) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs, roues chromatiques wheel_shadows/midtones/highlights_red/green/blue -1..1, correction secondaire selective_range (enum fermé reds/yellows/greens/cyans/blues/magentas/whites/neutrals/blacks) + selective_cyan/magenta/yellow/black -1..1, sélection par couleur HSL hsl_range (enum fermé reds/yellows/greens/cyans/blues/magentas) + hsl_hue_shift/hsl_saturation_shift/hsl_intensity_shift -1..1 dans la sélection seule, isolation isolate_range (même enum, autres familles désaturées), plage de luminance luma_min/luma_max 0..1 + luma_shift -1..1 dans la plage seule, correction de peau skin_strength 0..1 + skin_warmth -1..1 (masque tons chair heuristique Cb/Cr, pas détection de visage), bruit chromatique chroma_denoise 0..1, bruit temporel temporal_denoise 0..1, netteté sélective selective_sharpen 0..1 limitée à sharpen_range, tone mapping tone_map reinhard/hable/mobius + tone_map_strength 0..1, masque colorimétrique color_mask_mode off/white_black/color_gray + color_mask_range, conversion d'espace color_space_convert off/bt601_to_bt709/bt709_to_bt2020/bt2020_to_bt709, livraison HDR hdr_delivery off/pq/hlg (zscale BT.2020 PQ/HLG, rendu timeline 8 bits déclaré, pas un master HDR 10 bits certifié), livraison SDR sdr_delivery off/from_pq/from_hlg vers BT.709, jamais HDR et SDR simultanés, simulation pellicule film_look off/warm_stock/cool_stock/noir_stock (simulation déclarée, pas une émulation de stock certifiée), grain film_grain_strength 0..1 + film_grain_mode mono/color, scintillement film_flicker_strength 0..1, fuite de lumière light_leak_strength 0..1 + light_leak_side left/right/top) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -2697,6 +2702,48 @@
        "from_hlg",
        "from_pq",
        "off"
+      ]
+     },
+     "film_look": {
+      "type": "string",
+      "enum": [
+       "cool_stock",
+       "noir_stock",
+       "off",
+       "warm_stock"
+      ]
+     },
+     "film_grain_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "film_grain_mode": {
+      "type": "string",
+      "enum": [
+       "color",
+       "mono"
+      ]
+     },
+     "film_flicker_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "light_leak_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "light_leak_side": {
+      "type": "string",
+      "enum": [
+       "left",
+       "right",
+       "top"
       ]
      },
      "plan_id": {
@@ -3215,6 +3262,48 @@
        "from_hlg",
        "from_pq",
        "off"
+      ]
+     },
+     "film_look": {
+      "type": "string",
+      "enum": [
+       "cool_stock",
+       "noir_stock",
+       "off",
+       "warm_stock"
+      ]
+     },
+     "film_grain_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "film_grain_mode": {
+      "type": "string",
+      "enum": [
+       "color",
+       "mono"
+      ]
+     },
+     "film_flicker_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "light_leak_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "light_leak_side": {
+      "type": "string",
+      "enum": [
+       "left",
+       "right",
+       "top"
       ]
      },
      "radius": {
@@ -3929,6 +4018,48 @@
        "from_hlg",
        "from_pq",
        "off"
+      ]
+     },
+     "film_look": {
+      "type": "string",
+      "enum": [
+       "cool_stock",
+       "noir_stock",
+       "off",
+       "warm_stock"
+      ]
+     },
+     "film_grain_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "film_grain_mode": {
+      "type": "string",
+      "enum": [
+       "color",
+       "mono"
+      ]
+     },
+     "film_flicker_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "light_leak_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "light_leak_side": {
+      "type": "string",
+      "enum": [
+       "left",
+       "right",
+       "top"
       ]
      },
      "radius": {
@@ -6141,6 +6272,45 @@
               "off",
               "from_pq",
               "from_hlg"
+             ]
+            },
+            "film_look": {
+             "type": "string",
+             "enum": [
+              "off",
+              "warm_stock",
+              "cool_stock",
+              "noir_stock"
+             ]
+            },
+            "film_grain_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "film_grain_mode": {
+             "type": "string",
+             "enum": [
+              "mono",
+              "color"
+             ]
+            },
+            "film_flicker_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "light_leak_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "light_leak_side": {
+             "type": "string",
+             "enum": [
+              "left",
+              "right",
+              "top"
              ]
             }
            },
@@ -10066,6 +10236,45 @@
               "off",
               "from_pq",
               "from_hlg"
+             ]
+            },
+            "film_look": {
+             "type": "string",
+             "enum": [
+              "off",
+              "warm_stock",
+              "cool_stock",
+              "noir_stock"
+             ]
+            },
+            "film_grain_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "film_grain_mode": {
+             "type": "string",
+             "enum": [
+              "mono",
+              "color"
+             ]
+            },
+            "film_flicker_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "light_leak_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "light_leak_side": {
+             "type": "string",
+             "enum": [
+              "left",
+              "right",
+              "top"
              ]
             }
            },
