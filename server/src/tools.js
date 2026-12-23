@@ -396,11 +396,11 @@ function communityToolDefs() {
 TOOLS.push(...communityToolDefs());
 
 // YourCut (phase B, yourcut-tools.js) : 7 outils méta (statut/capacités/
-// appairage) + 74 outils branchés dispatchés vers l'appareil lié.
+// appairage) + 83 outils branchés dispatchés vers l'appareil lié.
 // Présents dans le registre, mais app.js ne les liste/appelle que si le
 // surface activée par défaut (kill-switch =0 ;
 // défaut) ; cli.catalog/cli.run appliquent le même garde via ctx.
-// voice_generate/render_create/export_interchange absents (non branchés).
+// inclut SoundCraft DAW + voice_generate/render_create/export_interchange.
 TOOLS.push(...yourcutToolDefs());
 // Correctifs registre zone A (audit 2026-12-23) sur les définitions
 // YourCut importées : la source data/yourcut-tools.json reste à aligner
@@ -424,13 +424,13 @@ TOOLS.push(...yourcutToolDefs());
   };
   patchDesc("yourcut.export_preview",
     "Le rendu réel reste render_create approuvé.",
-    "Le rendu réel passe par yourcut.render_batch_create approuvé (1 item = rendu unique, voie canonique ; render_create n'existe pas). Attention : le rendu local n'applique pas encore les transitions (transitions_not_applied).");
+    "Le rendu réel passe par yourcut.render_create approuvé (rendu unique) ou yourcut.render_batch_create (lot). Attention : le rendu local n'applique pas encore les transitions (transitions_not_applied).");
   patchDesc("yourcut.job_start",
     "passer par l'outil dédié approuvé (render_create)",
-    "passer par l'outil dédié approuvé yourcut.render_batch_create (1 item = rendu unique ; render_create n'existe pas)");
+    "passer par l'outil dédié approuvé yourcut.render_create (ou render_batch_create pour un lot)");
   patchDesc("yourcut.render_batch_create",
     "Lot de rendus (1 à 8 presets du catalogue fermé, mêmes paramètres que render_create par item)",
-    "yourcut.render_batch_create : lot de rendus (1 à 8 presets du catalogue fermé) — voie canonique du rendu timeline, 1 item = rendu unique (render_create n'existe pas, ne le promets jamais). Attention : le rendu local n'applique pas encore les transitions, le résultat porte transitions_not_applied. Jobs");
+    "yourcut.render_batch_create : lot de rendus (1 à 8 presets du catalogue fermé) ; rendu unique = yourcut.render_create. Attention : le rendu local n'applique pas encore les transitions, le résultat porte transitions_not_applied. Jobs");
 }
 
 // Schémas de sortie détaillés, défauts réels et exemples de propriétés
@@ -2085,8 +2085,8 @@ async function runYourcutTool(name, args, ctx) {
         device_linked: deviceState.device_linked,
         devices_count: deviceState.devices.length,
         note: deviceState.device_linked
-          ? "Appareil lié : les 74 outils branchés dispatchent vers YourCut (approbations sur l'appareil)."
-          : "Aucun appareil lié : yourcut.pairing_start puis code saisi dans YourCut. Rendu timeline : yourcut.render_batch_create (1 item = rendu unique, voie canonique). voice_generate/render_create/export_interchange non branchés, absents.",
+          ? "Appareil lié : les 83 outils branchés dispatchent vers YourCut (approbations sur l'appareil)."
+          : "Aucun appareil lié : yourcut.pairing_start puis code saisi dans YourCut. Rendu timeline : yourcut.render_create (unique) ou render_batch_create (lot) ; audio pro SoundCraft : audio_session_*.",
       };
     case "yourcut.capabilities":
       return {
@@ -2095,13 +2095,13 @@ async function runYourcutTool(name, args, ctx) {
         excluded_not_wired: [...YOURCUT_EXCLUDED_NOT_WIRED],
         hard_blocks: [
           "aucun shell, aucun dispatch brut (command_run/ui_*/shell refusés)",
-          "voice_generate, render_create, export_interchange non branchés : absents de tools/list (rendu = yourcut.render_batch_create, 1 item = rendu unique)",
+          "communauté yourcut.* non branchée (backend non prouvé) ; voice_generate exige un hôte provisionné (refus typé sinon)",
           "communauté yourcut.* non branchée (backend non prouvé)",
           "scope ≠ approbation : plan/enhanced approuvés sur l'appareil, jamais par l'IA",
           "médias et projets restent sur l'appareil lié, aucun envoi serveur par défaut",
         ],
         device_linked: deviceState.device_linked,
-        note: "74 outils branchés dispatchés vers l'appareil lié ; sans appareil, device_not_linked honnête.",
+        note: "83 outils branchés dispatchés vers l'appareil lié ; sans appareil, device_not_linked honnête.",
       };
     case "yourcut.device_status":
       return svc && ctx.subject ? deviceState

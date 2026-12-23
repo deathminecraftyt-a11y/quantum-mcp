@@ -428,10 +428,11 @@ test("phase B surface activée : tools/list yourcut filtré par scope, exclus ab
     granted: "quantum:yourcut:read quantum:yourcut:write",
   });
   const writeTools = await listTools(app, write.tokens.access_token);
-  assert.equal(writeTools.filter((n) => n.startsWith("yourcut.")).length, 81);
-  for (const absent of ["yourcut.voice_generate", "yourcut.render_create",
-                        "yourcut.export_interchange", "yourcut.community_catalog"])
-    assert.ok(!writeTools.includes(absent), absent);
+  assert.equal(writeTools.filter((n) => n.startsWith("yourcut.")).length, 90);
+  for (const present of ["yourcut.voice_generate", "yourcut.render_create",
+                        "yourcut.export_interchange", "yourcut.audio_session_update"])
+    assert.ok(writeTools.includes(present), present);
+  assert.ok(!writeTools.includes("yourcut.community_catalog"));
   const read = await nativeFlow(app, {
     scope: "quantum:yourcut:read", granted: "quantum:yourcut:read",
   });
@@ -538,7 +539,7 @@ test("révocation access seul puis refresh web : whoami 401", async () => {
   assert.equal((await whoami(app, next.access_token)).status, 401);
 });
 
-test("full (client IA) inclut yourcut en effectif + 81 outils yourcut (activation A+B)", async () => {
+test("full (client IA) inclut yourcut en effectif + 90 outils yourcut (activation A+B)", async () => {
   const app = makeApp();
   const reg = await postJson(app, "/register", {
     redirect_uris: ["https://client.example/callback"], client_name: "Client IA",
@@ -558,8 +559,8 @@ test("full (client IA) inclut yourcut en effectif + 81 outils yourcut (activatio
   assert.ok(effective.includes("quantum:yourcut:read"), JSON.stringify(effective));
   assert.ok(effective.includes("quantum:yourcut:write"), JSON.stringify(effective));
   const list = await call("tools/list", {});
-  assert.equal(list.result.tools.filter((t) => t.name.startsWith("yourcut.")).length, 81);
-  assert.equal(list.result.tools.length, 188);
+  assert.equal(list.result.tools.filter((t) => t.name.startsWith("yourcut.")).length, 90);
+  assert.equal(list.result.tools.length, 197);
   // GET /whoami : scopes exacts du token (full), le client natif le refuse.
   assert.deepEqual(JSON.parse((await whoami(app, tokens.access_token)).body).scopes,
     ["quantum:full"]);

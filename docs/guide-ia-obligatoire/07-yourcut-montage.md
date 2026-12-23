@@ -1,19 +1,21 @@
-# 07 — YourCut AI montage (guide v1.23.0)
+# 07 — YourCut AI montage (guide v1.24.0)
 
 Surface **activée par défaut** (feu vert Nlox 2026-12-22 ; kill-switch
 serveur `QUANTUM_YOURCUT_ACCOUNT=0`) : si `tools/list` n'expose aucun
 `yourcut.*`, le scope `quantum:yourcut:read|write` n'est pas accordé
 ou le kill-switch est posé — ne la promets pas. `tools/list` fait foi.
 
-7 outils méta + 74 outils de montage **branchés** dispatchés vers
+7 outils méta + 83 outils de montage **branchés** dispatchés vers
 l'appareil YourCut lié au compte Quantum (relais sortant poll/result,
 projets et médias sur l'appareil). Sans appareil lié :
 `status=device_not_linked`, rien lu ni modifié, rien inventé.
 
-**Non branchés, absents de `tools/list`, jamais promis** :
-`yourcut.voice_generate`, `yourcut.render_create`,
-`yourcut.export_interchange`, et la communauté `yourcut.community_*`
-(backend non prouvé).
+**Branchés** : SoundCraft DAW (`audio_session_*`, `audio_plugin_list`,
+`audio_command_list`, `audio_bounce_create`) et
+`yourcut.voice_generate` / `yourcut.render_create` /
+`yourcut.export_interchange` en approbation renforcée.
+**Non branchée, absente de `tools/list`, jamais promise** : la
+communauté `yourcut.community_*` (backend non prouvé).
 
 ## Méta (état, capacités, appairage)
 
@@ -36,6 +38,9 @@ Dispatch `pending` : suivre `yourcut.command_status`, jamais redispatched.
 - `yourcut.asset_probe` — Probe stocké d'un asset, présence locale et hash vérifié.
 - `yourcut.asset_scene_list` — Scènes et meilleurs segments animés d'un asset vidéo pour montage IA, JSON compact : cuts, durée, mouvement, freeze, texte/UI suspect, popup de fin exclu avec raison, meilleurs segments source_in/out classés par score. Source jamais modifiée ni envoyée. Exactement un de file (confiné racine) ou project_id+asset_id.
 - `yourcut.audio_meter_list` — Mètres audio mesurés sur un asset audio/vidéo du projet (fenêtre start_ms/duration_ms optionnelle) : pic et RMS par canal et global (ffmpeg astats), facteur de crête, DC offset, loudness intégrée LUFS / true peak / LRA (loudnorm mesurée). Lecture seule, aucun fichier produit ; silence = valeurs nulles déclarées, jamais inventées.
+- `yourcut.audio_command_list` — Catalogue complet du moteur SoundCraft (524 commandes, lecture) + opérations typées exécutables via audio_session_update. Aucun id libre n'est exécutable.
+- `yourcut.audio_plugin_list` — Catalogue des 32 plugins built-in SoundCraft (EQ, compresseur, gate, de-esser, reverb, delay, chorus, saturator, pitch, instruments synthé/batterie/sampler) avec chaque paramètre id/min/max/défaut/unité. Lecture.
+- `yourcut.audio_session_get` — Session audio SoundCraft du projet (pistes, clips, inserts, sends, tempo, marqueurs) ou exists=false. Lecture seule.
 - `yourcut.audio_waveform` — Peaks de forme d'onde stockés, réduits à buckets ; waveform_unavailable si aucun, jamais de décodage en lecture.
 - `yourcut.captions_get` — Pistes de sous-titres et cues en ticks, paginés par piste.
 - `yourcut.color_scope_list` — Scopes numériques mesurés sur une image d'un asset vidéo/image du projet à at_ms (extraction en mémoire, aucun fichier produit) : niveaux par canal, histogramme 32 cases, waveform/parade par colonnes, vectorscope (Cb/Cr, saturation, teintes). Échantillon réduit à 320 px de large, déclaré dans la réponse.
@@ -134,3 +139,9 @@ approbations appareil). Exemple : `quantum yourcut project-list`.
 - `tool_not_available` : outil non branché, refus typé, aucun faux succès.
 - `unsupported_action` : capacité non annoncée par l'appareil lié.
 - `insufficient_scope` : scope `quantum:yourcut:*` manquant, reconnecter.
+- `yourcut.audio_bounce_create` (approbation enhanced) — Bounce SoundCraft du mix ou des stems (wav/aiff/flac, loudness_preset shorts-youtube|podcast|broadcast-ebu-r128 = -14 LUFS Shorts/YouTube), artefacts publiés dans le bundle avec LUFS/true-peak mesurés par le moteur. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.audio_session_create` (approbation enhanced) — Crée la session DAW SoundCraft du projet (multipiste, sample_rate/bit_depth). replace=true recrée et perd la session actuelle. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.audio_session_update` (approbation enhanced) — Édition pro musique/son SoundCraft : lot ordonné d'opérations typées appliqué en une approbation. kinds: track_create{track_kind audio|aux|master|midi|instrument|vca|folder,name,format,instrument}, track_mix{track_id,volume_db,pan,mute,solo}, track_input{track_id,input}, bus_create{name,format}, clip_import{asset_id,track_id,at_s}, clip_gain{clip_id,gain_db}, fade_create{clip_id,side in|out,length_samples,shape}, insert_create{track_id,slot,plugin_id,params}, insert_update{track_id,slot,params}, insert_delete{track_id,slot}, send_create{track_id,slot,bus,level_db,pre_fader}, send_update{track_id,slot,level_db}, automation_set{track_id,param,at_samples,value}, tempo_set{bpm,at_s}, marker_create{name,at_s}, midi_clip_create{track_id,start_samples,length_samples}, midi_note_create{clip_id,pitch,start_ticks,length_ticks,velocity,channel}, process_apply{process normalize|reverse|invert|gain|duplicate|time_stretch|pitch_shift|varispeed|speed_ramp|signal_generator|<plugin_id>,clip_id,params}, undo, redo. Ids piste/clip = ceux retournés par audio_session_get / engine_commands, jamais devinés. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.export_interchange` (approbation enhanced) — Exporte un fichier d'échange (OTIO/EDL/FCPXML/SRT/VTT) dans le bundle (exports/), avec rapport de pertes obligatoire dans le résultat (id + hash, jamais de chemin ni de contenu). Approbation renforcée par approval_request_id, comme render_create.
+- `yourcut.render_create` (approbation enhanced) — Lance un rendu vidéo local de la timeline (preset du catalogue fermé, CRF recommandé par défaut ou crf borné 12-32, loudnorm deux passes, QA loudness/débit/décodage, aperçu avant/après sauf include_before_after=false). Approbation renforcée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = job persistant démarré (suivre avec job_status, annuler avec job_cancel). L'artefact est publié dans le bundle (exports/) seulement après QA structurelle ; le résultat donne id + hash, jamais de chemin.
+- `yourcut.voice_generate` (approbation enhanced) — Génère une voix Kokoro locale (voix prédéfinie du catalogue fermé, poids externes provisionnés par l'hôte ; aucun clonage par cet outil). Approbation renforcée par approval_request_id, comme render_create : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = génération unique (rejeu par idempotency_key). Sans provisionnement hôte, refus typé write_not_available sans demande d'approbation.

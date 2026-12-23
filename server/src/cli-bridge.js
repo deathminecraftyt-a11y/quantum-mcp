@@ -100,7 +100,7 @@ export function buildCliCatalog(tools, grantedScopes, hasScope, project = null) 
     if (!hasScope(grantedScopes ?? [], tool.scope)) continue;
     // Compte honnête (audit 2026-12-23, agent 12) : cli.catalog/cli.run
     // ne sont PAS dispatchables via cli.run (récursion interdite) ; les
-    // annoncer gonflait le total (188 annoncées, 186 réelles).
+    // annoncer gonflait le total (197 annoncées, 195 réelles).
     if (prefix === "cli") { excludedNonDispatchable++; continue; }
     const command = cliCommandName(tool.name);
     if (!command || seen.has(command)) { skippedInvalid++; continue; }

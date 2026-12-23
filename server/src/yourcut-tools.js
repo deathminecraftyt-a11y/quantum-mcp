@@ -2,12 +2,12 @@
 // QUANTUM_YOURCUT_ACCOUNT (actif par défaut, kill-switch =0), activée par défaut, kill-switch =0).
 //
 // Source de vérité : YourCut-ai, manifeste docs/mcp-quantum/manifeste.json
-// (74 outils « branche ») + specs yourcut/mcp/server.py, mirées dans
-// server/data/yourcut-tools.json. Les 3 outils déclarés non branchés
-// (yourcut.voice_generate, yourcut.render_create,
-// yourcut.export_interchange) sont ABSENTS ici : aucun placeholder,
-// aucun faux succès. Communauté yourcut.* absente aussi (backend non
-// prouvé, docs/13).
+// (83 outils dispatch) + specs yourcut/mcp/server.py, mirées dans
+// server/data/yourcut-tools.json : inclut SoundCraft DAW
+// (audio_session_*/audio_plugin_list/audio_command_list/audio_bounce_create)
+// et voice_generate/render_create/export_interchange (approbation
+// renforcée sur l'appareil, refus typé si hôte non provisionné).
+// Communauté yourcut.* absente (backend non prouvé, docs/13).
 //
 // Exécution : dispatch vers l'appareil YourCut lié au compte Quantum
 // (yourcut-device.js, relais sortant poll/result, contrat
@@ -85,7 +85,7 @@ const I = (description) => ({ type: "integer", description });
 function metaToolDefs() {
   return [
     meta("yourcut.status", "État YourCut AI",
-      "YourCut AI status in the Quantum MCP: wired tool count (74), excluded not-wired tools (voice_generate, render_create, export_interchange — absent, never promise them), linked device state. Read-only. Requires quantum:yourcut:read.",
+      "YourCut AI status in the Quantum MCP: wired tool count (83, incl. SoundCraft DAW audio_session_* and voice_generate/render_create/export_interchange), excluded not-wired tools (none), linked device state. Read-only. Requires quantum:yourcut:read.",
       READ, true, {}, [],
       out({
         status: S("ok when the YourCut surface is enabled on this server."),
@@ -109,7 +109,7 @@ function metaToolDefs() {
         note: S("Honest state note."),
       }, ["tools_read", "tools_write", "approval_levels", "excluded_not_wired", "hard_blocks", "device_linked"])),
     meta("yourcut.device_status", "Appareil YourCut lié",
-      "Linked YourCut device(s) for the Quantum account: online state, announced capabilities (intersected with the 74 wired actions). Read-only. Requires quantum:yourcut:read.",
+      "Linked YourCut device(s) for the Quantum account: online state, announced capabilities (intersected with the 83 wired actions). Read-only. Requires quantum:yourcut:read.",
       READ, true, {}, [],
       out({
         device_linked: B("true only when at least one device is linked."),
@@ -194,7 +194,10 @@ export const isYourcutWiredTool = (name) =>
 /** Exemple d'arguments valide (placeholders) pour le guide, par outil. */
 export function yourcutExampleArguments(tool) {
   const args = {};
+  if (tool.name === "yourcut.audio_session_update")
+    args.operations = [{ kind: "track_create", track_kind: "audio", name: "Voix" }];
   for (const key of tool.inputSchema?.required ?? []) {
+    if (key in args) continue;
     const schema = tool.inputSchema.properties[key] ?? {};
     args[key] = sampleValue(key, schema);
   }

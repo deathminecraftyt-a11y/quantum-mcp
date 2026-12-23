@@ -20,7 +20,7 @@ commande libre**.
 ## Ce qui est livré (réel, testé)
 - `cli.catalog` {project?} — commandes `quantum <projet> <commande>` de
   **chaque projet** (chat 22, wiki 32, search 39, hub, releases, ecosystem, cli,
-  yourcut 81 activés par défaut, kill-switch serveur =0),
+  yourcut 90 activés par défaut, kill-switch serveur =0),
   dérivées automatiquement du registre d'outils MCP, **filtrées par scopes**.
 - `cli.run` {command, arguments} — dispatch d'**une** commande de l'allowlist
   vers son handler MCP existant : parse strict (aucun métacaractère shell),
@@ -35,7 +35,7 @@ commande libre**.
   YourCut communauté `quantum yourcut community …` **non branché**
   (backend non prouvé) : absent du catalogue, `cli_command_unknown`.
 - YourCut montage (phase B, guide v1.22.0) : `quantum yourcut <commande>`
-  pour les 81 outils (7 méta + 74 branchés), mêmes garde-fous, seulement
+  pour les 90 outils (7 méta + 83 branchés), mêmes garde-fous, seulement
   si la surface est activée (défaut, kill-switch =0) et le scope
   `quantum:yourcut:*` accordé ; kill-switch =0, catalogue et `cli.run`
   les masquent/refusent. Catalogue hors ligne : visibles par défaut,

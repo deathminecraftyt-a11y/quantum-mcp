@@ -40,7 +40,7 @@ export const ECOSYSTEM_SERVICES = [
   // seulement si le drapeau serveur QUANTUM_YOURCUT_ACCOUNT (actif par défaut, kill-switch =0) est posé
   // (activé par défaut, kill-switch =0) et le scope yourcut accordé ; tools/list
   // fait foi, ce catalogue ne promet rien kill-switch =0.
-  { id: "yourcut", name: "YourCut AI by Quantum", url: "https://github.com/deathminecraftyt-a11y/YourCut-ai", kind: "montage vidéo (appareil lié)", access: "compte Quantum + appareil YourCut lié (yourcut.pairing_start) ; surface MCP activée par défaut (kill-switch serveur =0), activée par défaut, kill-switch =0 ; voice_generate/render_create/export_interchange non branchés", mcp: yourcutToolDefs().map((t) => t.name) },
+  { id: "yourcut", name: "YourCut AI by Quantum", url: "https://github.com/deathminecraftyt-a11y/YourCut-ai", kind: "montage vidéo (appareil lié)", access: "compte Quantum + appareil YourCut lié (yourcut.pairing_start) ; surface MCP activée par défaut (kill-switch serveur =0), activée par défaut, kill-switch =0 ; 83 outils dispatch dont SoundCraft DAW", mcp: yourcutToolDefs().map((t) => t.name) },
   { id: "quantum-mcp", name: "Quantum MCP", url: "https://quantum-mcp-nlox.vercel.app/mcp", kind: "mcp", access: "OAuth compte Quantum, Tout accepter/Choisir/Tout refuser", mcp: ["ecosystem.guide", "ecosystem.parity", "ecosystem.services", "ecosystem.status", "ecosystem.whoami", "cli.catalog", "cli.run"] },
   // Vérifié en lecture publique le 2026-12-21 : l'URL répond et sert la
   // vitrine Quantum (landing + téléchargement desktop), pas l'app

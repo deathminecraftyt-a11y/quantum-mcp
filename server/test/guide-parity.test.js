@@ -244,8 +244,8 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
   }
 });
 
-test("guide v1.23.0: sessions Wiki par utilisateur + long-poll Search + Wiki structuré/quiz + whoami + YourCut phase B", () => {
-  assert.equal(GUIDE_VERSION, "1.23.0");
+test("guide v1.24.0: sessions Wiki par utilisateur + long-poll Search + Wiki structuré/quiz + whoami + YourCut phase B", () => {
+  assert.equal(GUIDE_VERSION, "1.24.0");
   const textePerUser = JSON.stringify(GUIDE) + JSON.stringify(PARITY);
   assert.match(textePerUser, /Continuer avec Quantum/);
   assert.match(textePerUser, /jamais un compte opérateur partagé|aucun repli sur le compte opérateur/);
@@ -293,9 +293,9 @@ test("guide v1.23.0: sessions Wiki par utilisateur + long-poll Search + Wiki str
   assert.ok(GUIDE.erreurs.community_withdrawn);
   assert.match(JSON.stringify(GUIDE.workflows.ajouts_communautaires), /approval_pending/);
   assert.ok(GUIDE.erreurs.community_backend_not_deployed);
-  assert.equal(nomsReels.filter((n) => n.startsWith("yourcut.")).length, 81, "81 yourcut.* au registre (7 méta + 74 branchés)");
-  for (const absent of ["yourcut.voice_generate", "yourcut.render_create", "yourcut.export_interchange"])
-    assert.ok(!nomsReels.includes(absent), `${absent} non branché, doit rester absent`);
+  assert.equal(nomsReels.filter((n) => n.startsWith("yourcut.")).length, 90, "90 yourcut.* au registre (7 méta + 83 branchés)");
+  for (const present of ["yourcut.voice_generate", "yourcut.render_create", "yourcut.export_interchange", "yourcut.audio_session_update"])
+    assert.ok(nomsReels.includes(present), `${present} branché, doit être présent`);
   assert.ok(!nomsReels.some((n) => n.startsWith("yourcut.community_")), "communauté YourCut non branchée");
   assert.match(PARITY.etat_reel, /QUANTUM_YOURCUT_ACCOUNT/);
   assert.ok(GUIDE.commandes.yourcut.includes("yourcut.project_list"));

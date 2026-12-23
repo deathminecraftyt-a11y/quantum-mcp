@@ -4,7 +4,7 @@ Toute IA connectée au MCP Quantum **doit lire ce dossier avant d'utiliser les o
 Version machine (même contenu, servie par le MCP) : outil `ecosystem.guide`,
 ressource `quantum://guide-ia`, prompt `guide-ia-obligatoire`.
 Parité utilisateur complète : outil `ecosystem.parity`, ressource `quantum://parite-utilisateur`.
-Version du guide : **1.23.0** (doit rester égale à `GUIDE_VERSION` dans `server/src/guide.js`).
+Version du guide : **1.24.0** (doit rester égale à `GUIDE_VERSION` dans `server/src/guide.js`).
 
 Objectif (Nlox, 2026-12-20) : l'IA peut tout faire comme l'utilisateur dans tout
 l'écosystème Quantum — Quantum AI, Wiki-AI (16 spaces dont EduKids et Wiki),
@@ -31,7 +31,7 @@ Fichiers :
 4. `04-erreurs-honnetete.md` — erreurs exactes, retries, honnêteté des rapports
 5. `05-workflows-exemples.md` — workflows par projet + exemples d'appels
 6. `06-ajouts-communautaires.md` — ajouts communautaires par projet (catalogue, publication directe, installation)
-7. `07-yourcut-montage.md` — YourCut AI : 74 outils branchés + 7 méta, appareil lié, approbations plan/enhanced (activée par défaut (kill-switch serveur =0))
+7. `07-yourcut-montage.md` — YourCut AI : 83 outils branchés + 7 méta, appareil lié, approbations plan/enhanced (activée par défaut (kill-switch serveur =0))
 6. `SKILL.md` — ce dossier au format skill (frontmatter), pour les IA qui chargent des skills
 
 **Mise à jour (mainteneurs)** : tout nouvel outil exige, dans le même commit,
@@ -42,7 +42,7 @@ et `server/test/guide-parity.test.js` vert (anti-dérive guide ↔ outils réels
 
 ## CLI Quantum (guide 1.12.0)
 
-- `cli.catalog` {project?} : commandes `quantum <projet> <commande>` de chaque projet Quantum (chat, wiki, search, hub, releases, ecosystem, yourcut si activé), filtrées par les scopes accordés. Lecture seule. Compte honnête : **186 commandes dispatchables** via `cli.run` avec YourCut activé (188 outils − `cli.catalog`/`cli.run`, récursion interdite), **105 sans YourCut** (107 outils, kill-switch =0) ; `total`/`total_dispatchable` du catalogue fait foi selon les scopes.
+- `cli.catalog` {project?} : commandes `quantum <projet> <commande>` de chaque projet Quantum (chat, wiki, search, hub, releases, ecosystem, yourcut si activé), filtrées par les scopes accordés. Lecture seule. Compte honnête : **195 commandes dispatchables** via `cli.run` avec YourCut activé (197 outils − `cli.catalog`/`cli.run`, récursion interdite), **105 sans YourCut** (107 outils, kill-switch =0) ; `total`/`total_dispatchable` du catalogue fait foi selon les scopes.
 - `cli.run` {command, arguments} : dispatch structuré vers le handler MCP de la commande, scope cible re-contrôlé, arguments validés, approbations des écritures inchangées. Aucun shell, aucun subprocess, aucune installation.
 - Programme local : `node cli/quantum.mjs catalog [projet]` / `run "quantum wiki search" '{"query":"Quantum"}'` (jeton MCP par l'environnement, jamais affiché). Voir `docs/11-cli-quantum.md`.
 

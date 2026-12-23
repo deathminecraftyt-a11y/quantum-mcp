@@ -10,17 +10,16 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
 
 ## Ce qui est codé
 
-- **74 outils de montage branchés** (miroir du manifeste YourCut-ai
+- **83 outils de montage branchés** (miroir du manifeste YourCut-ai
   `docs/mcp-quantum/manifeste.json`, statut `branche`, + specs
   `yourcut/mcp/server.py`) dans `server/data/yourcut-tools.json`,
   exposés par `server/src/yourcut-tools.js` avec leurs schémas
   d'entrée/sortie réels, scope (`quantum:yourcut:read|write`) et
   niveau d'approbation (`none|plan|enhanced`) du manifeste.
-- **Exclus honnêtement** (déclarés non branchés, absents de
-  `tools/list`, refus typé `tool_not_available` si dispatchés) :
+- **Inclus (2026-12-23)** : SoundCraft DAW (6 outils audio pro) et
   `yourcut.voice_generate`, `yourcut.render_create`,
-  `yourcut.export_interchange`. Communauté `yourcut.community_*`
-  absente aussi (backend non prouvé, docs/13).
+  `yourcut.export_interchange` en approbation renforcée.
+  Communauté `yourcut.community_*` absente (backend non prouvé).
 - **7 outils méta** : `yourcut.status`, `yourcut.capabilities`,
   `yourcut.device_status`, `yourcut.pairing_start`,
   `yourcut.pairing_status`, `yourcut.device_revoke`,
@@ -29,8 +28,7 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
   `yourcut/mcp/relay.py`) : appairage par code usage unique 10 min
   (`POST /yourcut/pair/claim`), poll/result/revoke authentifiés par
   jeton d'appareil hashé serveur, capacités annoncées intersectées
-  avec les 74 actions (brut shell/command_run et les 3 exclus jamais
-  dispatchés), file par appareil, résultat borné 8 Mio, erreur
+  avec les 83 actions (brut shell/command_run jamais dispatché), file par appareil, résultat borné 8 Mio, erreur
   appareil assainie (allowlist `approval_request_id`, niveau, action,
   scope manquant, champs). Un compte ne voit que ses appareils et
   commandes (refus sans oracle, vecteur 12).
@@ -49,7 +47,7 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
   serveur et dans le catalogue hors ligne sans
   le défaut local (kill-switch `QUANTUM_YOURCUT_ACCOUNT=0` pour masquer). `quantum yourcut community …`
   reste inconnu.
-- **Guide v1.22.0** (`ecosystem.guide`/parité/docs
+- **Guide v1.24.0** (`ecosystem.guide`/parité/docs
   `guide-ia-obligatoire/07-yourcut-montage.md`) : commandes, parité,
   un exemple valide par outil, workflow montage, approbations,
   erreurs — parité testée diff = ∅. Texte conditionnel honnête :
@@ -57,7 +55,7 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
 
 ## Preuves (branche)
 
-`server/test/yourcut-tools.test.js` : registre 74+7, exclus absents,
+`server/test/yourcut-tools.test.js` : registre 83+7, communauté absente,
 scopes/approbations miroir, kill-switch =0 (0 outil même full,
 endpoints 404), drapeau allumé (lecture/write filtrés par scope,
 appel write en read refusé), appairage claim→poll→result bout-en-bout

@@ -1,4 +1,4 @@
-// Outils YourCut phase B (docs/15) : 74 branchés + 7 méta, surface
+// Outils YourCut phase B (docs/15) : 83 branchés + 7 méta, surface
 // activée par défaut (kill-switch QUANTUM_YOURCUT_ACCOUNT=0), relais
 // appareil, CLI allowlist.
 // Exclus non branchés : voice_generate, render_create,
@@ -83,12 +83,11 @@ async function flow(app, { scope, granted, sub = "user-yc" }) {
   return JSON.parse(tok.body).access_token;
 }
 
-test("registre : 74 branchés + 7 méta, exclus et communauté absents", () => {
+test("registre : 83 branchés + 7 méta, exclus et communauté absents", () => {
   const yc = TOOLS.filter((t) => t.name.startsWith("yourcut."));
-  assert.equal(yc.length, 81);
-  assert.equal(Object.keys(YOURCUT_APPROVAL).length, 74);
-  assert.deepEqual([...YOURCUT_EXCLUDED_NOT_WIRED].sort(),
-    ["yourcut.export_interchange", "yourcut.render_create", "yourcut.voice_generate"]);
+  assert.equal(yc.length, 90);
+  assert.equal(Object.keys(YOURCUT_APPROVAL).length, 83);
+  assert.deepEqual([...YOURCUT_EXCLUDED_NOT_WIRED], []);
   for (const absent of [...YOURCUT_EXCLUDED_NOT_WIRED, "yourcut.community_catalog"])
     assert.equal(toolByName(absent), null, absent);
   for (const [name, level] of Object.entries(YOURCUT_APPROVAL)) {
@@ -152,10 +151,9 @@ test("surface activée (défaut) : scope filtré, écriture en read refusée nom
   const status = await mcp(app, readToken, "tools/call",
     { name: "yourcut.status", arguments: {} });
   const sc = status.result.structuredContent;
-  assert.equal(sc.wired_tools, 74);
+  assert.equal(sc.wired_tools, 83);
   assert.equal(sc.device_linked, false);
-  assert.deepEqual([...sc.excluded_not_wired].sort(),
-    ["yourcut.export_interchange", "yourcut.render_create", "yourcut.voice_generate"]);
+  assert.deepEqual(sc.excluded_not_wired, []);
   const notLinked = await mcp(app, readToken, "tools/call",
     { name: "yourcut.project_list", arguments: {} });
   assert.equal(notLinked.result.structuredContent.status, "device_not_linked");
@@ -173,12 +171,12 @@ test("relais bout-en-bout : pairing, claim, dispatch lecture, approbation, isola
   // L'appareil annonce aussi les exclus + du brut : intersectés.
   const claimRes = await postJson(app, "/yourcut/pair/claim", {
     code: pairing.code, device_name: "YourCut local",
-    capabilities: [...YOURCUT_ACTIONS, "voice_generate", "render_create", "shell"],
+    capabilities: [...YOURCUT_ACTIONS, "shell"],
   });
   assert.equal(claimRes.status, 200, claimRes.body);
   const claim = JSON.parse(claimRes.body);
-  assert.equal(claim.capabilities.length, 74);
-  assert.ok(!claim.capabilities.includes("voice_generate"));
+  assert.equal(claim.capabilities.length, 83);
+  assert.ok(claim.capabilities.includes("voice_generate"));
   const paired = (await mcp(app, token, "tools/call", {
     name: "yourcut.pairing_status", arguments: { pairing_id: pairing.pairing_id },
   })).result.structuredContent;
@@ -291,8 +289,8 @@ test("relais bout-en-bout : pairing, claim, dispatch lecture, approbation, isola
   assert.equal(after.status, "device_not_linked");
 });
 
-test("service relais : capacité non annoncée, exclus refusés, safeCapabilities", async () => {
-  assert.deepEqual(safeCapabilities(["project_list", "voice_generate", "shell", 42]),
+test("service relais : capacité non annoncée, communauté refusée, safeCapabilities", async () => {
+  assert.deepEqual(safeCapabilities(["project_list", "community_catalog", "shell", 42]),
     ["project_list"]);
   const store = createStore({ storeMemory: true });
   const svc = createYourcutDeviceService({ store });
@@ -304,10 +302,7 @@ test("service relais : capacité non annoncée, exclus refusés, safeCapabilitie
     svc.dispatch("user-x", "yourcut.timeline_get", { project_id: "p1" }, { waitMs: 0 }),
     (e) => e.code === "unsupported_action");
   await assert.rejects(
-    svc.dispatch("user-x", "yourcut.voice_generate", {}, { waitMs: 0 }),
-    (e) => e.code === "tool_not_available");
-  await assert.rejects(
-    svc.dispatch("user-x", "yourcut.render_create", {}, { waitMs: 0 }),
+    svc.dispatch("user-x", "yourcut.community_catalog", {}, { waitMs: 0 }),
     (e) => e.code === "tool_not_available");
   const pending = await svc.dispatch("user-x", "yourcut.project_list", {}, { waitMs: 0 });
   assert.equal(pending.status, "pending");
@@ -343,7 +338,7 @@ test("CLI quantum yourcut : allowlist sans shell, scope re-contrôlé", async ()
     { command: "quantum yourcut status", arguments: {} }, ctx);
   assert.equal(out.tool, "yourcut.status");
   assert.equal(out.shell, false);
-  assert.equal(out.result.wired_tools, 74);
+  assert.equal(out.result.wired_tools, 83);
   await assert.rejects(runTool("cli.run",
     { command: "quantum yourcut clip-split", arguments: {} }, ctx),
     (e) => e.code === "insufficient_scope");
@@ -351,18 +346,18 @@ test("CLI quantum yourcut : allowlist sans shell, scope re-contrôlé", async ()
     { command: "quantum yourcut community catalog", arguments: {} },
     { ...ctx, scopes: ["quantum:full"] }),
     (e) => e.code === "cli_command_unknown");
-  await assert.rejects(runTool("cli.run",
-    { command: "quantum yourcut voice-generate", arguments: {} },
-    { ...ctx, scopes: ["quantum:full"] }),
-    (e) => e.code === "cli_command_unknown");
+  const voice = await runTool("cli.run",
+    { command: "quantum yourcut audio-plugin-list", arguments: {} },
+    { ...ctx, scopes: ["quantum:full"] });
+  assert.equal(voice.tool, "yourcut.audio_plugin_list");
 });
 
-test("guide v1.23.0 : parité YourCut, exemples valides, exclus nommés absents", () => {
-  assert.equal(GUIDE_VERSION, "1.23.0");
-  assert.equal(GUIDE.commandes.yourcut.length, 81);
+test("guide v1.24.0 : parité YourCut, exemples valides, communauté absente", () => {
+  assert.equal(GUIDE_VERSION, "1.24.0");
+  assert.equal(GUIDE.commandes.yourcut.length, 90);
   const parity = PARITY.projets.find((p) => p.id === "yourcut");
-  assert.equal(parity.disponible_mcp.length, 81);
-  assert.match(JSON.stringify(parity.parite_cible), /voice_generate/);
+  assert.equal(parity.disponible_mcp.length, 90);
+  assert.match(JSON.stringify(parity.parite_cible), /community/);
   for (const e of GUIDE.exemples.filter((x) => x.outil.startsWith("yourcut.")))
     assert.equal(validateToolArguments(toolByName(e.outil), e.arguments), null, e.outil);
   assert.ok(GUIDE.workflows.yourcut_montage.length >= 5);
@@ -373,7 +368,7 @@ test("guide v1.23.0 : parité YourCut, exemples valides, exclus nommés absents"
 test("relais audit 03 : préfixe yourcut. toléré, vide n'écrase pas, poll heartbeat, unsupported enrichi", async () => {
   // Préfixe + espaces + doublons normalisés ; exclu préfixé toujours refusé.
   assert.deepEqual(
-    safeCapabilities(["yourcut.project_list", " project_list ", "yourcut.voice_generate", "shell", 42]),
+    safeCapabilities(["yourcut.project_list", " project_list ", "yourcut.community_catalog", "shell", 42]),
     ["project_list"]);
   let t = Date.parse("2026-12-23T00:00:00Z");
   const svc = createYourcutDeviceService({
@@ -381,7 +376,7 @@ test("relais audit 03 : préfixe yourcut. toléré, vide n'écrase pas, poll hea
   const pairing = await svc.pairingStart("user-audit03");
   const claim = await svc.pairingClaim(pairing.code, {
     deviceName: "YC web",
-    capabilities: ["yourcut.project_list", "yourcut.timeline_get", "yourcut.voice_generate"],
+    capabilities: ["yourcut.project_list", "yourcut.timeline_get", "yourcut.community_catalog"],
   });
   assert.deepEqual(claim.capabilities, ["project_list", "timeline_get"]);
   assert.equal(claim.capabilities_received, 3);
@@ -399,7 +394,7 @@ test("relais audit 03 : préfixe yourcut. toléré, vide n'écrase pas, poll hea
   assert.equal(status.devices[0].last_seen_at, new Date(t).toISOString());
 
   // Poll vide / mal formaté : capacités connues conservées + warning.
-  for (const bad of [[], ["yourcut.voice_generate", "nimporte"]]) {
+  for (const bad of [[], ["yourcut.community_catalog", "nimporte"]]) {
     const r = await svc.poll(device, { capabilities: bad });
     assert.equal(r.capabilities_warning, "empty_ignored");
     assert.deepEqual(r.capabilities, ["project_list", "timeline_get"]);
@@ -422,7 +417,7 @@ test("relais audit 03 : préfixe yourcut. toléré, vide n'écrase pas, poll hea
 
   const pairing2 = await svc.pairingStart("user-vide");
   const claim2 = await svc.pairingClaim(pairing2.code,
-    { deviceName: "YC", capabilities: ["yourcut.voice_generate"] });
+    { deviceName: "YC", capabilities: ["yourcut.community_catalog"] });
   assert.deepEqual(claim2.capabilities, []);
   assert.equal(claim2.capabilities_received, 1);
   assert.equal(claim2.capabilities_warning, "none_accepted");
