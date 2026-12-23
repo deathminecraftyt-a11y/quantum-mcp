@@ -52,7 +52,8 @@ test("search + ecosystem + chat.features", async () => {
   // champ structuré guide_version signale la version du guide en vigueur.
   const { GUIDE_VERSION } = await import("../src/guide.js");
   assert.equal(st.guide_version, GUIDE_VERSION);
-  assert.deepEqual(Object.keys(st).sort(), ["checked_at", "guide_version", "services"]);
+  assert.deepEqual(Object.keys(st).sort(), ["cache_age_ms", "cached", "checked_at", "guide_version", "services"]);
+  assert.equal(typeof st.cached, "boolean"); assert.ok(st.cache_age_ms >= 0);
   assert.doesNotMatch(JSON.stringify(st), /OBLIGATOIRE|lis d'abord|avant tout autre outil/i);
   const statusSchema = toolByName("ecosystem.status").outputSchema;
   assert.equal(statusSchema.properties.guide_version.type, "string");
@@ -114,9 +115,9 @@ test("search.status: latest_known_release dynamique depuis Quantum-Releases, jam
   const { parseLatestSearchRelease, SEARCH_RELEASE_FALLBACK } = await import("../src/ecosystem.js");
   const releases = [
     { tag_name: "quantum-search-android-0.3.0-93-release", published_at: "2026-12-17T14:22:41Z", prerelease: false, draft: false,
-      assets: [{ name: "Quantum-0.3.0-93.apk", browser_download_url: "https://example.test/93.apk" }] },
+      assets: [{ name: "Quantum-0.3.0-93.apk", size: 2200000, digest: "sha256:" + "A".repeat(64), browser_download_url: "https://example.test/93.apk" }] },
     { tag_name: "quantum-search-android-0.3.0-117", published_at: "2026-12-22T00:34:00Z", prerelease: true, draft: false,
-      assets: [{ name: "Quantum-0.3.0-117.apk", browser_download_url: "https://example.test/117.apk" }] },
+      assets: [{ name: "Quantum-0.3.0-117.apk", size: 21900000, digest: "sha256:" + "b".repeat(64), browser_download_url: "https://example.test/117.apk" }] },
     { tag_name: "brouillon-999", published_at: "2026-12-23T00:00:00Z", prerelease: true, draft: true,
       assets: [{ name: "Quantum-0.3.0-999.apk", browser_download_url: "https://example.test/999.apk" }] },
     { tag_name: "v1.0.2", published_at: "2026-12-13T00:00:00Z", prerelease: false, draft: false,
@@ -128,7 +129,27 @@ test("search.status: latest_known_release dynamique depuis Quantum-Releases, jam
   assert.equal(latest.published_at, "2026-12-22");
   assert.equal(latest.download, "https://example.test/117.apk");
   assert.equal(latest.prerelease, true);
+  assert.equal(latest.channel, "prerelease");
+  assert.equal(latest.size_bytes, 21900000);
+  assert.equal(latest.sha256, "b".repeat(64));
+  assert.equal(latest.latest_stable.build, 93);
+  assert.equal(latest.latest_stable.channel, "stable");
+  assert.equal(latest.latest_stable.sha256, "a".repeat(64));
+  assert.match(latest.warning, /download_link sans tag.*STABLE.*93/);
   assert.equal(latest.source, "quantum-releases-github");
+  const { parseLatestStableSearchRelease, normalizeSha256, searchReleaseUpdate, searchStatus } =
+    await import("../src/ecosystem.js");
+  assert.equal(parseLatestStableSearchRelease(releases).build, 93);
+  assert.equal(normalizeSha256("sha256:" + "C".repeat(64)), "c".repeat(64));
+  assert.equal(normalizeSha256("md5:abc"), null);
+  assert.equal(normalizeSha256(null), null);
+  assert.deepEqual(searchReleaseUpdate(latest, 114),
+    { installed_build: 114, update_available: true, from_build: 114, to_build: 117, channel: "prerelease" });
+  assert.equal(searchReleaseUpdate(latest, 117).update_available, false);
+  assert.equal(searchReleaseUpdate(latest, null).update_available, null);
+  const upd = await searchStatus(async () => ({ ok: true, status: 200, json: async () => releases }), 114);
+  assert.equal(upd.latest_known_release.update_available, true);
+  assert.equal(upd.latest_known_release.from_build, 114);
   assert.equal(parseLatestSearchRelease([]), null);
   assert.equal(parseLatestSearchRelease(null), null);
 
@@ -149,4 +170,9 @@ test("search.status: latest_known_release dynamique depuis Quantum-Releases, jam
   assert.equal(fallback.latest_known_release.build, SEARCH_RELEASE_FALLBACK.build);
   assert.ok(fallback.latest_known_release.build >= 117);
   assert.equal(fallback.latest_known_release.source, "fallback-known");
+  assert.equal(fallback.latest_known_release.channel, "prerelease");
+  assert.equal(fallback.latest_known_release.size_bytes, null);
+  assert.equal(fallback.latest_known_release.sha256, null);
+  assert.equal(fallback.latest_known_release.update_available, null);
+  assert.match(fallback.latest_known_release.warning, /fallback-known/);
 });

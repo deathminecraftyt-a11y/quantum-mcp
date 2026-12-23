@@ -112,6 +112,34 @@ export const DEVICE_ACTIONS = {
   "bookmarks.remove": { approval: true },
 };
 
+// Noms de capacités annoncés par les builds existantes -> action canonique.
+// L'app annonce historiquement `page.read`/`tabs.open`… (catalogue
+// ecosystem.js) là où l'action relais est `tab.read`/`tab.open` : la garde
+// capacité du dispatch normalise ces alias (et les noms d'outils MCP)
+// avant de conclure qu'une action n'est pas supportée, sinon un appareil
+// à jour serait refusé à tort.
+const CAPABILITY_ALIASES = {
+  "page.read": "tab.read", "page.screenshot": "tab.screenshot",
+  "page.navigate": "tab.navigate", "tabs.open": "tab.open",
+  "tabs.close": "tab.close",
+  "search.tabs_list": "tabs.list", "search.tab_read": "tab.read",
+  "search.tab_screenshot": "tab.screenshot",
+  "search.page_search": "page.search", "search.page_snapshot": "page.snapshot",
+  "search.bookmarks_list": "bookmarks.list",
+  "search.history_search": "history.list", "search.tab_open": "tab.open",
+  "search.tab_navigate": "tab.navigate", "search.tab_close": "tab.close",
+  "search.page_click": "page.click", "search.page_type": "page.type",
+  "search.page_scroll": "page.scroll", "search.web_search": "search.web",
+  "search.bookmark_add": "bookmarks.add",
+  "search.bookmark_remove": "bookmarks.remove",
+};
+function normalizeCapability(capability) {
+  if (typeof capability !== "string") return null;
+  const name = capability.trim();
+  if (name in DEVICE_ACTIONS) return name;
+  return CAPABILITY_ALIASES[name] ?? null;
+}
+
 // Clés d'args autorisées par action (fail-closed : toute clé inconnue, tout
 // drapeau de contournement d'approbation ou de mode privé est refusé).
 const ALLOWED_ARGS = {
@@ -499,10 +527,72 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       || Date.parse(b.last_seen_at || 0) - Date.parse(a.last_seen_at || 0)
       || Date.parse(b.paired_at || 0) - Date.parse(a.paired_at || 0));
   }
-  async function pickDevice(subject, deviceId) {
+  /**
+   * Résolution d'appareil en distinguant « aucun appareil lié » de
+   * « device_id explicite inconnu pour ce compte » (`device_unknown`,
+   * sans oracle : un id d'un autre compte rend la même réponse).
+   * L'ancien `pickDevice` confondait les deux en `device_not_linked`,
+   * ce qui envoyait re-appairer alors qu'un appareil était lié.
+   */
+  async function resolveDevice(subject, deviceId) {
     const devices = await listDevices(subject);
-    if (!devices.length) return null;
-    return deviceId ? devices.find((d) => d.device_id === deviceId) ?? null : preferredDevices(devices)[0];
+    if (deviceId) {
+      const device = devices.find((d) => d.device_id === deviceId) ?? null;
+      return { device, devices, unknown: !device };
+    }
+    return { device: devices.length ? preferredDevices(devices)[0] : null,
+      devices, unknown: false };
+  }
+  function deviceUnknown(deviceId, linkedCount) {
+    return { status: "device_unknown", device_id: deviceId ?? null,
+      device_linked: linkedCount > 0,
+      next_action: linkedCount > 0 ? "use_linked_device_id" : "pair_device",
+      note: linkedCount > 0
+        ? "device_id inconnu pour ce compte Quantum : rien exécuté. Utilise un device_id de search.device_status, ou omets device_id pour viser l'appareil actif."
+        : "device_id inconnu et aucun appareil lié à ce compte : appelle search.pairing_start et fais scanner/taper le code dans Quantum Search." };
+  }
+  /**
+   * Session détaillée : l'état reste fail-closed (`stopped` si la clé est
+   * absente/expirée/invalide, jamais `running`), mais `missing` distingue
+   * « jamais écrite/perdue » d'un arrêt explicite, et `origin` dit qui
+   * peut reprendre (kill-switch `device` = seule l'app ; `mcp`/absent =
+   * un `search.session_control start` suffit). Sans cela, le message
+   * affirmait « arrêtée sur l'appareil » sans preuve (audit 05).
+   */
+  async function sessionInfo(deviceId) {
+    const s = await store.get(sessionKey(deviceId));
+    const valid = s && ["running", "paused", "stopped"].includes(s.state);
+    if (!valid) return { state: "stopped", origin: null, updated_at: null, missing: true };
+    return { state: s.state,
+      origin: ["device", "mcp"].includes(s.origin) ? s.origin : null,
+      updated_at: typeof s.updatedAt === "string" ? s.updatedAt : null,
+      missing: false };
+  }
+  function sessionReason(info) {
+    if (info.missing) return "session_missing_fail_closed";
+    if (info.state === "running") return null;
+    return info.origin === "device"
+      ? `session_${info.state}_on_device` : `session_${info.state}`;
+  }
+  function nextActionFor(info, device) {
+    if (!device) return "pair_device";
+    if (info.state !== "running" && !info.missing && info.origin === "device")
+      return "open_app_and_resume";
+    if (info.state !== "running") return "mcp_start_possible";
+    return device.online ? "none" : "open_app";
+  }
+  function sessionNote(info) {
+    if (info.missing)
+      return "Aucune session enregistrée (clé absente/expirée, fail-closed = arrêtée) : ce n'est pas un arrêt posé sur l'appareil, relance avec search.session_control start.";
+    if (info.state === "paused")
+      return info.origin === "device"
+        ? "Navigation IA en pause sur l'appareil (kill-switch) : seule l'app Quantum Search peut reprendre."
+        : "Navigation IA en pause : reprends avec search.session_control resume ou le bouton dans l'app.";
+    if (info.state === "stopped")
+      return info.origin === "device"
+        ? "Navigation IA arrêtée sur l'appareil (kill-switch) : seule l'app Quantum Search peut reprendre."
+        : "Navigation IA arrêtée : relance explicitement avec search.session_control start.";
+    return null;
   }
   // Tombstone atomique d'abord : même si l'écriture appareil concurrente
   // ressuscite l'enregistrement, l'accès reste mort (vérifié partout).
@@ -586,7 +676,7 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       await store.set(indexKey(pending.subject), next.slice(-MAX_DEVICES_PER_ACCOUNT), DEVICE_TTL_SEC);
       // Session "running" uniquement après confirmation sur l'appareil
       // (le claim) ; si cette écriture échoue, sessionState = stopped.
-      await store.set(sessionKey(deviceId), { state: "running", updatedAt: nowIso() }, DEVICE_TTL_SEC);
+      await store.set(sessionKey(deviceId), { state: "running", origin: "device", updatedAt: nowIso() }, DEVICE_TTL_SEC);
       if (pending.pairingId) {
         await store.set(pairingStatusKey(pending.pairingId),
           { subject: pending.subject, status: "claimed", expiresAt: pending.expiresAt, deviceId }, 3600);
@@ -612,26 +702,45 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     },
 
     async deviceStatus(subject) {
-      const devices = preferredDevices(await listDevices(subject));
+      const sorted = preferredDevices(await listDevices(subject));
+      // Session de CHAQUE appareil (pas seulement l'actif) : avec
+      // plusieurs appareils liés, l'arrêt de l'un ne doit pas être
+      // invisible ni confondu avec celui de l'actif.
+      const devices = await Promise.all(sorted.map(async (d) => ({
+        ...d, session: await sessionInfo(d.device_id),
+      })));
       const first = devices[0] ?? null;
+      const info = first ? first.session : null;
+      const onlineCount = devices.filter((d) => d.online).length;
+      const nextAction = first ? nextActionFor(info, first) : "pair_device";
       return {
         device_linked: devices.length > 0, devices,
+        online_count: onlineCount,
         active_device_id: first ? first.device_id : null,
-        session: first ? { state: await this.sessionState(first.device_id) } : null,
+        session: info,
+        next_action: nextAction,
         protocol: SEARCH_RELAY_PROTOCOL,
-        note: devices.length
-          ? "Appareil lié : les outils search.* pilotent Quantum Search avec approbation par action exacte sur l'appareil et vue live."
-          : "Aucun appareil lié : appelle search.pairing_start puis fais scanner/taper le code dans Quantum Search (Réglages > IA / MCP > Lier cet appareil).",
+        note: !devices.length
+          ? "Aucun appareil lié : appelle search.pairing_start puis fais scanner/taper le code dans Quantum Search (Réglages > IA / MCP > Lier cet appareil)."
+          : info.state !== "running" ? sessionNote(info)
+          : onlineCount === 0
+            ? "Appareil lié mais hors ligne (dernier contact > 90 s) : ouvre Quantum Search sur l'appareil pour piloter en direct ; sans device_id explicite, le repli cloud public peut s'appliquer selon l'outil."
+            : "Appareil lié et en ligne : les outils search.* pilotent Quantum Search avec approbation par action exacte sur l'appareil et vue live.",
       };
     },
 
     async revokeDevice(subject, deviceId) {
       const d = await store.get(deviceKey(deviceId));
-      if (!d || d.subject !== subject) return { revoked: false };
+      if (!d || d.subject !== subject) {
+        // Typé `device_unknown` (sans oracle : id d'un autre compte =
+        // même réponse), rien révoqué.
+        const linked = (await listDevices(subject)).length;
+        return { revoked: false, ...deviceUnknown(deviceId, linked) };
+      }
       await tombstone(deviceId); // atomique, avant toute mutation
       d.revoked = true;
       await store.set(deviceKey(deviceId), d, DEVICE_TTL_SEC);
-      await store.set(sessionKey(deviceId), { state: "stopped", updatedAt: nowIso() }, DEVICE_TTL_SEC);
+      await store.set(sessionKey(deviceId), { state: "stopped", origin: "mcp", updatedAt: nowIso() }, DEVICE_TTL_SEC);
       await store.delete(queueKey(deviceId));
       await liveViewTokens.revokeAllForDevice(deviceId);
       return { revoked: true, device_id: deviceId };
@@ -641,41 +750,63 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       if (!["pause", "resume", "stop", "start"].includes(control)) {
         throw new SearchDeviceError("VALIDATION_ERROR", "control: pause|resume|stop|start");
       }
-      const device = await pickDevice(subject, deviceId);
+      const { device, devices, unknown } = await resolveDevice(subject, deviceId);
+      if (unknown) return deviceUnknown(deviceId, devices.length);
       if (!device) return notLinked();
       const state = control === "pause" ? "paused" : control === "stop" ? "stopped" : "running";
       // Kill-switch collant : pause/stop posés SUR L'APPAREIL ne peuvent pas
-      // être levés par l'IA via MCP ; seul l'appareil reprend.
-      const current = await store.get(sessionKey(device.device_id));
-      if (origin === "mcp" && state === "running" && current?.origin === "device"
-          && ["paused", "stopped"].includes(current.state)) {
+      // être levés par l'IA via MCP ; seul l'appareil reprend. Une session
+      // absente n'est PAS un kill-switch : `start` MCP la recrée.
+      const current = await sessionInfo(device.device_id);
+      if (origin === "mcp" && state === "running" && !current.missing
+          && current.origin === "device" && ["paused", "stopped"].includes(current.state)) {
         return { device_id: device.device_id, session_state: current.state, status: "blocked",
+          session: current, reason: sessionReason(current),
+          next_action: "open_app_and_resume",
           note: "Pause/arrêt posé sur l'appareil : seule l'app Quantum Search peut reprendre (kill-switch utilisateur)." };
       }
-      await store.set(sessionKey(device.device_id), { state, origin, updatedAt: nowIso() }, DEVICE_TTL_SEC);
+      const updatedAt = nowIso();
+      await store.set(sessionKey(device.device_id), { state, origin, updatedAt }, DEVICE_TTL_SEC);
       notifyWaiters(store, `device:${device.device_id}`);
       if (state === "stopped") { await store.delete(queueKey(device.device_id)); await liveViewTokens.revokeAllForDevice(device.device_id); }
       await this.appendJournal(device.device_id, [{ type: "session", state, narration: `Session ${state} (MCP)` }]);
-      return { device_id: device.device_id, session_state: state };
+      const info = { state, origin, updated_at: updatedAt, missing: false };
+      return { device_id: device.device_id, session_state: state, session: info,
+        next_action: nextActionFor(info, device) };
     },
 
     /** Fail-closed : absente/expirée/invalide => "stopped", jamais "running". */
     async sessionState(deviceId) {
-      const s = await store.get(sessionKey(deviceId));
-      return ["running", "paused", "stopped"].includes(s?.state) ? s.state : "stopped";
+      return (await sessionInfo(deviceId)).state;
     },
 
     /** Crée une commande et attend le résultat (borné) ou rend pending. */
     async dispatch(subject, action, args = {}, { deviceId = null, waitMs = 20_000, clientApproval = null } = {}) {
       if (!(action in DEVICE_ACTIONS)) throw new SearchDeviceError("VALIDATION_ERROR", `action inconnue: ${action}`);
       assertCommandArgsSafe(action, args);
-      const device = await pickDevice(subject, deviceId);
+      const { device, devices, unknown } = await resolveDevice(subject, deviceId);
+      if (unknown) return { ...deviceUnknown(deviceId, devices.length), action };
       if (!device) return notLinked(action);
-      const state = await this.sessionState(device.device_id);
-      if (state !== "running") {
-        return { status: state, device_id: device.device_id, action,
-          note: state === "paused" ? "Navigation IA en pause : l'utilisateur peut reprendre (search.session_control resume ou bouton dans l'app)."
-            : "Navigation IA arrêtée (ou session expirée, fail-closed) : relancer explicitement avec search.session_control start." };
+      const info = await sessionInfo(device.device_id);
+      if (info.state !== "running") {
+        return { status: info.state, device_id: device.device_id, action,
+          session: info, reason: sessionReason(info),
+          next_action: nextActionFor(info, device), note: sessionNote(info) };
+      }
+      // Garde capacité AVANT mise en file : un appareil qui a annoncé un
+      // ensemble de capacités ne contenant pas cette action (vieille
+      // build) ne doit pas recevoir une commande inconnue redélivrée
+      // jusqu'à 40 fois. Capacités vides/absentes = inconnues (anciennes
+      // builds qui n'annoncent rien) : dispatch comme avant, l'app
+      // refuse proprement si elle ne sait pas faire.
+      const announced = Array.isArray(device.capabilities) ? device.capabilities : [];
+      if (announced.length > 0
+          && !announced.some((c) => normalizeCapability(c) === action)) {
+        return { status: "capability_unavailable", device_id: device.device_id, action,
+          capabilities: announced, capabilities_count: announced.length,
+          app_version: device.app_version ?? null, online: device.online,
+          next_action: "update_app",
+          note: `L'appareil lié n'annonce pas la capacité ${action} (build trop ancienne ou module absent) : rien mis en file. Mets Quantum Search à jour sur l'appareil, puis réessaie.` };
       }
       const commandId = `cmd_${randomBytes(9).toString("base64url")}`;
       const command = {
@@ -811,23 +942,34 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
      */
     async poll(device, { waitMs = 0, capabilities = null, appVersion = null } = {}) {
       const id = device.device_id ?? device.deviceId;
+      let capabilitiesWarning = null;
       if (Array.isArray(capabilities) || appVersion) {
         const fresh = await freshDevice(id);
         if (!fresh) return { session_state: "stopped", command: null, revoked: true };
         let changed = false;
         if (Array.isArray(capabilities)) {
           const next = capabilities.filter((c) => typeof c === "string").slice(0, 64);
-          if (JSON.stringify(next) !== JSON.stringify(fresh.capabilities ?? [])) { fresh.capabilities = next; changed = true; }
+          // Un tableau vide n'écrase pas des capacités connues : sinon
+          // la garde capacité du dispatch retombe en « inconnues » et
+          // une vieille build reçoit des commandes qu'elle ne sait pas
+          // exécuter.
+          if (next.length === 0 && (fresh.capabilities ?? []).length > 0) {
+            capabilitiesWarning = "empty_ignored";
+          } else if (JSON.stringify(next) !== JSON.stringify(fresh.capabilities ?? [])) {
+            fresh.capabilities = next; changed = true;
+          }
         }
         if (appVersion && fresh.appVersion !== bounded(String(appVersion), 40)) {
           fresh.appVersion = bounded(String(appVersion), 40); changed = true;
         }
         if (changed) await store.set(deviceKey(id), fresh, DEVICE_TTL_SEC);
       }
+      const meta = capabilitiesWarning
+        ? { capabilities_warning: capabilitiesWarning } : {};
       const first = await this.claimOnce(device);
       const wait = Math.max(0, Math.min(Number(waitMs) || 0, LONG_POLL_MAX_MS));
       if (first.command || first.revoked || first.session_state !== "running" || wait === 0) {
-        return { ...first, transport: wait > 0 ? "long-poll" : "poll" };
+        return { ...first, ...meta, transport: wait > 0 ? "long-poll" : "poll" };
       }
       const deadline = now() + wait;
       while (now() < deadline) {
@@ -835,15 +977,15 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
           Math.min(LONG_POLL_CHECK_MS, Math.max(1, deadline - now())));
         const [queue, session] = await getMany([queueKey(id), sessionKey(id)]);
         const state = ["running", "paused", "stopped"].includes(session?.state) ? session.state : "stopped";
-        if (state !== "running") return { session_state: state, command: null, transport: "long-poll" };
+        if (state !== "running") return { session_state: state, command: null, ...meta, transport: "long-poll" };
         if (Array.isArray(queue) && queue.length) {
           const claimed = await this.claimOnce(device);
           if (claimed.command || claimed.revoked || claimed.session_state !== "running") {
-            return { ...claimed, transport: "long-poll" };
+            return { ...claimed, ...meta, transport: "long-poll" };
           }
         }
       }
-      return { session_state: "running", command: null, transport: "long-poll" };
+      return { session_state: "running", command: null, ...meta, transport: "long-poll" };
     },
 
     /** L'app rend le résultat + événements live du journal. */
@@ -916,7 +1058,8 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     },
 
     async liveEvents(subject, { deviceId = null, sinceSeq = 0, limit = 100 } = {}) {
-      const device = await pickDevice(subject, deviceId);
+      const { device, devices, unknown } = await resolveDevice(subject, deviceId);
+      if (unknown) return deviceUnknown(deviceId, devices.length);
       if (!device) return notLinked();
       const journal = (await store.get(journalKey(device.device_id))) ?? [];
       const events = journal.filter((e) => e.seq > (Number(sinceSeq) || 0)).slice(0, Math.min(300, Math.max(1, limit)));
@@ -927,10 +1070,14 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     /** Jeton vue live lecture seule (approuvé, TTL 30-900 s, jamais contrôle). */
     async liveViewToken(subject, { deviceId = null, ttlSec = 300, approved = false } = {}) {
       if (approved !== true) throw new SearchDeviceError("APPROVAL_REQUIRED", "Montre la demande de vue live à l'utilisateur et n'appelle qu'après approbation explicite (approved=true).");
-      const device = await pickDevice(subject, deviceId);
+      const { device, devices, unknown } = await resolveDevice(subject, deviceId);
+      if (unknown) return deviceUnknown(deviceId, devices.length);
       if (!device) return notLinked();
-      if ((await this.sessionState(device.device_id)) === "stopped") {
-        return { status: "stopped", device_id: device.device_id, note: "Session arrêtée : aucun jeton de vue émis (fail-closed)." };
+      const info = await sessionInfo(device.device_id);
+      if (info.state === "stopped") {
+        return { status: "stopped", device_id: device.device_id, session: info,
+          reason: sessionReason(info), next_action: nextActionFor(info, device),
+          note: `Aucun jeton de vue émis (fail-closed). ${sessionNote(info)}` };
       }
       const issued = await liveViewTokens.issue(subject, device.device_id, { ttlSec });
       return { ...issued, device_id: device.device_id, scope: "search:live:view", control: false,
@@ -955,17 +1102,31 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       const d = await freshDevice(id);
       if (!d) return null;
       d.lastSeenAt = nowIso();
-      if (Array.isArray(capabilities)) d.capabilities = capabilities.filter((c) => typeof c === "string").slice(0, 64);
+      let capabilitiesWarning = null;
+      if (Array.isArray(capabilities)) {
+        const next = capabilities.filter((c) => typeof c === "string").slice(0, 64);
+        // Même règle qu'au poll : vide n'écrase pas des capacités connues.
+        if (next.length === 0 && (d.capabilities ?? []).length > 0)
+          capabilitiesWarning = "empty_ignored";
+        else d.capabilities = next;
+      }
       if (appVersion) d.appVersion = bounded(String(appVersion), 40);
       await store.set(deviceKey(id), d, DEVICE_TTL_SEC);
       if (await isRevoked(id)) return null;
       // Renouvelle pause/arrêt (jamais "running" : une course ne doit pas
-      // ressusciter une pause ; running expiré retombe en stopped).
-      const state = await this.sessionState(id);
-      if (state !== "running") {
-        await store.set(sessionKey(id), { state, updatedAt: nowIso() }, DEVICE_TTL_SEC);
+      // ressusciter une pause ; running expiré retombe en stopped), en
+      // PRÉSERVANT l'origine : réécrire sans origin effaçait le
+      // kill-switch appareil et laissait le MCP reprendre. Session
+      // absente : ne rien écrire, elle reste « missing » (fail-closed)
+      // au lieu de devenir un arrêt explicite inventé.
+      const info = await sessionInfo(id);
+      if (!info.missing && info.state !== "running") {
+        await store.set(sessionKey(id),
+          { state: info.state, origin: info.origin, updatedAt: nowIso() }, DEVICE_TTL_SEC);
       }
-      return { ok: true, session_state: state, protocol: SEARCH_RELAY_PROTOCOL };
+      return { ok: true, session_state: info.state, session: info,
+        ...(capabilitiesWarning ? { capabilities_warning: capabilitiesWarning } : {}),
+        protocol: SEARCH_RELAY_PROTOCOL };
     },
   };
 

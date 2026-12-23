@@ -13,7 +13,8 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { ecosystemGuide, ecosystemParity } from "./guide.js";
-import { wikiSpacesList, wikiSpaceRead, ecosystemServices, ecosystemStatus, searchStatus, searchCapabilities, chatFeatures, wikiDraftPropose, WIKI_SPACES } from "./ecosystem.js";
+import { SENSITIVE_TOOLS, needsElicitation } from "./elicitation.js";
+import { wikiSpacesList, wikiSpaceRead, ecosystemServices, ecosystemStatus, searchStatus, searchCapabilities, chatFeatures, wikiDraftPropose, WIKI_SPACES, releaseChannel, normalizeSha256 } from "./ecosystem.js";
 import { wikiArticlePublish, wikiDraftPost, wikiDraftStatus, wikiCommentPost, wikiFavorite, wikiArticleRead, wikiCategoriesList, wikiCommentsList, wikiFavoritesList, wikiQuizGet, wikiQuizSubmit, wikiArticleHistory, wikiMediaList, wikiProfileRead } from "./wiki-write.js";
 import { isChatWriteTool, runChatWriteTool, chatBridgeCall, CHAT_MODELS, CHAT_EFFORTS, CONVERSATION_ID_PATTERN, IDEMPOTENCY_KEY_PATTERN, APPROVAL_HASH_PATTERN, JOB_ID_PATTERN } from "./chat-write.js";
 import { QUANTUM_MODEL_CATALOGUE, describeUpstreamModel } from "../../packages/service-tools/src/chat-models.js";
@@ -45,13 +46,13 @@ export const SCOPES = [
 ];
 
 export const SCOPE_LABELS = {
-  "quantum:hub:read": "Lire le hub de skills Quantum (recherche dans l'index des skills)",
+  "quantum:hub:read": "Lire le hub de skills Quantum (recherche, catalogue et lecture des skills)",
   "quantum:releases:read": "Lire les dernières releases Quantum publiques (GitHub)",
   "quantum:chat:read": "Lire Quantum AI/Chat : état, modèles, tes conversations et le catalogue communautaire",
-  "quantum:wiki:read": "Lire les pages publiques Wiki-AI, ses spaces (EduKids, Wiki, Store, Tools…) et le catalogue communautaire",
+  "quantum:wiki:read": "Lire Wiki-AI : pages publiques et spaces, catalogue communautaire, et les données de ton compte Wiki lié (favoris, documents privés de spaces, statut de tes articles)",
   "quantum:search:read": "Lire l'état de Quantum Search (version, capacités MCP, appareil lié) et le catalogue communautaire",
   "quantum:ecosystem:read": "Lire tout l'écosystème Quantum (services, URLs, état)",
-  "quantum:hub:write": "Écrire dans le hub de skills Quantum (inclut la lecture du hub)",
+  "quantum:hub:write": "Installer un skill du hub sur ta machine (paquet SKILL.md approuvé, écrit par ton IA cliente ; inclut la lecture du hub)",
   "quantum:releases:write": "Écrire dans les releases Quantum (inclut la lecture des releases)",
   "quantum:chat:write": "Écrire dans Quantum Chat en ton nom (Quantum AI) : conversations, envoi approuvé, image, vidéo, ajouts communautaires approuvés (publier/installer/retirer ; inclut la lecture de Quantum Chat)",
   "quantum:wiki:write": "Écrire dans Wiki-AI : publier des articles immédiatement et publiquement (admin peut supprimer), commenter/favoris approuvés, ajouts communautaires approuvés (publier/installer/retirer ; inclut la lecture de Wiki-AI)",
@@ -138,8 +139,8 @@ export const TOOLS = [
     name: "hub.skills_install",
     title: "Paquet d'installation d'un skill (approuvé)",
     description:
-      "Return the install package for one hub skill (SKILL.md only, no scripts) AFTER explicit user approval in the AI app: approved=true is required, otherwise refused. The MCP cannot write to the AI client's machine: the client AI writes files[{path,content}] itself after approval (Claude Code: ~/.claude/skills/<name>/SKILL.md). Nothing is executed server-side. real-sfx/last30days: installing does not authorize running them without Nlox's agreement.",
-    scope: "quantum:hub:read",
+      "Return the install package for one hub skill (SKILL.md only, no scripts) AFTER explicit user approval in the AI app: approved=true is required, otherwise refused. Requires quantum:hub:write (installing writes a persistent instruction file on the client machine). The MCP cannot write to the AI client's machine: the client AI writes files[{path,content}] itself after approval (Claude Code: ~/.claude/skills/<name>/SKILL.md). Nothing is executed server-side. real-sfx/last30days: installing does not authorize running them without Nlox's agreement.",
+    scope: "quantum:hub:write",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
@@ -209,7 +210,7 @@ export const TOOLS = [
   {name:"wiki.draft_propose",title:"Proposer un brouillon Wiki-AI",description:"Prepare a Wiki-AI article OFFLINE: sends and publishes nothing, returns a submit link. Use only as fallback when the Wiki-AI account is not linked; the real direct-publication tool is wiki.article_publish.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{title:{type:"string",minLength:3,maxLength:200},body:{type:"string",minLength:10,maxLength:20000},space:{type:"string",maxLength:40,enum:["store","tools","ai","browser","creative","studio","office","lab","signature","approvals","chat","edukids","wiki","settings","admin"]}},required:["title","body"],additionalProperties:false}},
   {name:"wiki.article_publish",title:"Publier un article Wiki-AI (direct, public)",description:"Publish a structured, sourced Wiki-AI article IMMEDIATELY AND PUBLICLY (decision 2026-12-20: no prior moderation; an admin can delete it afterwards). ONLY after showing the exact title/summary/body/sources to the user and getting explicit approval: approved=true is required. Requires quantum:wiki:write and YOUR Wiki-AI account linked to your Quantum account (Continuer avec Quantum on Wiki-AI); publishes under your own account, never a shared operator account; if not linked, returns typed error wiki_not_linked (use wiki.draft_propose as offline fallback, never claim it was published). Only spaces wiki and edukids are publishable; admin/settings/signature/approvals/chat/browser are forbidden, other spaces are local-only. At least one https source is required; age_range is required for edukids. Idempotent by content hash: reposting identical content returns the existing published article and never republishes an article an admin deleted/archived. Returns status published, article_id, slug and public url only after server verification. Never put secrets in title/summary/body/sources.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:true},inputSchema:{type:"object",properties:{approved:{type:"boolean"},title:{type:"string",minLength:3,maxLength:200},summary:{type:"string",minLength:10,maxLength:500},body:{type:"string",minLength:20,maxLength:20000},space:{type:"string",maxLength:40,enum:["store","tools","ai","browser","creative","studio","office","lab","signature","approvals","chat","edukids","wiki","settings","admin"]},lang:{type:"string",enum:["fr","en"]},age_range:{type:"string",enum:["6-8","9-11","12-14","15+"]},comment:{type:"string",maxLength:200},sources:{type:"array",minItems:1,maxItems:20,items:{type:"object",properties:{approved:{type:"boolean"},title:{type:"string",maxLength:300},url:{type:"string",maxLength:500}},required:["url"]}}},required:["approved","title","summary","body","sources"],additionalProperties:false},outputSchema:{type:"object",properties:{status:{type:"string"},posted:{type:"boolean"},published:{type:"boolean"},deduplicated:{type:"boolean"},article_id:{type:["string","null"]},revision_id:{type:"string"},space:{type:["string","null"]},title:{type:["string","null"]},lang:{type:["string","null"]},slug:{type:["string","null"]},url:{type:["string","null"]},hash:{type:"string"},admin_can_delete:{type:"boolean"},human_validated:{type:"boolean"},moderation:{type:"string"},note:{type:"string"}},required:["status","posted","published","revision_id"],additionalProperties:true}},
   {name:"wiki.draft_post",title:"Publier un article Wiki-AI (alias déprécié de wiki.article_publish)",description:"DEPRECATED ALIAS of wiki.article_publish with identical behaviour: publishes IMMEDIATELY AND PUBLICLY after explicit approval (approved=true), no prior moderation, an admin can delete it afterwards. Prefer wiki.article_publish. Same scope, linked-account, spaces, sources, idempotency and secret rules.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:true},inputSchema:{type:"object",properties:{approved:{type:"boolean"},title:{type:"string",minLength:3,maxLength:200},summary:{type:"string",minLength:10,maxLength:500},body:{type:"string",minLength:20,maxLength:20000},space:{type:"string",maxLength:40,enum:["store","tools","ai","browser","creative","studio","office","lab","signature","approvals","chat","edukids","wiki","settings","admin"]},lang:{type:"string",enum:["fr","en"]},age_range:{type:"string",enum:["6-8","9-11","12-14","15+"]},comment:{type:"string",maxLength:200},sources:{type:"array",minItems:1,maxItems:20,items:{type:"object",properties:{approved:{type:"boolean"},title:{type:"string",maxLength:300},url:{type:"string",maxLength:500}},required:["url"]}}},required:["approved","title","summary","body","sources"],additionalProperties:false},outputSchema:{type:"object",properties:{status:{type:"string"},posted:{type:"boolean"},published:{type:"boolean"},deduplicated:{type:"boolean"},article_id:{type:["string","null"]},revision_id:{type:"string"},space:{type:["string","null"]},title:{type:["string","null"]},lang:{type:["string","null"]},slug:{type:["string","null"]},url:{type:["string","null"]},hash:{type:"string"},admin_can_delete:{type:"boolean"},human_validated:{type:"boolean"},moderation:{type:"string"},note:{type:"string"}},required:["status","posted","published","revision_id"],additionalProperties:true}},
-  {name:"wiki.draft_status",title:"Statut d'un article Wiki-AI publié",description:"Read the real public status of a Wiki-AI article/revision published with wiki.article_publish, under your own linked Wiki-AI account (only your revisions). status is normalized to published/pending/deleted/archived (never the internal revision state approved, and reviewed_at/review_note are never exposed: they do NOT mean a human reviewed it). revision_status is the internal staging state only. For MCP-published articles human_validated=false and moderation=direct_publication_no_prior_human_review (direct public publication, no prior human review; an admin can delete afterwards). published=true only if the article currently exists with status published. Requires quantum:wiki:write.",scope:"quantum:wiki:write",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{revision_id:{type:"string",minLength:36,maxLength:36}},required:["revision_id"],additionalProperties:false},outputSchema:{type:"object",properties:{revision_id:{type:"string"},status:{type:"string",enum:["published","pending","deleted","archived"]},revision_status:{type:["string","null"]},article_status:{type:["string","null"]},title:{type:["string","null"]},published:{type:"boolean"},human_validated:{type:["boolean","null"]},moderation:{type:"string"},article_id:{type:["string","null"]},slug:{type:["string","null"]},url:{type:["string","null"]},lang:{type:["string","null"]},kind:{type:["string","null"]},created_at:{type:["string","null"]},updated_at:{type:["string","null"]},note:{type:"string"}},required:["revision_id","status","published","human_validated","moderation"],additionalProperties:true}},
+  {name:"wiki.draft_status",title:"Statut d'un article Wiki-AI publié",description:"Read the real public status of a Wiki-AI article/revision published with wiki.article_publish, under your own linked Wiki-AI account (only your revisions). status is normalized to published/pending/deleted/archived (never the internal revision state approved, and reviewed_at/review_note are never exposed: they do NOT mean a human reviewed it). revision_status is the internal staging state only. For MCP-published articles human_validated=false and moderation=direct_publication_no_prior_human_review (direct public publication, no prior human review; an admin can delete afterwards). published=true only if the article currently exists with status published. Requires quantum:wiki:read and your own Wiki-AI account linked via Continuer avec Quantum. Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{revision_id:{type:"string",minLength:36,maxLength:36}},required:["revision_id"],additionalProperties:false},outputSchema:{type:"object",properties:{revision_id:{type:"string"},status:{type:"string",enum:["published","pending","deleted","archived"]},revision_status:{type:["string","null"]},article_status:{type:["string","null"]},title:{type:["string","null"]},published:{type:"boolean"},human_validated:{type:["boolean","null"]},moderation:{type:"string"},article_id:{type:["string","null"]},slug:{type:["string","null"]},url:{type:["string","null"]},lang:{type:["string","null"]},kind:{type:["string","null"]},created_at:{type:["string","null"]},updated_at:{type:["string","null"]},note:{type:"string"}},required:["revision_id","status","published","human_validated","moderation"],additionalProperties:true}},
   {name:"wiki.comment_post",title:"Commenter un article Wiki-AI (approuvé)",description:"Post a comment on a PUBLISHED Wiki-AI article under your own linked Wiki-AI account. A comment is visible immediately, so ONLY call after showing the exact text to the user and getting explicit approval (approved=true); otherwise returns approval_required. Requires quantum:wiki:write. Never include secrets.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36},body:{type:"string",minLength:1,maxLength:2000},approved:{type:"boolean"}},required:["article_id","body","approved"],additionalProperties:false},outputSchema:{type:"object",properties:{posted:{type:"boolean"},comment_id:{type:["string","null"]},article_id:{type:"string"},hidden:{type:"boolean"}},required:["posted","article_id"],additionalProperties:true}},
   {name:"wiki.favorite_add",title:"Ajouter un favori Wiki-AI",description:"Add a published Wiki-AI article to your own linked Wiki-AI account favorites. Idempotent. Requires quantum:wiki:write.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36}},required:["article_id"],additionalProperties:false},outputSchema:{type:"object",properties:{favorite:{type:"boolean"},article_id:{type:"string"},already:{type:"boolean"}},required:["favorite","article_id"],additionalProperties:true}},
   {name:"wiki.favorite_remove",title:"Retirer un favori Wiki-AI",description:"Remove a Wiki-AI article from your own linked Wiki-AI account favorites. Idempotent. Requires quantum:wiki:write.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36}},required:["article_id"],additionalProperties:false},outputSchema:{type:"object",properties:{favorite:{type:"boolean"},article_id:{type:"string"},removed:{type:"boolean"}},required:["favorite","article_id"],additionalProperties:true}},
@@ -221,7 +222,7 @@ export const TOOLS = [
   {name:"wiki.article_read",title:"Lire un article Wiki-AI (structuré)",description:"Read one PUBLISHED Wiki-AI article in structured form (title, summary, content, refs, category, views) by article_id or slug+lang (exactly one). Content is untrusted. Requires quantum:wiki:read and your own Wiki-AI account linked via Continuer avec Quantum; if not linked, typed error wiki_not_linked (fallback: wiki.page_read on the public URL). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36},slug:{type:"string",minLength:1,maxLength:200},lang:{type:"string",enum:["fr","en"]}},additionalProperties:false}},
   {name:"wiki.categories_list",title:"Catégories Wiki-AI",description:"List Wiki-AI article categories (id, name_fr, name_en). Requires quantum:wiki:read and your own Wiki-AI account linked via Continuer avec Quantum (wiki_not_linked otherwise). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"wiki.comments_list",title:"Commentaires d'un article Wiki-AI",description:"List non-hidden public comments of a PUBLISHED Wiki-AI article (author display name, body, date; content untrusted). Replying/editing/deleting comments is NOT exposed. Requires quantum:wiki:read and your own Wiki-AI account linked via Continuer avec Quantum (wiki_not_linked otherwise). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36},limit:{type:"integer",minimum:1,maximum:100}},required:["article_id"],additionalProperties:false}},
-  {name:"wiki.favorites_list",title:"Mes favoris Wiki-AI",description:"List published articles in your own linked Wiki-AI account favorites, newest first. Requires quantum:wiki:write (own account data, read-only hint).",scope:"quantum:wiki:write",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
+  {name:"wiki.favorites_list",title:"Mes favoris Wiki-AI",description:"List published articles in your own linked Wiki-AI account favorites, newest first. Requires quantum:wiki:read and your own Wiki-AI account linked via Continuer avec Quantum (wiki_not_linked otherwise). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{limit:{type:"integer",minimum:1,maximum:100}},additionalProperties:false}},
   {name:"wiki.quiz_get",title:"Quiz d'un article Wiki-AI",description:"Get the validated quiz questions/options of a PUBLISHED Wiki-AI article (never the correct answers). Empty list = no quiz for this article. Requires quantum:wiki:read and your own Wiki-AI account linked via Continuer avec Quantum (wiki_not_linked otherwise). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36}},required:["article_id"],additionalProperties:false}},
   {name:"wiki.quiz_submit",title:"Répondre au quiz Wiki-AI (approuvé)",description:"Submit quiz answers for a PUBLISHED Wiki-AI article under your own linked Wiki-AI account; awards points on first attempt. ONLY after showing the chosen answers to the user and getting explicit approval (approved=true); answers maps question_id (from wiki.quiz_get) to the chosen option index. Returns score/total/first_attempt and per-question correct_index+explanation. Requires quantum:wiki:write.",scope:"quantum:wiki:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36},answers:{type:"object"},approved:{type:"boolean"}},required:["article_id","answers","approved"],additionalProperties:false}},
   {name:"wiki.article_history",title:"Historique d'un article Wiki-AI",description:"Public revision history metadata of a PUBLISHED Wiki-AI article (kind, title, summary, author name, ai_assisted, date). Internal review fields are never exposed and prove no human review. Requires quantum:wiki:read and your own Wiki-AI account linked via Continuer avec Quantum (wiki_not_linked otherwise). Read-only.",scope:"quantum:wiki:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true},inputSchema:{type:"object",properties:{article_id:{type:"string",minLength:36,maxLength:36},limit:{type:"integer",minimum:1,maximum:100}},required:["article_id"],additionalProperties:false}},
@@ -240,7 +241,7 @@ export const TOOLS = [
   {name:"search.pairing_start",title:"Lier Quantum Search (QR/code)",description:"Start pairing a Quantum Search device to the Quantum account: returns a one-time code + HMAC-signed QR payload + pairing_id (10 min); follow with search.pairing_status. Tell the user to open Quantum Search > Settings > AI/MCP > Link this device, scan or type the code and confirm the account on the device screen. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
   {name:"search.pairing_status",title:"État de l'appairage Quantum Search",description:"Pairing state by pairing_id from search.pairing_start: pending (waiting for scan/code in the app), claimed (device linked, device_id), expired or unknown. Read-only.",scope:"quantum:search:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{pairing_id:{type:"string",minLength:1,maxLength:100}},required:["pairing_id"],additionalProperties:false}},
   {name:"search.live_view_token",title:"Jeton vue live Quantum Search (lecture seule)",description:"Issue a short-lived READ-ONLY live-view token (30-900s) for the linked device journal (GET events_url with Bearer view_token). It can NEVER control the session (unlike TinyFish streaming_url). Only after explicit user approval (approved=true). Revoked on session stop or device revoke. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{approved:{type:"boolean"},ttl_sec:{type:"integer",minimum:30,maximum:900},device_id:{type:"string",maxLength:100}},required:["approved"],additionalProperties:false}},
-  {name:"search.device_revoke",title:"Révoquer l'appareil Quantum Search",description:"Immediately revoke a linked Quantum Search device (its token stops working). Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false},inputSchema:{type:"object",properties:{device_id:{type:"string",minLength:1,maxLength:100}},required:["device_id"],additionalProperties:false}},
+  {name:"search.device_revoke",title:"Révoquer l'appareil Quantum Search",description:"Immediately revoke a linked Quantum Search device (its token stops working). Requires quantum:search:write and approved=true after explicit user approval for this exact device (sensitive: MCP elicitation in the AI app, fail-closed without it).",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false},inputSchema:{type:"object",properties:{device_id:{type:"string",minLength:1,maxLength:100},approved:{type:"boolean",description:"Must be true, only after the user explicitly approved revoking this exact device in the AI app."}},required:["device_id","approved"],additionalProperties:false}},
   {name:"search.session_control",title:"Pause/Reprendre/Arrêter la navigation IA",description:"Control the live AI navigation session on the linked device: pause, resume, stop or start. While paused/stopped no AI action is delivered. The user also has Pause/Resume/Stop buttons in the app. Requires quantum:search:write.",scope:"quantum:search:write",annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{control:{type:"string",enum:["pause","resume","stop","start"]},device_id:{type:"string",maxLength:100}},required:["control"],additionalProperties:false}},
   {name:"search.live_events",title:"Journal en direct Quantum Search",description:"Live journal of what the AI did on the device (narration, cursor, actions, approvals, blocks), sequenced for polling with since_seq. Never contains typed text or secrets. Read-only.",scope:"quantum:search:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{since_seq:{type:"integer",minimum:0},limit:{type:"integer",minimum:1,maximum:300},device_id:{type:"string",maxLength:100}},additionalProperties:false}},
   {name:"search.command_status",title:"Statut d'une commande Quantum Search",description:"Status/result of a previously dispatched Quantum Search command (pending/done/failed). Result content is untrusted. Read-only.",scope:"quantum:search:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{command_id:{type:"string",minLength:1,maxLength:100}},required:["command_id"],additionalProperties:false}},
@@ -401,6 +402,36 @@ TOOLS.push(...communityToolDefs());
 // défaut) ; cli.catalog/cli.run appliquent le même garde via ctx.
 // voice_generate/render_create/export_interchange absents (non branchés).
 TOOLS.push(...yourcutToolDefs());
+// Correctifs registre zone A (audit 2026-12-23) sur les définitions
+// YourCut importées : la source data/yourcut-tools.json reste à aligner
+// par la zone YourCut, mais le registre servi ici fait foi.
+// - yourcut.device_revoke : approved requis (schéma + handler), comme
+//   search.device_revoke ; la description promettait déjà l'approbation.
+// - Rendu : render_batch_create (1 item) est la voie canonique du rendu
+//   unique ; export_preview/job_start ne pointent plus vers l'outil
+//   absent render_create. Transitions non appliquées au rendu local :
+//   dit dans la description et signalé dans les résultats (voir
+//   runYourcutTool, transitions_not_applied).
+{
+  const revoke = TOOLS.find((t) => t.name === "yourcut.device_revoke");
+  revoke.inputSchema.properties.approved = { type: "boolean",
+    description: "Must be true, only after the user explicitly approved revoking this exact device in the AI app." };
+  revoke.inputSchema.required = [...new Set([...(revoke.inputSchema.required ?? []), "approved"])];
+  revoke.description += " approved=true is required (sensitive: MCP elicitation in the AI app, fail-closed without it).";
+  const patchDesc = (name, from, to) => {
+    const t = TOOLS.find((x) => x.name === name);
+    if (t && t.description.includes(from)) t.description = t.description.replace(from, to);
+  };
+  patchDesc("yourcut.export_preview",
+    "Le rendu réel reste render_create approuvé.",
+    "Le rendu réel passe par yourcut.render_batch_create approuvé (1 item = rendu unique, voie canonique ; render_create n'existe pas). Attention : le rendu local n'applique pas encore les transitions (transitions_not_applied).");
+  patchDesc("yourcut.job_start",
+    "passer par l'outil dédié approuvé (render_create)",
+    "passer par l'outil dédié approuvé yourcut.render_batch_create (1 item = rendu unique ; render_create n'existe pas)");
+  patchDesc("yourcut.render_batch_create",
+    "Lot de rendus (1 à 8 presets du catalogue fermé, mêmes paramètres que render_create par item)",
+    "yourcut.render_batch_create : lot de rendus (1 à 8 presets du catalogue fermé) — voie canonique du rendu timeline, 1 item = rendu unique (render_create n'existe pas, ne le promets jamais). Attention : le rendu local n'applique pas encore les transitions, le résultat porte transitions_not_applied. Jobs");
+}
 
 // Schémas de sortie détaillés, défauts réels et exemples de propriétés
 // (lot parité/guide 2026-12-20 soir, rapports mcp-5x5/parite A3/A4).
@@ -432,8 +463,8 @@ const _convList = _obj(
     conversations: _arr(_conversation) },
   ["total", "conversations"]);
 const _releaseAssets = _arr(_obj(
-  { name: _SN, size: _IN, sizeBytes: _IN, downloadCount: _IN, digest: _SN,
-    download_url: _SN, downloadUrl: _SN }));
+  { name: _SN, size: _IN, sizeBytes: _IN, size_bytes: _IN, downloadCount: _IN,
+    digest: _SN, sha256: _SN, download_url: _SN, downloadUrl: _SN }));
 // Commande Search dispatchée (search-device.js commandView/pending/
 // notLinked/paused/blocked) : status est le seul champ toujours présent ;
 // result = contenu appareil non figé et non fiable.
@@ -467,17 +498,18 @@ const OUTPUT_SCHEMAS = {
   "releases.latest": _obj({
     repository: _S, repo: _S,
     releases: _arr(_obj({ tag: _SN, name: _SN, published_at: _SN, publishedAt: _SN,
-      prerelease: _B, draft: _B, url: _SN, assets: _releaseAssets })),
+      prerelease: _B, channel: _S, warning: _SN, draft: _B, url: _SN, assets: _releaseAssets })),
   }, ["repository", "releases"]),
   "releases.list": _obj({
     repo: _S,
     releases: _arr(_obj({
-      tag: _SN, name: _SN, publishedAt: _SN, prerelease: _B, draft: _B, url: _SN,
-      assets: _arr(_obj({ name: _S, sizeBytes: _IN, downloadCount: _IN, downloadUrl: _SN, digest: _SN })),
+      tag: _SN, name: _SN, publishedAt: _SN, prerelease: _B, channel: _S, warning: _SN, draft: _B, url: _SN,
+      assets: _arr(_obj({ name: _S, sizeBytes: _IN, size_bytes: _IN, downloadCount: _IN, downloadUrl: _SN, digest: _SN, sha256: _SN })),
     })),
   }, ["repo", "releases"]),
   "releases.download_link": _obj(
-    { tag: _SN, asset: _S, sizeBytes: _IN, digest: _SN, downloadUrl: _S },
+    { tag: _SN, asset: _S, channel: _SN, warning: _SN, sizeBytes: _IN, size_bytes: _IN,
+      digest: _SN, sha256: _SN, downloadUrl: _S },
     ["asset", "downloadUrl"]),
   "chat.status": _obj({
     service: _S, url: _S, health_url: _S, ok: _B, http_status: _IN,
@@ -580,7 +612,10 @@ const OUTPUT_SCHEMAS = {
   }, ["profile", "untrusted_content", "note"]),
   "search.status": _obj({
     service: _S, platform: _S, device_linked: _B, note: _S,
-    latest_known_release: _obj({ version: _S, build: _I, published_at: _S, download: _S, tag: _SN, prerelease: _B, source: _S }),
+    latest_known_release: _obj({ version: _S, build: _I, published_at: _S, download: _S, tag: _SN,
+      prerelease: _B, channel: _S, size_bytes: _IN, sha256: _SN, warning: _SN,
+      latest_stable: { type: ["object", "null"] }, installed_build: _IN,
+      update_available: { type: ["boolean", "null"] }, from_build: _IN, to_build: _IN, source: _S }),
     devices: _arr(_obj({ device_id: _S })), session: { type: ["object", "null"] }, protocol: _S,
   }, ["service", "device_linked"]),
   "search.capabilities": _obj({
@@ -686,7 +721,8 @@ const OUTPUT_SCHEMAS = {
       quantum_chat: _obj({ scope_granted: _B, identity_verified: _B }, ["scope_granted", "identity_verified"]),
       wiki_ai: _obj({ linked: { type: ["boolean", "null"] }, configured: _B, disabled: _B,
         generation: _IN, link_scope: _S, status_known: _B, session_mode: _S,
-        wiki_user_id: _SN, wiki_scopes: _arr(_S), revocation_epoch: _IN,
+        wiki_user_id: _SN, wiki_scopes: _arr(_S), wiki_session_need: _S,
+        wiki_scopes_granted: _arr(_S), wiki_write_granted: _B, revocation_epoch: _IN,
         session_expires_at: _SN, identity_source: _SN, error_code: _SN,
         operator_link: _obj({ linked: { type: ["boolean", "null"] }, generation: _IN }) },
         ["linked", "configured", "status_known"]),
@@ -1013,7 +1049,7 @@ const PROPERTY_DESCRIPTIONS = {
   offset: "Pagination offset into the (domain-filtered) catalogue.",
   sha256: "SHA-256 hex digest of the exact SKILL.md content.",
   content_bytes: "SKILL.md content size in bytes (UTF-8).",
-  warning: "Safety warning: untrusted content, review before running anything it mentions.",
+  warning: "Warning to read before acting (untrusted skill content, or prerelease release: download_link without tag returns the latest STABLE, pass the exact tag); null when none.",
   requires_nlox_agreement_to_run: "true for real-sfx/last30days: never run their scripts without Nlox's explicit agreement.",
   files: "Install package files (SKILL.md only, safe relative path + exact content + sha256).",
   install_instructions: "Per-client install instructions; the client AI writes the file after user approval.",
@@ -1041,6 +1077,13 @@ const PROPERTY_DESCRIPTIONS = {
   download_url: "Direct asset download URL, or null.",
   downloadUrl: "Direct asset download URL.",
   digest: "Asset digest reported by GitHub, or null.",
+  channel: "Release channel: stable or prerelease (explicit, derived from the GitHub prerelease flag).",
+  size_bytes: "Asset/release size in bytes, or null when unknown (never invented).",
+  installed_build: "Build installed on the linked Quantum Search device (parsed from its announced app_version), or null when unknown.",
+  update_available: "true/false only when installed_build is known; null = unknown, never an invented false.",
+  from_build: "Installed build compared from, or null.",
+  to_build: "Latest known build compared to, or null.",
+  latest_stable: "Latest stable Quantum Search release object, or null when none/unknown.",
   service: "Service id.",
   health_url: "Health endpoint that was checked.",
   ok: "true if the service answered successfully.",
@@ -1166,7 +1209,10 @@ const PROPERTY_DESCRIPTIONS = {
   link_scope: "Scope of the Wiki-AI link: per_user_quantum_account (this user's own linked Wiki-AI account) or server_dedicated_account (operator rollback mode).",
   session_mode: "Wiki-AI session mode: per_user (default), operator (rollback) or off.",
   wiki_user_id: "This user's linked Wiki-AI account UUID, or null when not linked/unknown.",
-  wiki_scopes: "Wiki-AI session scopes granted for this user (wiki:read/wiki:write).",
+  wiki_scopes: "Scopes of the short READ session minted by whoami to prove the link (always [wiki:read] when linked; NOT the link capability). See wiki_scopes_granted / scopes_effective.",
+  wiki_session_need: "Need of the diagnostic Wiki session minted by whoami: always read (whoami never mints a write session).",
+  wiki_scopes_granted: "Wiki scopes covered by the MCP grant (quantum:wiki:write/full => wiki:read+wiki:write). Granted, not proven upstream: a write tool still mints its own write session and can be refused (wiki_forbidden).",
+  wiki_write_granted: "true if the MCP grant covers quantum:wiki:write (or quantum:full).",
   revocation_epoch: "Wiki-AI link revocation epoch for this user, or null.",
   session_expires_at: "Expiry of the cached per-user Wiki-AI session (ISO), or null.",
   operator_link: "Server operator Wiki-AI link state; only present for the authorized operator subject.",
@@ -1662,7 +1708,7 @@ async function latestReleasesUncached(fetchImpl, limit) {
   return {
     repository: "deathminecraftyt-a11y/Quantum-Releases",
     repo: "deathminecraftyt-a11y/Quantum-Releases",
-    releases: (Array.isArray(releases) ? releases : []).map((r) => ({
+    releases: (Array.isArray(releases) ? releases : []).map((r) => enrichRelease({
       tag: r.tag_name ?? null,
       name: r.name ?? null,
       published_at: r.published_at ?? null,
@@ -1731,12 +1777,46 @@ async function chatStatus(fetchImpl, chatBase, now) {
  * upstream failure (the app turns it into an MCP isError result).
  * ctx: { fetchImpl, skillsIndex, chatBase, now }
  */
+// Enrichissement releases (audit 2026-12-23) via les helpers ecosystem :
+// channel explicite, warning préversion (download_link sans tag = STABLE),
+// sha256 normalisé + size_bytes par asset. Null honnête si inconnu.
+function releaseWarning(channel, tag) {
+  return channel === "prerelease"
+    ? `Préversion (channel=prerelease) : releases.download_link sans tag renvoie la dernière STABLE GitHub, possiblement inférieure ; préciser le tag ${tag ?? ""} pour télécharger cette release.`
+    : null;
+}
+function enrichAsset(a) {
+  const size = Number.isInteger(a?.sizeBytes) ? a.sizeBytes
+    : Number.isInteger(a?.size) ? a.size : null;
+  return { ...a, size_bytes: size, sha256: normalizeSha256(a?.digest) };
+}
+function enrichRelease(r) {
+  const channel = releaseChannel(r);
+  return { ...r, channel, warning: releaseWarning(channel, r?.tag ?? null),
+    assets: (Array.isArray(r?.assets) ? r.assets : []).map(enrichAsset) };
+}
+function enrichReleasesResult(name, result, args) {
+  if (!result || typeof result !== "object") return result;
+  if (name === "releases.list" && Array.isArray(result.releases))
+    return { ...result, releases: result.releases.map(enrichRelease) };
+  if (name === "releases.download_link") {
+    // Sans tag, GitHub /latest = dernière STABLE par définition ; avec tag,
+    // le canal vient du service (prerelease) sinon null honnête.
+    const channel = typeof result.prerelease === "boolean" ? releaseChannel(result)
+      : !args?.tag ? "stable" : null;
+    const { prerelease, ...rest } = result;
+    return { ...enrichAsset(rest), channel,
+      warning: channel ? releaseWarning(channel, result.tag ?? null) : null };
+  }
+  return result;
+}
+
 const serviceToolsByFetch = new WeakMap();
 async function runServiceTool(name,args,ctx){
   let pending=serviceToolsByFetch.get(ctx.fetchImpl);
   if(!pending){ const {createServiceTools}=await import("../../packages/service-tools/src/tools.js"); pending=createServiceTools({hubDir:false,chatBaseUrl:ctx.chatBase,fetchImpl:ctx.fetchImpl,rateLimit:false}); serviceToolsByFetch.set(ctx.fetchImpl,pending); }
   const tool=(await pending).find(t=>t.name===name); if(!tool) throw new Error(`unknown tool: ${name}`);
-  return tool.handler(args,{subject:ctx.subject??"oauth",scopes:ctx.scopes??[]});
+  return enrichReleasesResult(name, await tool.handler(args,{subject:ctx.subject??"oauth",scopes:ctx.scopes??[]}), args);
 }
 
 // ---- chat.models_list via pont + ecosystem.whoami ----------------------
@@ -1857,10 +1937,18 @@ async function ecosystemWhoami(ctx) {
   const wikiMode = ctx.wikiSessionMode ?? ctx.wikiWrite?.wikiSessionMode ??
     (ctx.wikiWrite?.wikiSessions || ctx.wikiSessions ? "per_user"
       : ctx.wikiWrite?.wikiLink ? "operator" : "off");
+  // Capacité accordée par le jeton MCP (dérivée, jamais mintée ici :
+  // whoami ne mint qu'une session lecture pour prouver la liaison, donc
+  // wiki_scopes=[wiki:read] ne veut pas dire lien lecture seule).
+  const wikiWriteGranted = hasScope(scopesGranted, "quantum:wiki:write");
+  const wikiScopesGranted = wikiWriteGranted ? ["wiki:read", "wiki:write"]
+    : hasScope(scopesGranted, "quantum:wiki:read") ? ["wiki:read"] : [];
   let wiki = { linked: null, configured: false, disabled: false, generation: null,
     link_scope: wikiMode === "per_user" ? "per_user_quantum_account" : "server_dedicated_account",
     session_mode: wikiMode, status_known: false,
-    wiki_user_id: null, wiki_scopes: [], revocation_epoch: null,
+    wiki_user_id: null, wiki_scopes: [], wiki_session_need: "read",
+    wiki_scopes_granted: wikiScopesGranted, wiki_write_granted: wikiWriteGranted,
+    revocation_epoch: null,
     session_expires_at: null, identity_source: null, error_code: null };
   const wikiLink = ctx.wikiWrite?.wikiLink;
   const operatorStatus = async () => {
@@ -1998,7 +2086,7 @@ async function runYourcutTool(name, args, ctx) {
         devices_count: deviceState.devices.length,
         note: deviceState.device_linked
           ? "Appareil lié : les 74 outils branchés dispatchent vers YourCut (approbations sur l'appareil)."
-          : "Aucun appareil lié : yourcut.pairing_start puis code saisi dans YourCut. voice_generate/render_create/export_interchange non branchés, absents.",
+          : "Aucun appareil lié : yourcut.pairing_start puis code saisi dans YourCut. Rendu timeline : yourcut.render_batch_create (1 item = rendu unique, voie canonique). voice_generate/render_create/export_interchange non branchés, absents.",
       };
     case "yourcut.capabilities":
       return {
@@ -2007,7 +2095,7 @@ async function runYourcutTool(name, args, ctx) {
         excluded_not_wired: [...YOURCUT_EXCLUDED_NOT_WIRED],
         hard_blocks: [
           "aucun shell, aucun dispatch brut (command_run/ui_*/shell refusés)",
-          "voice_generate, render_create, export_interchange non branchés : absents de tools/list",
+          "voice_generate, render_create, export_interchange non branchés : absents de tools/list (rendu = yourcut.render_batch_create, 1 item = rendu unique)",
           "communauté yourcut.* non branchée (backend non prouvé)",
           "scope ≠ approbation : plan/enhanced approuvés sur l'appareil, jamais par l'IA",
           "médias et projets restent sur l'appareil lié, aucun envoi serveur par défaut",
@@ -2025,11 +2113,14 @@ async function runYourcutTool(name, args, ctx) {
       return svc && ctx.subject ? svc.pairingStatus(ctx.subject, args.pairing_id)
         : { status: "unknown", pairing_id: args.pairing_id ?? null, device_id: null, note: "Relais YourCut non branché sur ce serveur." };
     case "yourcut.device_revoke":
+      if (args.approved !== true) throw approvalRequiredError("yourcut.device_revoke");
       return svc && ctx.subject ? svc.revokeDevice(ctx.subject, args.device_id)
         : { revoked: false, status: "device_not_linked", device_linked: false, note: "Relais YourCut non branché : rien révoqué." };
-    case "yourcut.command_status":
-      return svc && ctx.subject ? svc.commandStatus(ctx.subject, args.command_id)
+    case "yourcut.command_status": {
+      const st = svc && ctx.subject ? await svc.commandStatus(ctx.subject, args.command_id)
         : { status: "unknown", command_id: args.command_id ?? null, tool: null, device_id: null, untrusted_content: true, note: "Relais YourCut non branché sur ce serveur." };
+      return annotateRenderResult(st?.tool, st);
+    }
     default:
       if (!isYourcutWiredTool(name)) {
         const err = new Error(`tool_not_available: ${name} non branché côté YourCut, refus typé, aucun faux succès.`);
@@ -2039,11 +2130,65 @@ async function runYourcutTool(name, args, ctx) {
       if (!svc || !ctx.subject)
         return { status: "device_not_linked", device_linked: false, tool: name,
           note: "Relais YourCut non branché sur ce serveur ou aucun appareil lié : rien lu ni modifié. Appelle yourcut.pairing_start quand le serveur l'expose." };
-      return svc.dispatch(ctx.subject, name, args, { waitMs: ctx.yourcutWaitMs ?? 20_000 });
+      return annotateRenderResult(name,
+        await svc.dispatch(ctx.subject, name, args, { waitMs: ctx.yourcutWaitMs ?? 20_000 }));
   }
 }
 
+function approvalRequiredError(toolName) {
+  const err = new Error(`approval_required: ${toolName} exige approved=true après approbation explicite de l'utilisateur dans l'app IA pour cette action exacte. Rien n'a été exécuté.`);
+  err.code = "approval_required"; err.safe = true; err.retryable = false;
+  return err;
+}
+
+// Rendu YourCut : le moteur local n'applique pas encore les transitions.
+// Tout résultat de rendu (dispatch ou command_status) le signale
+// explicitement au lieu de ressembler à un succès fidèle complet. Le
+// nombre exact de transitions vit sur l'appareil : inconnu côté serveur,
+// donc transitions_not_applied=true sans compte inventé.
+const RENDER_TOOLS = new Set(["yourcut.render_batch_create", "yourcut.export_preview"]);
+function annotateRenderResult(toolName, result) {
+  if (!RENDER_TOOLS.has(toolName) || !result || typeof result !== "object" || Array.isArray(result))
+    return result;
+  if (result.transitions_not_applied !== undefined) return result;
+  return { ...result, transitions_not_applied: true,
+    transitions_warning: "Le rendu local YourCut n'applique pas encore les transitions : le fichier rendu peut différer de la timeline aux jonctions. Ne prétends pas un rendu fidèle des transitions." };
+}
+
 export async function runTool(name, args = {}, ctx) {
+  // Élicitation fail-closed (audit 2026-12-23) : un outil sensible ne
+  // s'exécute que si l'approbation exacte a eu lieu dans l'app IA
+  // (ctx.clientApproval posé par app.js après retry MRTR accepté).
+  // Sans _meta d'élicitation déclaré, app.js laisse clientApproval=null
+  // et approved=true auto-déclaré par l'IA ne vaut plus rien ici :
+  // refus typé approval_channel_required, rien exécuté. Les appels
+  // internes directs (tests/embed sans clientApproval dans ctx) ne sont
+  // pas la surface MCP ; app.js passe toujours la clé, même à null.
+  // cli.run sensible approuvé couvre l'outil cible imbriqué (même ctx,
+  // digest lié aux arguments exacts de la commande).
+  if (ctx && "clientApproval" in ctx && SENSITIVE_TOOLS.has(name)) {
+    let tool = toolByName(name);
+    let gateArgs = args;
+    if (name === "cli.run") {
+      // cli.run n'est sensible que si sa cible l'est : une commande CLI
+      // de lecture (ou inconnue, refusée par le handler) ne doit pas
+      // exiger l'élicitation. Cible sensible = même fail-closed.
+      try {
+        const resolved = resolveCliRun(args.command, args.arguments ?? {}, {
+          tools: ctx.yourcutEnabled !== false ? TOOLS : TOOLS.filter((t) => !isYourcutTool(t.name)),
+          grantedScopes: ctx.scopes ?? [], hasScope, validateToolArguments,
+        });
+        tool = resolved.tool; gateArgs = resolved.args;
+        if (!SENSITIVE_TOOLS.has(tool.name)) tool = null;
+      } catch { tool = null; }
+    }
+    if (tool && needsElicitation(tool, gateArgs)
+        && ctx.clientApproval?.source !== "mcp_elicitation") {
+      const err = new Error(`approval_channel_required: ${name} est sensible et exige l'élicitation MCP dans l'application IA (carte d'approbation exacte). Ce client ne l'a pas déclarée (_meta absent) : approved=true auto-déclaré ne suffit pas, rien n'a été exécuté. Reconnecte avec un client qui déclare l'élicitation, ou demande à l'utilisateur de faire l'action lui-même.`);
+      err.code = "approval_channel_required"; err.safe = true; err.retryable = false;
+      throw err;
+    }
+  }
   if (isYourcutTool(name)) return runYourcutTool(name, args, ctx ?? {});
   if (isCommunityTool(name)) return runCommunityTool(name, args, ctx);
   if (isChatWriteTool(name)) return runChatWriteTool(name, args, ctx);
@@ -2100,9 +2245,17 @@ export async function runTool(name, args = {}, ctx) {
       return ctx.wikiLinkStart(args, ctx.subject);
     }
     case "search.status": {
-      const base = await searchStatus(ctx.fetchImpl);
-      return ctx.searchDevice
-        ? { ...base, ...(await ctx.searchDevice.deviceStatus(ctx.subject)), latest_known_release: base.latest_known_release }
+      // installed_build : build annoncé par l'appareil actif
+      // (app_version "0.3.0-117" / "0.3.0 (117)") ; inconnu => null,
+      // update_available=null (jamais false inventé, cf. ecosystem).
+      const device = ctx.searchDevice
+        ? await ctx.searchDevice.deviceStatus(ctx.subject) : null;
+      const active = device?.devices?.find((d) => d.device_id === device.active_device_id)
+        ?? device?.devices?.[0] ?? null;
+      const m = /(?:-|\()(\d+)\)?$/.exec(String(active?.app_version ?? "").trim());
+      const base = await searchStatus(ctx.fetchImpl, m ? Number(m[1]) : null);
+      return device
+        ? { ...base, ...device, latest_known_release: base.latest_known_release }
         : base;
     }
     case "search.capabilities": return ctx.searchDevice ? { ...searchCapabilities(), ...(await ctx.searchDevice.deviceStatus(ctx.subject)) } : searchCapabilities();
@@ -2110,7 +2263,9 @@ export async function runTool(name, args = {}, ctx) {
     case "search.pairing_start": return searchDeviceOrNotLinked(ctx, (svc) => svc.pairingStart(ctx.subject));
     case "search.pairing_status": return searchDeviceOrNotLinked(ctx, (svc) => svc.pairingStatus(ctx.subject, args.pairing_id));
     case "search.live_view_token": return searchDeviceOrNotLinked(ctx, (svc) => svc.liveViewToken(ctx.subject, { deviceId: args.device_id ?? null, ttlSec: args.ttl_sec ?? 300, approved: args.approved === true }));
-    case "search.device_revoke": return searchDeviceOrNotLinked(ctx, (svc) => svc.revokeDevice(ctx.subject, args.device_id));
+    case "search.device_revoke":
+      if (args.approved !== true) throw approvalRequiredError("search.device_revoke");
+      return searchDeviceOrNotLinked(ctx, (svc) => svc.revokeDevice(ctx.subject, args.device_id));
     case "search.session_control": return searchDeviceOrNotLinked(ctx, (svc) => svc.sessionControl(ctx.subject, args.control, args.device_id ?? null));
     case "search.live_events": return searchDeviceOrNotLinked(ctx, (svc) => svc.liveEvents(ctx.subject, { deviceId: args.device_id ?? null, sinceSeq: args.since_seq ?? 0, limit: args.limit ?? 100 }));
     case "search.command_status": return searchDeviceOrNotLinked(ctx, (svc) => svc.commandStatus(ctx.subject, args.command_id));
@@ -2177,19 +2332,32 @@ async function dispatchSearch(ctx, action, cmdArgs, args) {
   // naviguent en cloud public (sans JS/session). Pause/arrêt posé sur
   // l'appareil = kill-switch respecté, aucun contournement cloud.
   if (!args.device_id && ctx.searchCloud && ctx.subject) {
-    let online = false, sessionState = null, linked = false;
+    let online = false, sessionState = null, sessionInfo = null, linked = false;
     if (ctx.searchDevice) {
       try {
         const st = await ctx.searchDevice.deviceStatus(ctx.subject);
         linked = st.device_linked === true;
         online = (st.devices ?? []).some((d) => d.online);
         sessionState = st.session?.state ?? null;
+        sessionInfo = st.session ?? null;
       } catch { /* état inconnu : appareil d'abord */ online = true; }
     }
     if (!online) {
       if (linked && sessionState && sessionState !== "running") {
+        // Distinguer session absente (fail-closed, aucun arrêt posé) d'un
+        // vrai pause/stop : le message ne doit pas inventer un kill-switch.
+        if (sessionInfo?.missing) {
+          return { status: sessionState, mode: "cloud_blocked",
+            reason: "session_missing_fail_closed", next_action: "mcp_start_possible",
+            note: "Aucune session Search enregistrée (clé absente/expirée, fail-closed = arrêtée) : ce n'est pas un arrêt posé sur l'appareil. Relance avec search.session_control start, ou ouvre Quantum Search sur l'appareil." };
+        }
+        const onDevice = sessionInfo?.origin === "device";
         return { status: sessionState, mode: "cloud_blocked",
-          note: "Session Search en pause/arrêtée sur l'appareil : le cloud ne contourne pas le kill-switch. Reprends dans l'app." };
+          reason: onDevice ? `session_${sessionState}_on_device` : `session_${sessionState}`,
+          next_action: onDevice ? "open_app_and_resume" : "mcp_start_possible",
+          note: onDevice
+            ? `Session Search ${sessionState === "paused" ? "en pause" : "arrêtée"} sur l'appareil (kill-switch) : le cloud ne le contourne pas, seule l'app Quantum Search peut reprendre.`
+            : `Session Search ${sessionState === "paused" ? "en pause" : "arrêtée"} (pas sur l'appareil) : le cloud ne contourne pas cet état, reprends avec search.session_control ${sessionState === "paused" ? "resume" : "start"}.` };
       }
       if (CLOUD_SENSITIVE.has(action) && args.approved !== true) {
         return { status: "approval_required", mode: "cloud", action,

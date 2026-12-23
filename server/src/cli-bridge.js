@@ -68,7 +68,8 @@ export function cliCommandName(toolName) {
  */
 export function parseCliCommand(command) {
   if (typeof command !== "string" || command.length > 80) return null;
-  const trimmed = command.trim();
+  // Aligné sur le pattern inputSchema de cli.run : aucun espace de bord.
+  const trimmed = command;
   // Sous-commande communautaire : quantum <projet> community <action>.
   const c = /^quantum ([a-z]+) community (catalog|read|publish|install|remove|withdraw)$/
     .exec(trimmed);
@@ -90,13 +91,24 @@ export function parseCliCommand(command) {
  */
 export function buildCliCatalog(tools, grantedScopes, hasScope, project = null) {
   const commands = [];
+  const seen = new Set();
+  let excludedNonDispatchable = 0;
+  let skippedInvalid = 0;
   for (const tool of tools) {
     const prefix = tool.name.slice(0, tool.name.indexOf("."));
     if (project && prefix !== project) continue;
     if (!hasScope(grantedScopes ?? [], tool.scope)) continue;
+    // Compte honnête (audit 2026-12-23, agent 12) : cli.catalog/cli.run
+    // ne sont PAS dispatchables via cli.run (récursion interdite) ; les
+    // annoncer gonflait le total (188 annoncées, 186 réelles).
+    if (prefix === "cli") { excludedNonDispatchable++; continue; }
+    const command = cliCommandName(tool.name);
+    if (!command || seen.has(command)) { skippedInvalid++; continue; }
+    seen.add(command);
     commands.push({
-      command: cliCommandName(tool.name),
+      command,
       tool: tool.name,
+      dispatchable: true,
       project: prefix,
       project_label: CLI_PROJECTS[prefix] ?? prefix,
       title: tool.title ?? tool.name,
@@ -116,8 +128,11 @@ export function buildCliCatalog(tools, grantedScopes, hasScope, project = null) 
     cli: "quantum",
     format: "quantum <projet> <commande> (ajouts communautaires : quantum <projet> community <catalog|read|publish|install|remove|withdraw>) + arguments JSON structurés (cli.run)",
     shell: false,
-    note: "CLI structurée derrière le MCP : aucune commande libre, aucun subprocess, aucune installation. cli.run re-contrôle le scope de l'outil cible et ses approbations ; un outil absent du catalogue n'est pas autorisé par les scopes accordés.",
+    note: "CLI structurée derrière le MCP : aucune commande libre, aucun subprocess, aucune installation. total = commandes réellement dispatchables via cli.run (cli.catalog/cli.run exclus : récursion interdite, à appeler directement). cli.run re-contrôle le scope de l'outil cible et ses approbations ; un outil absent du catalogue n'est pas autorisé par les scopes accordés.",
     total: commands.length,
+    total_dispatchable: commands.length,
+    excluded_non_dispatchable: excludedNonDispatchable,
+    skipped_invalid: skippedInvalid,
     projects,
     commands,
   };
@@ -143,7 +158,11 @@ export function resolveCliRun(command, args, { tools, grantedScopes, hasScope, v
   if (!hasScope(grantedScopes ?? [], tool.scope)) {
     fail("insufficient_scope", `Scope ${tool.scope} non accordé pour ${tool.name} : la CLI ne contourne pas les autorisations MCP. Reconnecter en autorisant ce service.`);
   }
-  const cleanArgs = args && typeof args === "object" && !Array.isArray(args) ? args : {};
+  // Arguments non-objets refusés typés, jamais coercés en {} (un outil
+  // sans argument requis mais à effet s'exécuterait sinon en silence).
+  if (args !== undefined && (!args || typeof args !== "object" || Array.isArray(args)))
+    fail("cli_arguments_invalid", `Arguments invalides pour ${tool.name} : objet JSON requis (arguments), jamais une chaîne/tableau.`);
+  const cleanArgs = args ?? {};
   const argsError = validateToolArguments(tool, cleanArgs);
   if (argsError) fail("cli_arguments_invalid", `Arguments invalides pour ${tool.name} : ${argsError}`);
   return { tool, args: cleanArgs };

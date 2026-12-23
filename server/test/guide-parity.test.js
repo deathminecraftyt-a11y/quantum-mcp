@@ -195,15 +195,18 @@ test("guide: placeholders, exceptions readOnly/scope-write, pairing approuvé, p
   assert.match(GUIDE.exemples_regle, /jamais exécutables tels quels/);
   assert.ok(GUIDE_MARKDOWN.includes(GUIDE.exemples_regle));
   const texte = JSON.stringify(GUIDE.decouverte) + JSON.stringify(GUIDE.approbations);
-  for (const n of ["chat.message_draft", "wiki.draft_status"])
+  for (const n of ["chat.message_draft"])
     assert.ok(texte.includes(n), `exception readOnly non nommée: ${n}`);
   assert.match(GUIDE.erreurs.device_not_linked, /après approbation explicite/);
   assert.match(JSON.stringify(GUIDE.workflows.quantum_search), /après approbation explicite/);
   assert.match(JSON.stringify(GUIDE.decouverte), /aucun offset/);
   assert.match(JSON.stringify(GUIDE.decouverte), /since_seq/);
   assert.match(JSON.stringify(GUIDE.mise_a_jour), /CONNECTOR\.md/);
-  // Les 2 exceptions réelles sont bien readOnly + scope write.
-  for (const n of ["chat.message_draft", "wiki.draft_status"]) {
+  // L'exception réelle restante est bien readOnly + scope write ;
+  // favorites/draft_status sont repassés en scope read (audit 2026-12-23).
+  for (const n of ["wiki.favorites_list", "wiki.draft_status"])
+    assert.equal(toolByName(n).scope, "quantum:wiki:read", n);
+  for (const n of ["chat.message_draft"]) {
     const t = toolByName(n);
     assert.equal(t.annotations.readOnlyHint, true, n);
     assert.match(t.scope, /:write$/, n);
@@ -241,8 +244,8 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
   }
 });
 
-test("guide v1.22.0: sessions Wiki par utilisateur + long-poll Search + Wiki structuré/quiz + whoami + YourCut phase B", () => {
-  assert.equal(GUIDE_VERSION, "1.22.0");
+test("guide v1.23.0: sessions Wiki par utilisateur + long-poll Search + Wiki structuré/quiz + whoami + YourCut phase B", () => {
+  assert.equal(GUIDE_VERSION, "1.23.0");
   const textePerUser = JSON.stringify(GUIDE) + JSON.stringify(PARITY);
   assert.match(textePerUser, /Continuer avec Quantum/);
   assert.match(textePerUser, /jamais un compte opérateur partagé|aucun repli sur le compte opérateur/);

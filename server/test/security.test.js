@@ -345,7 +345,7 @@ test("scopes: consentement étendu au catalogue, inconnu rejeté, choix utilisat
   const reducedTokens = JSON.parse(reduced.body);
   assert.equal(reducedTokens.scope, "quantum:hub:read");
   const list = JSON.parse((await mcpCall(app, reducedTokens.access_token, "tools/list")).body);
-  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "hub.skills_list", "hub.skills_read", "hub.skills_install"]);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "hub.skills_list", "hub.skills_read"]); // skills_install = hub:write (audit 2026-12-23)
 });
 
 test("resource/aud/iss stricts", async () => {

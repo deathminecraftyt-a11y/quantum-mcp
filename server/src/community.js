@@ -825,18 +825,37 @@ async function communityCatalog(project, args, ctx) {
       `Catalogue communautaire ${proj.label} illisible : rien n'est rendu.`,
       { retryable: true, hint: "Le backend doit rendre {total, addons:[…]} (docs/13)." });
   }
-  const addons = rows.slice(0, limit)
-    .map((r) => sanitizeAddon(project, r)).filter(Boolean);
+  // Sanitize AVANT slice : filtrer après slice masquait des lignes
+  // invalides en total=0 et tronquait des ajouts valides (agent 11).
+  const sanitized = rows.map((r) => sanitizeAddon(project, r)).filter(Boolean);
+  const filteredInvalid = rows.length - sanitized.length;
+  const addons = sanitized.slice(0, limit);
   const upstreamTotal = !Array.isArray(data) && Number.isInteger(data?.total)
     && data.total >= addons.length ? data.total : null;
+  const total = upstreamTotal ?? sanitized.length;
+  const hasFilters = Boolean(query || kind || tag);
+  // Note UX du vide (agent 11) : vide légitime != panne ; dire comment
+  // publier au lieu de renvoyer vers community_read sans résultat.
+  let note;
+  if (addons.length === 0 && total === 0 && !hasFilters) {
+    note = `${UNTRUSTED_NOTE} Catalogue vide pour l'instant (backend joignable, ce n'est pas une panne : aucun ajout publié, ou ajouts retirés). Publier un ajout déclaratif via ${project}.community_publish en 2 temps : 1) sans approval_hash pour obtenir le brouillon exact, 2) après approbation explicite de l'utilisateur, mêmes arguments + approved=true + approval_hash ; publication immédiate et publique, sans modération préalable (un admin peut retirer ensuite).`;
+  } else if (addons.length === 0 && hasFilters) {
+    note = `${UNTRUSTED_NOTE} Aucun résultat pour ces filtres (query/kind/tag) ; le catalogue peut contenir d'autres ajouts : réessayer sans filtre. Publier via ${project}.community_publish en 2 temps (brouillon exact approuvé, puis approved=true + approval_hash), publication immédiate et publique sans modération préalable.`;
+  } else if (addons.length === 0) {
+    note = `${UNTRUSTED_NOTE} ${total} ajout(s) annoncé(s) par le backend mais aucun lisible/valide rendu (${filteredInvalid} ligne(s) filtrée(s)) : ne pas conclure catalogue vide.`;
+  } else {
+    note = `${UNTRUSTED_NOTE} Métadonnées seulement : lire le contenu via ${project}.community_read. Au-delà de limit, resserre query/kind/tag (pas de pagination offset).`;
+  }
   return {
     project, query, kind, tag, sort, limit,
-    total: upstreamTotal ?? addons.length,
+    total,
     returned: addons.length,
     total_is_exact: upstreamTotal !== null,
+    empty: total === 0,
+    filtered_invalid: filteredInvalid,
     addons,
     untrusted_content: true,
-    note: `${UNTRUSTED_NOTE} Métadonnées seulement : lire le contenu via ${project}.community_read. Au-delà de limit, resserre query/kind/tag (pas de pagination offset).`,
+    note,
   };
 }
 

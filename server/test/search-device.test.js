@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryStore } from "../src/store.js";
-import { createSearchDeviceService, assertCommandArgsSafe } from "../src/search-device.js";
+import { createSearchDeviceService, assertCommandArgsSafe, DEVICE_ACTIONS } from "../src/search-device.js";
 import { TOOLS, toolByName, runTool } from "../src/tools.js";
 import { createApp } from "../src/app.js";
 
@@ -11,7 +11,7 @@ function svc() {
 }
 async function paired(service, subject = "user-1") {
   const start = await service.pairingStart(subject);
-  const claim = await service.pairingClaim(start.code, { deviceName: "Tablette", appVersion: "0.3.0", capabilities: ["tabs.list"] });
+  const claim = await service.pairingClaim(start.code, { deviceName: "Tablette", appVersion: "0.3.0", capabilities: Object.keys(DEVICE_ACTIONS) });
   const device = await service.authenticateDevice(claim.device_id, claim.device_token);
   return { start, claim, device };
 }
@@ -465,4 +465,121 @@ test("page.type contenteditable + submit acceptés, submit non booléen refusé"
   assert.throws(() => assertCommandArgsSafe("page.type", {
     tabId: "2", selector: "textarea", fieldType: "textarea", text: "x", submit: "oui",
   }), /submit/);
+});
+
+// --- Zone B audit 05/06 : session origin/missing, next_action,
+// --- garde capacité avant file, device_unknown ---
+test("session absente ≠ arrêtée sur l'appareil : origin/updated/next_action exposés", async () => {
+  const store = new MemoryStore();
+  const service = createSearchDeviceService({ store, baseUrl: "https://quantum-mcp.example" });
+  const { claim, device } = await paired(service);
+  // Claim = confirmation sur l'appareil : origin device, running.
+  let status = await service.deviceStatus("user-1");
+  assert.equal(status.session.state, "running");
+  assert.equal(status.session.origin, "device");
+  assert.equal(status.session.missing, false);
+  assert.ok(status.session.updated_at);
+  assert.equal(status.online_count, 1);
+  assert.equal(status.next_action, "none");
+  assert.equal(status.devices[0].session.origin, "device");
+
+  // Clé perdue/expirée : fail-closed stopped, mais missing, pas un
+  // kill-switch — un start MCP suffit, heartbeat ne l'invente pas.
+  await store.delete(`search-session:${claim.device_id}`);
+  status = await service.deviceStatus("user-1");
+  assert.deepEqual(
+    { state: status.session.state, origin: status.session.origin,
+      updated_at: status.session.updated_at, missing: status.session.missing },
+    { state: "stopped", origin: null, updated_at: null, missing: true });
+  assert.equal(status.next_action, "mcp_start_possible");
+  const refused = await service.dispatch("user-1", "tabs.list", {}, { waitMs: 0 });
+  assert.equal(refused.status, "stopped");
+  assert.equal(refused.reason, "session_missing_fail_closed");
+  assert.equal(refused.next_action, "mcp_start_possible");
+  assert.equal((await service.heartbeat(device, {})).session_state, "stopped");
+  assert.equal((await service.deviceStatus("user-1")).session.missing, true);
+  const started = await service.sessionControl("user-1", "start");
+  assert.equal(started.session_state, "running");
+  assert.equal(started.session.origin, "mcp");
+  assert.equal((await service.dispatch("user-1", "tabs.list", {}, { waitMs: 0 })).status, "pending");
+  await service.poll(device); // vide la file
+
+  // Arrêt posé sur l'appareil : origin device, MCP bloqué, next_action
+  // open_app_and_resume ; heartbeat préserve l'origine (kill-switch).
+  await service.sessionControl("user-1", "stop", claim.device_id, { origin: "device" });
+  status = await service.deviceStatus("user-1");
+  assert.equal(status.session.origin, "device");
+  assert.equal(status.session.missing, false);
+  assert.equal(status.next_action, "open_app_and_resume");
+  const refused2 = await service.dispatch("user-1", "tabs.list", {}, { waitMs: 0 });
+  assert.equal(refused2.reason, "session_stopped_on_device");
+  assert.equal(refused2.next_action, "open_app_and_resume");
+  await service.heartbeat(device, {});
+  assert.equal((await service.deviceStatus("user-1")).session.origin, "device");
+  const blockedStart = await service.sessionControl("user-1", "start");
+  assert.equal(blockedStart.status, "blocked");
+  assert.equal(blockedStart.next_action, "open_app_and_resume");
+  assert.equal(blockedStart.reason, "session_stopped_on_device");
+});
+
+test("garde capacité : capability_unavailable avant file, alias tolérés, vide = inconnu", async () => {
+  const service = svc();
+  const start = await service.pairingStart("user-1");
+  const claim = await service.pairingClaim(start.code,
+    { deviceName: "Vieille build", appVersion: "0.3.0-100", capabilities: ["tabs.list", "page.read"] });
+  const device = await service.authenticateDevice(claim.device_id, claim.device_token);
+  // Action non annoncée : refus typé, RIEN en file (poll vide).
+  const refused = await service.dispatch("user-1", "bookmarks.list", {}, { waitMs: 0 });
+  assert.equal(refused.status, "capability_unavailable");
+  assert.equal(refused.action, "bookmarks.list");
+  assert.equal(refused.next_action, "update_app");
+  assert.equal(refused.capabilities_count, 2);
+  assert.equal((await service.poll(device)).command, null);
+  // Alias historique page.read -> tab.read accepté, action annoncée OK.
+  assert.equal((await service.dispatch("user-1", "tab.read", { tabId: "t1" }, { waitMs: 0 })).status, "pending");
+  assert.equal((await service.poll(device)).command.action, "tab.read");
+  assert.equal((await service.dispatch("user-1", "tabs.list", {}, { waitMs: 0 })).status, "pending");
+  await service.poll(device);
+  // Poll/heartbeat vides : capacités connues conservées, garde intacte.
+  const polled = await service.poll(device, { capabilities: [] });
+  assert.equal(polled.capabilities_warning, "empty_ignored");
+  assert.equal((await service.heartbeat(device, { capabilities: [] })).capabilities_warning, "empty_ignored");
+  assert.deepEqual((await service.deviceStatus("user-1")).devices[0].capabilities,
+    ["tabs.list", "page.read"]);
+  assert.equal((await service.dispatch("user-1", "history.list", {}, { waitMs: 0 })).status,
+    "capability_unavailable");
+  // Capacités absentes (build qui n'annonce rien) : inconnues, dispatch
+  // comme avant — l'app refuse proprement si elle ne sait pas faire.
+  const service2 = svc();
+  const start2 = await service2.pairingStart("user-2");
+  await service2.pairingClaim(start2.code, { deviceName: "Sans capacités" });
+  assert.equal((await service2.dispatch("user-2", "bookmarks.list", {}, { waitMs: 0 })).status, "pending");
+});
+
+test("device_unknown : id explicite inconnu distingué de device_not_linked", async () => {
+  const service = svc();
+  const { claim } = await paired(service);
+  for (const r of [
+    await service.dispatch("user-1", "tabs.list", {}, { deviceId: "dev_inconnu", waitMs: 0 }),
+    await service.sessionControl("user-1", "pause", "dev_inconnu"),
+    await service.liveEvents("user-1", { deviceId: "dev_inconnu" }),
+    await service.liveViewToken("user-1", { deviceId: "dev_inconnu", approved: true }),
+  ]) {
+    assert.equal(r.status, "device_unknown", JSON.stringify(r));
+    assert.equal(r.device_linked, true);
+    assert.equal(r.next_action, "use_linked_device_id");
+  }
+  const revoke = await service.revokeDevice("user-1", "dev_inconnu");
+  assert.equal(revoke.revoked, false);
+  assert.equal(revoke.status, "device_unknown");
+  // L'appareil réel n'a pas été touché par ces refus.
+  assert.equal((await service.deviceStatus("user-1")).devices[0].device_id, claim.device_id);
+  assert.equal((await service.dispatch("user-1", "tabs.list", {}, { waitMs: 0 })).status, "pending");
+  // Sans aucun appareil et sans id : toujours device_not_linked.
+  assert.equal((await svc().dispatch("personne", "tabs.list", {}, { waitMs: 0 })).status,
+    "device_not_linked");
+  const revokeNone = await svc().revokeDevice("personne", "dev_inconnu");
+  assert.equal(revokeNone.status, "device_unknown");
+  assert.equal(revokeNone.device_linked, false);
+  assert.equal(revokeNone.next_action, "pair_device");
 });

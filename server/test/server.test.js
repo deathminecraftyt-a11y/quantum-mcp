@@ -179,7 +179,7 @@ test("well-known protected-resource et authorization-server", async () => {
   assert.equal(pr.resource, `${BASE}/mcp`);
   assert.deepEqual(pr.authorization_servers, [BASE]);
   assert.equal(pr.scopes_supported.join(" "), CATALOG_SCOPES);
-  assert.match(pr.scope_labels["quantum:hub:write"], /Écrire dans le hub/);
+  assert.match(pr.scope_labels["quantum:hub:write"], /Installer un skill du hub/);
   assert.match(pr.scope_labels["quantum:full"], /Accès complet Quantum/);
   const as = JSON.parse((await get(app, "/.well-known/oauth-authorization-server")).body);
   assert.equal(as.issuer, BASE);
@@ -296,7 +296,8 @@ test("Choisir sur Chat: scope partiel appliqué à tools/list et tools/call", as
   const { tokens } = await fullFlow(app, { scopes: "quantum:hub:read" });
   assert.equal(tokens.scope, "quantum:hub:read");
   const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
-  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "hub.skills_list", "hub.skills_read", "hub.skills_install"]);
+  // skills_install = hub:write (audit 2026-12-23), absent en read seul.
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["hub.skills_search", "hub.skills_list", "hub.skills_read"]);
   const denied = JSON.parse((await mcpCall(app, tokens.access_token, "tools/call", { name: "releases.latest", arguments: {} })).body);
   assert.equal(denied.error.code, -32003);
 });
@@ -441,7 +442,7 @@ test("authorize sans scope client: consentement étendu à tout le catalogue, ch
   assert.equal(reqPayload.requested_scope, "");
   assert.equal(tokens.scope, "quantum:wiki:read");
   const list = JSON.parse((await mcpCall(app, tokens.access_token, "tools/list")).body);
-  assert.deepEqual(list.result.tools.map((t) => t.name), ["wiki.status", "wiki.search", "wiki.page_read", "wiki.spaces_list", "wiki.space_read", "wiki.article_read", "wiki.categories_list", "wiki.comments_list", "wiki.quiz_get", "wiki.article_history", "wiki.media_list", "wiki.profile_read", "wiki.space_documents_list", "wiki.space_documents_read", "wiki.community_catalog", "wiki.community_read"]);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["wiki.status", "wiki.search", "wiki.page_read", "wiki.spaces_list", "wiki.space_read", "wiki.draft_status", "wiki.article_read", "wiki.categories_list", "wiki.comments_list", "wiki.favorites_list", "wiki.quiz_get", "wiki.article_history", "wiki.media_list", "wiki.profile_read", "wiki.space_documents_list", "wiki.space_documents_read", "wiki.community_catalog", "wiki.community_read"]); // draft_status/favorites en read (audit 2026-12-23)
 });
 
 test("write implique la lecture du même service, pas les autres services", async () => {

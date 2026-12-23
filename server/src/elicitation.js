@@ -7,9 +7,11 @@
 // lié sujet+client+outil+hash des arguments exacts, 10 min, usage unique
 // côté store. « Tout accepter pour la session » choisi DANS l'app IA
 // couvre 30 min les écritures non sensibles ; les sensibles demandent
-// toujours l'élicitation exacte. Client sans élicitation déclarée :
-// repli historique (approved=true après approbation dans le chat /
-// permission d'outil du client), jamais de carte appareil pour Search.
+// toujours l'élicitation exacte. Client sans élicitation déclarée
+// (_meta absent) : FAIL-CLOSED pour les outils sensibles — runTool
+// (tools.js) refuse approval_channel_required, approved=true
+// auto-déclaré par l'IA ne vaut pas approbation (audit 2026-12-23).
+// Le repli historique ne subsiste que pour les écritures non sensibles.
 import { createHash, randomUUID } from "node:crypto";
 import { sign, verify, hashId } from "./tokens.js";
 
@@ -26,6 +28,9 @@ export const SENSITIVE_TOOLS = new Set([
   "wiki.comment_post", "wiki.link_start", "search.page_type",
   "search.tab_close", "search.bookmark_remove", "search.device_revoke",
   "search.live_view_token", "wiki.space_documents_delete", "cli.run",
+  // Installation d'un skill = écriture d'un fichier d'instructions
+  // persistant chez le client : sensible, jamais Tout accepter session.
+  "hub.skills_install",
   // Ajouts communautaires : publier (public direct) et retirer demandent
   // toujours l'élicitation exacte, jamais couverts par Tout accepter session.
   ...["chat", "wiki", "search"].flatMap((p) => [

@@ -51,7 +51,7 @@ const ctx = (fetchImpl, wikiWrite = CONFIG) => ({ fetchImpl, skillsIndex: [], ch
 
 test("catalogue: écriture Wiki sous quantum:wiki:write/full seulement", () => {
   assert.ok(TOOLS.length >= 25);
-  for (const n of ["wiki.article_publish", "wiki.draft_post", "wiki.draft_status", "wiki.comment_post", "wiki.favorite_add", "wiki.favorite_remove"]) {
+  for (const n of ["wiki.article_publish", "wiki.draft_post", "wiki.comment_post", "wiki.favorite_add", "wiki.favorite_remove"]) { // draft_status/favorites_list en read (audit 2026-12-23)
     const tool = toolByName(n);
     assert.ok(tool, n);
     assert.equal(tool.scope, "quantum:wiki:write");

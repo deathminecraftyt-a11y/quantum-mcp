@@ -61,15 +61,42 @@ export function wikiSpacesList() {
 
 
 // Cache par instance (latence bench 2026-12-20), clé par fetchImpl.
+// Singleflight (audit 2026-12-23, agent 09) : N appels concurrents sur
+// cache froid/expiré partagent UN remplissage amont au lieu de N.
+// Étiquette honnête : cached + cache_age_ms sur une copie superficielle
+// (l'objet caché n'est jamais muté) ; un échec n'est pas mis en cache
+// et libère le singleflight pour l'appel suivant.
 const ecoCaches = new WeakMap();
-async function cachedEco(fetchImpl, key, ttlMs, fn) {
+const ecoPending = new WeakMap();
+function labelCached(value, cached, ageMs) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? { ...value, cached, cache_age_ms: Math.max(0, Math.round(ageMs)) }
+    : value;
+}
+async function cachedEco(fetchImpl, key, ttlMs, fn, now = Date.now) {
   let cache = ecoCaches.get(fetchImpl);
   if (!cache) { cache = new Map(); ecoCaches.set(fetchImpl, cache); }
+  let pending = ecoPending.get(fetchImpl);
+  if (!pending) { pending = new Map(); ecoPending.set(fetchImpl, pending); }
   const hit = cache.get(key);
-  if (hit && hit.exp > Date.now()) return hit.value;
-  const value = await fn();
-  if (cache.size < 128) cache.set(key, { value, exp: Date.now() + ttlMs });
-  return value;
+  if (hit && hit.exp > now()) return labelCached(hit.value, true, now() - hit.storedAt);
+  if (pending.has(key)) {
+    const value = await pending.get(key);
+    const stored = cache.get(key);
+    return labelCached(value, true, stored ? now() - stored.storedAt : 0);
+  }
+  const flight = (async () => {
+    const value = await fn();
+    if (cache.size < 128 || cache.has(key))
+      cache.set(key, { value, storedAt: now(), exp: now() + ttlMs });
+    return value;
+  })();
+  pending.set(key, flight);
+  try {
+    return labelCached(await flight, false, 0);
+  } finally {
+    if (pending.get(key) === flight) pending.delete(key);
+  }
 }
 
 async function wikiSpaceReadUncached(fetchImpl, spaceId) {
@@ -110,6 +137,8 @@ async function ecosystemStatusUncached(fetchImpl, now) {
     const started = now();
     try {
       const res = await fetchImpl(s.url, { signal: AbortSignal.timeout(8000) });
+      // En-têtes seuls : annuler le corps pour libérer la connexion.
+      try { await res.body?.cancel?.(); } catch { /* corps déjà fermé */ }
       const base = { http_status: res.status, latency_ms: Math.max(0, now() - started) };
       if (res.ok) return { ...base, ok: true, status: "ok" };
       return { ...base, ok: false, status: "error" };
@@ -144,8 +173,8 @@ async function ecosystemStatusUncached(fetchImpl, now) {
 export const wikiSpaceRead = (fetchImpl, spaceId) =>
   cachedEco(fetchImpl, `space:${spaceId}`, 60_000, () => wikiSpaceReadUncached(fetchImpl, spaceId));
 // Statut écosystème : 30 s de cache, les checks amont sont le coût.
-export const ecosystemStatus = (fetchImpl, now) =>
-  cachedEco(fetchImpl, "ecosystem-status", 30_000, () => ecosystemStatusUncached(fetchImpl, now));
+export const ecosystemStatus = (fetchImpl, now = Date.now) =>
+  cachedEco(fetchImpl, "ecosystem-status", 30_000, () => ecosystemStatusUncached(fetchImpl, now), now);
 
 // Dernière release Quantum Search connue en repli, si l'API GitHub est
 // injoignable. La source de vérité est le dépôt public Quantum-Releases
@@ -158,37 +187,100 @@ export const SEARCH_RELEASE_FALLBACK = {
   download: "https://github.com/deathminecraftyt-a11y/Quantum-Releases/releases/download/quantum-search-android-0.3.0-117/Quantum-0.3.0-117.apk",
   tag: "quantum-search-android-0.3.0-117",
   prerelease: true,
+  channel: "prerelease",
+  // Inconnus en repli codé en dur : null explicite, jamais inventés.
+  size_bytes: null,
+  sha256: null,
+  latest_stable: null,
+  warning: "Préversion (channel=prerelease) connue en repli local (source=fallback-known, API GitHub injoignable ou sans APK) : peut être périmée. releases.download_link sans tag renvoie la dernière STABLE GitHub, possiblement un build inférieur ; préciser le tag pour ce build.",
   source: "fallback-known",
 };
+
+/** Canal explicite d'une release GitHub : stable ou prerelease. */
+export function releaseChannel(release) {
+  return release?.prerelease ? "prerelease" : "stable";
+}
+
+/**
+ * SHA-256 normalisé depuis le digest GitHub d'un asset
+ * ("sha256:<64 hex>" ou hex nu) ; null si absent/illisible.
+ */
+export function normalizeSha256(digest) {
+  const m = /^(?:sha256:)?([0-9a-fA-F]{64})$/.exec(String(digest ?? "").trim());
+  return m ? m[1].toLowerCase() : null;
+}
+
+function normalizeSizeBytes(size) {
+  return Number.isInteger(size) && size >= 0 ? size : null;
+}
+
+/**
+ * Comparaison mise à jour honnête : sans build installé connu,
+ * update_available vaut null (inconnu), jamais false inventé.
+ */
+export function searchReleaseUpdate(latest, installedBuild) {
+  const installed = Number.isInteger(installedBuild) && installedBuild >= 0
+    ? installedBuild : null;
+  const to = Number.isInteger(latest?.build) ? latest.build : null;
+  return {
+    installed_build: installed,
+    update_available: installed === null || to === null ? null : to > installed,
+    from_build: installed,
+    to_build: to,
+    channel: latest?.channel ?? (latest?.prerelease ? "prerelease" : "stable"),
+  };
+}
 
 /**
  * Choisit la release Android Quantum Search au build le plus élevé parmi
  * les releases GitHub publiques (préversions incluses, brouillons exclus).
  * Pur et testable : aucun fetch ici.
  */
-export function parseLatestSearchRelease(releases) {
-  let best = null;
+function searchReleaseCandidates(releases) {
+  const out = [];
   for (const release of Array.isArray(releases) ? releases : []) {
     if (!release || release.draft) continue;
     for (const asset of Array.isArray(release.assets) ? release.assets : []) {
       const match = /^Quantum-(\d+\.\d+\.\d+)-(\d+)\.apk$/.exec(asset?.name ?? "");
       if (!match) continue;
-      const candidate = {
+      out.push({
         version: match[1],
         build: Number(match[2]),
         published_at: String(release.published_at ?? "").slice(0, 10),
         download: asset.browser_download_url ?? release.html_url ?? SEARCH_RELEASE_FALLBACK.download,
         tag: release.tag_name ?? null,
         prerelease: Boolean(release.prerelease),
+        channel: releaseChannel(release),
+        size_bytes: normalizeSizeBytes(asset.size),
+        sha256: normalizeSha256(asset.digest),
         source: "quantum-releases-github",
-      };
-      if (!best || candidate.build > best.build ||
-          (candidate.build === best.build && candidate.published_at > best.published_at)) {
-        best = candidate;
-      }
+      });
     }
   }
-  return best;
+  return out;
+}
+
+const byBuildThenDate = (a, b) =>
+  b.build - a.build || String(b.published_at).localeCompare(String(a.published_at));
+
+export function parseLatestSearchRelease(releases) {
+  const candidates = searchReleaseCandidates(releases).sort(byBuildThenDate);
+  const best = candidates[0] ?? null;
+  if (!best) return null;
+  const stable = candidates.find((c) => c.channel === "stable") ?? null;
+  return {
+    ...best,
+    latest_stable: stable,
+    warning: best.channel === "prerelease"
+      ? `Préversion (channel=prerelease, build ${best.build}) : releases.download_link sans tag renvoie la dernière STABLE GitHub${stable ? ` (build ${stable.build})` : ""}, possiblement inférieure ; préciser le tag ${best.tag ?? ""} pour télécharger ce build.`
+      : null,
+  };
+}
+
+/** Dernière release Android STABLE (préversions exclues), ou null. */
+export function parseLatestStableSearchRelease(releases) {
+  return searchReleaseCandidates(releases)
+    .filter((c) => c.channel === "stable").sort(byBuildThenDate)[0] ?? null;
 }
 
 async function latestSearchReleaseUncached(fetchImpl) {
@@ -210,13 +302,19 @@ async function latestSearchReleaseUncached(fetchImpl) {
 export const latestSearchRelease = (fetchImpl) =>
   cachedEco(fetchImpl, "search-latest-release", 60_000, () => latestSearchReleaseUncached(fetchImpl));
 
-export async function searchStatus(fetchImpl) {
+export async function searchStatus(fetchImpl, installedBuild = null) {
+  const latest = fetchImpl
+    ? await latestSearchRelease(fetchImpl)
+    : { ...SEARCH_RELEASE_FALLBACK };
   return {
     service: "quantum-search",
     platform: "Android (WebView Blink + Kotlin), desktop Electron",
-    latest_known_release: fetchImpl
-      ? await latestSearchRelease(fetchImpl)
-      : { ...SEARCH_RELEASE_FALLBACK },
+    latest_known_release: {
+      ...latest,
+      ...searchReleaseUpdate(latest,
+        installedBuild && typeof installedBuild === "object"
+          ? installedBuild.installed_build : installedBuild),
+    },
     device_linked: false,
     note: "Aucun appareil lié au MCP pour l'instant : lecture/pilotage des onglets indisponibles tant que l'appairage (QR/compte Quantum) n'est pas fait dans l'app. Données locales (historique, favoris, QSYNC1) jamais exposées sans liaison.",
   };

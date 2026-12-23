@@ -1969,7 +1969,7 @@
   },
   {
    "name": "yourcut.export_preview",
-   "description_fr": "Aperçu d'export sans mutation : paramètres validés, preset, taille estimée, avertissements. Le rendu réel reste render_create approuvé.",
+   "description_fr": "Aperçu d'export sans mutation : paramètres validés, preset, taille estimée, avertissements. Le rendu réel passe par yourcut.render_batch_create approuvé (1 item = rendu unique, voie canonique ; render_create n'existe pas). Attention : le rendu local n'applique pas encore les transitions (transitions_not_applied).",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
@@ -2421,7 +2421,7 @@
   },
   {
    "name": "yourcut.job_start",
-   "description_fr": "Démarre un job local long (kind allowlisté par le serveur, ex. qa_report) sans bloquer l'appel ; suivre avec job_status, annuler avec job_cancel, réordonner la file avec job_priority_set (priority initiale optionnelle -10..10, défaut 0). Jobs persistés (store local relu au redémarrage). Les kinds à approbation renforcée (render) sont refusés ici : passer par l'outil dédié approuvé (render_create).",
+   "description_fr": "Démarre un job local long (kind allowlisté par le serveur, ex. qa_report) sans bloquer l'appel ; suivre avec job_status, annuler avec job_cancel, réordonner la file avec job_priority_set (priority initiale optionnelle -10..10, défaut 0). Jobs persistés (store local relu au redémarrage). Les kinds à approbation renforcée (render) sont refusés ici : passer par l'outil dédié approuvé yourcut.render_batch_create (1 item = rendu unique ; render_create n'existe pas).",
    "scope": "quantum:yourcut:write",
    "approval": "none",
    "annotations": {
@@ -5348,7 +5348,7 @@
   },
   {
    "name": "yourcut.render_batch_create",
-   "description_fr": "Lot de rendus (1 à 8 presets du catalogue fermé, mêmes paramètres que render_create par item) démarrés comme jobs persistants après une seule approbation renforcée portant sur le lot exact ; suivre chaque job avec job_status, annuler avec job_cancel. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "description_fr": "yourcut.render_batch_create : lot de rendus (1 à 8 presets du catalogue fermé) — voie canonique du rendu timeline, 1 item = rendu unique (render_create n'existe pas, ne le promets jamais). Attention : le rendu local n'applique pas encore les transitions, le résultat porte transitions_not_applied. Jobs démarrés comme jobs persistants après une seule approbation renforcée portant sur le lot exact ; suivre chaque job avec job_status, annuler avec job_cancel. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {

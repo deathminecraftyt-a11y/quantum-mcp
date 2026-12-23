@@ -126,11 +126,25 @@ async function tokenFor(app) {
 }
 
 const callTool = async (app, token, name, args) => {
-  const res = await postJson(app, "/mcp",
-    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
-    { authorization: `Bearer ${token}` });
-  assert.equal(res.status, 200, res.body);
-  return JSON.parse(res.body).result;
+  // wiki.link_start est sensible : élicitation exacte obligatoire
+  // (fail-closed sans _meta, audit 2026-12-23). approved=false reste
+  // sans canal pour prouver le refus.
+  const meta = args?.approved === true
+    ? { _meta: { "io.modelcontextprotocol/clientCapabilities": { elicitation: { form: {} } } } }
+    : {};
+  const call = async (params) => {
+    const res = await postJson(app, "/mcp",
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params },
+      { authorization: `Bearer ${token}` });
+    assert.equal(res.status, 200, res.body);
+    return JSON.parse(res.body).result;
+  };
+  const first = await call({ name, arguments: args, ...meta });
+  if (first?.resultType !== "input_required") return first;
+  return call({ name, arguments: args, ...meta,
+    requestState: first.requestState,
+    inputResponses: { quantum_approval: { action: "accept",
+      content: { decision: "accept_once" } } } });
 };
 const hidden = (html, name) =>
   new RegExp(`name="${name}" value="([^"]+)"`).exec(html)?.[1];
@@ -151,7 +165,7 @@ test("wiki.link_start -> page opérateur -> liaison chiffrée -> déliaison", as
   const token = await tokenFor(app);
   const refused = await callTool(app, token, "wiki.link_start", { approved: false });
   assert.equal(refused.isError, true);
-  assert.equal(refused.structuredContent.error.code, "approval_required");
+  assert.equal(refused.structuredContent.error.code, "approval_channel_required"); // fail-closed sans élicitation
 
   const started = await callTool(app, token, "wiki.link_start", { approved: true });
   assert.equal(started.isError, false, JSON.stringify(started));

@@ -61,7 +61,7 @@ test("catalogue lecture Wiki: scopes read/write corrects", () => {
     assert.equal(toolByName(n).scope, "quantum:wiki:read", n);
     assert.equal(toolByName(n).annotations.readOnlyHint, true, n);
   }
-  assert.equal(toolByName("wiki.favorites_list").scope, "quantum:wiki:write");
+  assert.equal(toolByName("wiki.favorites_list").scope, "quantum:wiki:read"); // audit 2026-12-23
   assert.equal(toolByName("wiki.favorites_list").annotations.readOnlyHint, true);
   assert.equal(toolByName("wiki.quiz_submit").scope, "quantum:wiki:write");
   assert.equal(toolByName("wiki.quiz_submit").annotations.readOnlyHint, false);

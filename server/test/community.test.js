@@ -339,3 +339,26 @@ test("chat branché : retry après retrait = community_withdrawn, scope = forbid
     { ...args, approved: true, approval_hash: pending.approval_hash }, secretCtx),
     (e) => e.code === "secret_detected");
 });
+
+test("catalog vide : note UX honnête (pas une panne, comment publier) + filtres", async () => {
+  const mkCtx = (payload) => ({
+    fetchImpl: async () => jsonRes(payload),
+    chatBase: "https://chat.example.org", subject: "user-1",
+    scopes: FULL, bridgeSecret: SECRET, now: () => Date.now(),
+  });
+  const empty = await runTool("chat.community_catalog", {}, mkCtx({ total: 0, addons: [] }));
+  assert.equal(empty.total, 0);
+  assert.equal(empty.empty, true);
+  assert.match(empty.note, /Catalogue vide pour l'instant/);
+  assert.match(empty.note, /pas une panne/);
+  assert.match(empty.note, /chat\.community_publish en 2 temps/);
+  assert.match(empty.note, /immédiate et publique, sans modération préalable/);
+  const filtered = await runTool("chat.community_catalog", { query: "zzz" }, mkCtx({ total: 0, addons: [] }));
+  assert.match(filtered.note, /Aucun résultat pour ces filtres/);
+  // Lignes invalides filtrées comptées, valides après la limite conservées.
+  const mixed = await runTool("chat.community_catalog", { limit: 1 },
+    mkCtx({ total: 2, addons: [{ addon_id: "!!bad" }, addonRow()] }));
+  assert.equal(mixed.returned, 1);
+  assert.equal(mixed.filtered_invalid, 1);
+  assert.equal(mixed.addons[0].addon_id, "addon-1");
+});

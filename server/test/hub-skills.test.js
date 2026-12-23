@@ -55,7 +55,7 @@ test("hub.skills_install: approved=false refusé, paquet honnête si approuvé",
   assert.equal(pkg.written_by_mcp, false);
   assert.match(pkg.install_instructions.claude_code, /~\/\.claude\/skills\/design-premium\/SKILL\.md/);
   assert.equal(toolByName("hub.skills_install").annotations.readOnlyHint, false);
-  assert.equal(toolByName("hub.skills_install").scope, "quantum:hub:read");
+  assert.equal(toolByName("hub.skills_install").scope, "quantum:hub:write"); // audit 2026-12-23 : écriture chez le client
 });
 
 test("bundle contenus: 723/723 alignés sur l'index, noms uniques", () => {

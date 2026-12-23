@@ -271,7 +271,7 @@ export async function createServiceTools(options = {}) {
             available: release.assets.map((a) => a.name),
           });
         }
-        return { tag: release.tag, asset: asset.name, sizeBytes: asset.sizeBytes, digest: asset.digest, downloadUrl: assertDownloadUrl(asset.downloadUrl) };
+        return { tag: release.tag, asset: asset.name, prerelease: release.prerelease === true, sizeBytes: asset.sizeBytes, digest: asset.digest, downloadUrl: assertDownloadUrl(asset.downloadUrl) };
       });
   }
 

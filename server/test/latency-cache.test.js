@@ -56,3 +56,26 @@ test("latence: ecosystem.status en cache 30 s par instance", async () => {
   await runTool("ecosystem.status", {}, ctx(fetchImpl));
   assert.equal(calls.length, afterFirst);
 });
+
+test("latence: singleflight + étiquette cached/cache_age_ms (ecosystem.status)", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { fetchImpl, calls } = countingFetch(async () => {
+    await gate;
+    return reply(200, "<html></html>");
+  });
+  const p1 = runTool("ecosystem.status", {}, ctx(fetchImpl));
+  const p2 = runTool("ecosystem.status", {}, ctx(fetchImpl));
+  const p3 = runTool("ecosystem.status", {}, ctx(fetchImpl));
+  release();
+  const [a, b, c] = await Promise.all([p1, p2, p3]);
+  const urls = new Set(calls);
+  assert.equal(calls.length, urls.size, "un seul remplissage amont partagé");
+  assert.equal(a.cached, false);
+  assert.equal(b.cached, true);
+  assert.equal(c.cached, true);
+  assert.ok(b.cache_age_ms >= 0);
+  const d = await runTool("ecosystem.status", {}, ctx(fetchImpl));
+  assert.equal(d.cached, true);
+  assert.equal(calls.length, urls.size);
+});

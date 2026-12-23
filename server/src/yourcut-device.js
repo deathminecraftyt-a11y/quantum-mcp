@@ -44,10 +44,19 @@ const hash = (value) => createHash("sha256").update(String(value)).digest("hex")
 const normalizeCode = (code) => String(code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const bounded = (value, max) => String(value ?? "").slice(0, max);
 
-/** Capacités sûres : intersection avec les 74 actions branchées. */
+/**
+ * Capacités sûres : intersection avec les 74 actions branchées.
+ * Tolère le préfixe d'outil (`yourcut.project_list`, forme que le client
+ * web annonce naturellement) et les espaces, puis normalise en noms nus :
+ * l'allowlist reste stricte, un exclu préfixé (`yourcut.voice_generate`)
+ * reste refusé. Sans cette normalisation, l'intersection tombait à vide
+ * en silence et tout dispatch rendait `unsupported_action` (audit 03).
+ */
 export function safeCapabilities(capabilities) {
   if (!Array.isArray(capabilities)) return [];
-  return [...new Set(capabilities.filter((c) => ACTION_SET.has(c)))].sort();
+  return [...new Set(capabilities
+    .map((c) => (typeof c === "string" ? c.trim().replace(/^yourcut\./i, "") : c))
+    .filter((c) => ACTION_SET.has(c)))].sort();
 }
 
 /** Détails d'erreur appareil postables : allowlist stricte (relay.py). */
@@ -194,6 +203,12 @@ export function createYourcutDeviceService({ store, now = () => Date.now(), base
       return {
         device_id: deviceId, device_token: deviceToken, protocol: YOURCUT_RELAY_PROTOCOL,
         capabilities: device.capabilities,
+        // Reçu vs accepté : le client détecte seul un format non reconnu
+        // (capacités envoyées mais intersection vide) au lieu d'un
+        // appairage « lié » silencieux qui refusera tout dispatch.
+        capabilities_received: Array.isArray(capabilities) ? capabilities.length : 0,
+        ...(device.capabilities.length === 0
+          ? { capabilities_warning: "none_accepted" } : {}),
         note: "Jeton d'appareil à stocker dans le coffre YourCut (jamais affiché, jamais journalisé). Révocable à tout moment, expire au plus tard dans 90 jours.",
       };
     },
@@ -237,29 +252,52 @@ export function createYourcutDeviceService({ store, now = () => Date.now(), base
       return { revoked: true, device_id: device.deviceId, status: "revoked" };
     },
 
-    /** Poll appareil : au plus une commande, capacités re-intersectées. */
+    /**
+     * Poll appareil : au plus une commande, capacités re-intersectées.
+     * Heartbeat autoritatif : `lastSeenAt` avance à CHAQUE poll réussi,
+     * capacités fournies ou non (sinon un client qui ne renvoie pas ses
+     * capacités paraît hors ligne alors qu'il poll). Un tableau qui
+     * s'intersecte à vide n'écrase jamais des capacités connues : un
+     * poll `[]`/mal formaté ne doit pas casser un claim correct.
+     */
     async poll(device, { capabilities } = {}) {
-      if (await isRevoked(device.deviceId)) return { status: "revoked", revoked: true };
+      const fresh = await freshDevice(device.deviceId);
+      if (!fresh) return { status: "revoked", revoked: true };
+      let capabilitiesWarning = null;
       if (capabilities !== undefined) {
-        device.capabilities = safeCapabilities(capabilities);
-        device.lastSeenAt = nowIso();
-        await store.set(deviceKey(device.deviceId), device, DEVICE_TTL_SEC);
-        if (await isRevoked(device.deviceId)) return { status: "revoked", revoked: true };
+        const next = safeCapabilities(capabilities);
+        if (next.length === 0 && (fresh.capabilities ?? []).length > 0) {
+          capabilitiesWarning = "empty_ignored";
+        } else {
+          fresh.capabilities = next;
+          if (next.length === 0 && Array.isArray(capabilities) && capabilities.length > 0)
+            capabilitiesWarning = "none_accepted";
+        }
       }
-      const queue = (await store.get(queueKey(device.deviceId))) ?? [];
+      fresh.lastSeenAt = nowIso();
+      await store.set(deviceKey(fresh.deviceId), fresh, DEVICE_TTL_SEC);
+      if (await isRevoked(fresh.deviceId)) return { status: "revoked", revoked: true };
+      const meta = {
+        capabilities: fresh.capabilities,
+        capabilities_received: capabilities === undefined
+          ? null : (Array.isArray(capabilities) ? capabilities.length : 0),
+        ...(capabilitiesWarning ? { capabilities_warning: capabilitiesWarning } : {}),
+        last_seen_at: fresh.lastSeenAt,
+      };
+      const queue = (await store.get(queueKey(fresh.deviceId))) ?? [];
       for (const commandId of queue) {
         const cmd = await store.get(commandKey(commandId));
-        if (!cmd || cmd.status !== "pending" || cmd.deviceId !== device.deviceId) continue;
+        if (!cmd || cmd.status !== "pending" || cmd.deviceId !== fresh.deviceId) continue;
         cmd.status = "dispatched";
         cmd.dispatchedAt = nowIso();
         await store.set(commandKey(commandId), cmd, COMMAND_TTL_SEC);
-        await store.set(queueKey(device.deviceId),
+        await store.set(queueKey(fresh.deviceId),
           queue.filter((id) => id !== commandId), COMMAND_TTL_SEC);
-        return { status: "command", command: {
+        return { status: "command", ...meta, command: {
           command_id: cmd.commandId, action: cmd.action, tool: cmd.tool, args: cmd.args,
         } };
       }
-      return { status: "idle", command: null };
+      return { status: "idle", ...meta, command: null };
     },
 
     /** Résultat appareil : corrélé, borné, erreur assainie. */
@@ -317,9 +355,25 @@ export function createYourcutDeviceService({ store, now = () => Date.now(), base
       const devices = await listDevices(subject);
       if (!devices.length) return notLinked(tool);
       const device = devices.find((d) => d.capabilities.includes(action)) ?? null;
-      if (!device)
+      if (!device) {
+        // Détails assainis : distinguer « capacités annoncées vides »
+        // (claim/poll mal formaté, rouvrir YourCut suffit) de « il manque
+        // juste cette action » (mise à jour), sans accès aux logs.
+        const allEmpty = devices.every((d) => (d.capabilities ?? []).length === 0);
         throw new YourcutDeviceError("unsupported_action",
-          `Aucun appareil YourCut lié n'annonce la capacité ${action} : mets YourCut à jour ou relie l'appareil, rien exécuté.`);
+          allEmpty
+            ? `Appareil YourCut lié mais capacités annoncées vides : rouvre YourCut (connexion Quantum) pour qu'il ré-annonce ses capacités au poll, ou relie l'appareil. Rien exécuté.`
+            : `Aucun appareil YourCut lié n'annonce la capacité ${action} : mets YourCut à jour ou relie l'appareil, rien exécuté.`,
+          { details: {
+            action, tool,
+            next_action: allEmpty ? "reopen_yourcut_and_poll" : "update_or_relink_device",
+            devices: devices.map((d) => ({
+              device_id: d.device_id, online: d.online,
+              last_seen_at: d.last_seen_at,
+              capabilities_count: (d.capabilities ?? []).length,
+            })),
+          } });
+      }
       const commandId = `yccmd_${randomBytes(9).toString("base64url")}`;
       const command = {
         commandId, deviceId: device.device_id, subject, action, tool,

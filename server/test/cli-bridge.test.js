@@ -23,8 +23,12 @@ test("cli: chaque outil MCP a une commande quantum <projet> <commande> unique", 
 test("cli.catalog: tous les projets Quantum présents, filtré par scopes", async () => {
   const full = await runTool("cli.catalog", {}, ctx(FULL));
   assert.equal(full.shell, false);
-  assert.equal(full.total, TOOLS.length);
-  for (const p of ["chat", "wiki", "search", "hub", "releases", "ecosystem", "cli"])
+  // Compte honnête : cli.catalog/cli.run non dispatchables via cli.run.
+  assert.equal(full.total, TOOLS.length - 2);
+  assert.equal(full.total_dispatchable, full.total);
+  assert.equal(full.excluded_non_dispatchable, 2);
+  assert.ok(full.commands.every((c) => c.dispatchable === true && !c.tool.startsWith("cli.")));
+  for (const p of ["chat", "wiki", "search", "hub", "releases", "ecosystem"])
     assert.ok(full.projects.some((x) => x.project === p && x.commands >= 1), p);
   const ecoOnly = await runTool("cli.catalog", {}, ctx(["quantum:ecosystem:read"]));
   assert.ok(ecoOnly.commands.every((c) => c.scope === "quantum:ecosystem:read"));
@@ -74,9 +78,26 @@ test("cli.run: shell, récursion, inconnu et arguments invalides refusés", asyn
 
 test("cli: resolveCliRun/buildCliCatalog purs (allowlist = registre TOOLS)", () => {
   const cat = buildCliCatalog(TOOLS, FULL, hasScope);
-  assert.equal(cat.total, TOOLS.length);
+  assert.equal(cat.total, TOOLS.length - 2);
+  assert.equal(cat.commands.length, cat.total);
   const { tool } = resolveCliRun("quantum search page-snapshot",
     { tab_id: "onglet-1" },
     { tools: TOOLS, grantedScopes: FULL, hasScope, validateToolArguments });
   assert.equal(tool.name, "search.page_snapshot");
+});
+
+test("cli: arguments non-objets refusés, espaces de bord refusés, catalogue robuste", () => {
+  for (const badArgs of ["x", 42, ["a"], null])
+    assert.throws(() => resolveCliRun("quantum chat models", badArgs,
+      { tools: TOOLS, grantedScopes: FULL, hasScope, validateToolArguments }),
+      (e) => e.code === "cli_arguments_invalid");
+  assert.equal(parseCliCommand(" quantum chat models"), null);
+  assert.equal(parseCliCommand("quantum chat models "), null);
+  const weird = buildCliCatalog([
+    { name: "inconnu.chose", scope: "quantum:full", inputSchema: { properties: {} } },
+    { name: "wiki.search", scope: "quantum:wiki:read", inputSchema: { properties: {} } },
+    { name: "wiki.search", scope: "quantum:wiki:read", inputSchema: { properties: {} } },
+  ], FULL, hasScope);
+  assert.equal(weird.total, 1);
+  assert.equal(weird.skipped_invalid, 2);
 });

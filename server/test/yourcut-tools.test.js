@@ -214,10 +214,20 @@ test("relais bout-en-bout : pairing, claim, dispatch lecture, approbation, isola
   assert.equal(done.projects[0].project_id, "p1");
 
   // Écriture sans approbation appareil : approval_required + détails assainis.
-  const writePromise = mcp(app, token, "tools/call", {
+  // Sensible (enhanced) : élicitation exacte d'abord (fail-closed sans
+  // _meta), puis dispatch vers l'appareil.
+  const writeParams = {
     name: "yourcut.asset_import",
     arguments: { project_id: "p1", asset_id: "a1", kind: "video",
       sha256: "0".repeat(64), expected_revision: 1, idempotency_key: "exemple-1" },
+    _meta: { "io.modelcontextprotocol/clientCapabilities": { elicitation: { form: {} } } },
+  };
+  const writeAsk = (await mcp(app, token, "tools/call", writeParams)).result;
+  assert.equal(writeAsk.resultType, "input_required");
+  const writePromise = mcp(app, token, "tools/call", {
+    ...writeParams, requestState: writeAsk.requestState,
+    inputResponses: { quantum_approval: { action: "accept",
+      content: { decision: "accept_once" } } },
   });
   let writeCmd = null;
   for (let i = 0; i < 50 && !writeCmd; i++) {
@@ -253,9 +263,24 @@ test("relais bout-en-bout : pairing, claim, dispatch lecture, approbation, isola
   })).result.structuredContent;
   assert.equal(cmdB.status, "unknown");
 
-  // Révocation par le compte : jeton appareil mort ensuite.
+  // Révocation par le compte : sensible, élicitation exacte obligatoire
+  // (fail-closed sans _meta, approved=true requis) puis jeton mort.
+  const revokeParams = {
+    name: "yourcut.device_revoke",
+    arguments: { device_id: claim.device_id, approved: true },
+    _meta: { "io.modelcontextprotocol/clientCapabilities": { elicitation: { form: {} } } },
+  };
+  const noChannel = (await mcp(app, token, "tools/call", {
+    name: "yourcut.device_revoke",
+    arguments: { device_id: claim.device_id, approved: true },
+  })).result.structuredContent;
+  assert.equal(noChannel.error.code, "approval_channel_required");
+  const ask = (await mcp(app, token, "tools/call", revokeParams)).result;
+  assert.equal(ask.resultType, "input_required");
   const revoked = (await mcp(app, token, "tools/call", {
-    name: "yourcut.device_revoke", arguments: { device_id: claim.device_id },
+    ...revokeParams, requestState: ask.requestState,
+    inputResponses: { quantum_approval: { action: "accept",
+      content: { decision: "accept_once" } } },
   })).result.structuredContent;
   assert.equal(revoked.revoked, true);
   const pollAfter = await postJson(app, "/yourcut/device/poll",
@@ -332,8 +357,8 @@ test("CLI quantum yourcut : allowlist sans shell, scope re-contrôlé", async ()
     (e) => e.code === "cli_command_unknown");
 });
 
-test("guide v1.22.0 : parité YourCut, exemples valides, exclus nommés absents", () => {
-  assert.equal(GUIDE_VERSION, "1.22.0");
+test("guide v1.23.0 : parité YourCut, exemples valides, exclus nommés absents", () => {
+  assert.equal(GUIDE_VERSION, "1.23.0");
   assert.equal(GUIDE.commandes.yourcut.length, 81);
   const parity = PARITY.projets.find((p) => p.id === "yourcut");
   assert.equal(parity.disponible_mcp.length, 81);
@@ -343,4 +368,67 @@ test("guide v1.22.0 : parité YourCut, exemples valides, exclus nommés absents"
   assert.ok(GUIDE.workflows.yourcut_montage.length >= 5);
   assert.ok(GUIDE.erreurs.yourcut_approval_required);
   assert.ok(GUIDE.erreurs.tool_not_available);
+});
+
+test("relais audit 03 : préfixe yourcut. toléré, vide n'écrase pas, poll heartbeat, unsupported enrichi", async () => {
+  // Préfixe + espaces + doublons normalisés ; exclu préfixé toujours refusé.
+  assert.deepEqual(
+    safeCapabilities(["yourcut.project_list", " project_list ", "yourcut.voice_generate", "shell", 42]),
+    ["project_list"]);
+  let t = Date.parse("2026-12-23T00:00:00Z");
+  const svc = createYourcutDeviceService({
+    store: createStore({ storeMemory: true }), now: () => t });
+  const pairing = await svc.pairingStart("user-audit03");
+  const claim = await svc.pairingClaim(pairing.code, {
+    deviceName: "YC web",
+    capabilities: ["yourcut.project_list", "yourcut.timeline_get", "yourcut.voice_generate"],
+  });
+  assert.deepEqual(claim.capabilities, ["project_list", "timeline_get"]);
+  assert.equal(claim.capabilities_received, 3);
+  assert.equal(claim.capabilities_warning, undefined);
+  const device = await svc.authenticateDevice(claim.device_id, claim.device_token);
+
+  // Poll sans capacités : heartbeat autoritatif, lastSeen avance seul.
+  t += 5 * 60_000;
+  const idle = await svc.poll(device, {});
+  assert.equal(idle.status, "idle");
+  assert.equal(idle.last_seen_at, new Date(t).toISOString());
+  assert.deepEqual(idle.capabilities, ["project_list", "timeline_get"]);
+  const status = await svc.deviceStatus("user-audit03");
+  assert.equal(status.devices[0].online, true);
+  assert.equal(status.devices[0].last_seen_at, new Date(t).toISOString());
+
+  // Poll vide / mal formaté : capacités connues conservées + warning.
+  for (const bad of [[], ["yourcut.voice_generate", "nimporte"]]) {
+    const r = await svc.poll(device, { capabilities: bad });
+    assert.equal(r.capabilities_warning, "empty_ignored");
+    assert.deepEqual(r.capabilities, ["project_list", "timeline_get"]);
+  }
+  // Poll valide préfixé : remplace.
+  const replaced = await svc.poll(device, { capabilities: ["yourcut.project_list"] });
+  assert.deepEqual(replaced.capabilities, ["project_list"]);
+  assert.equal(replaced.capabilities_received, 1);
+
+  // unsupported_action enrichi : action manquante vs capacités vides.
+  const err = await svc.dispatch("user-audit03", "yourcut.timeline_get",
+    { project_id: "p1" }, { waitMs: 0 }).catch((e) => e);
+  assert.equal(err.code, "unsupported_action");
+  assert.equal(err.details.action, "timeline_get");
+  assert.equal(err.details.next_action, "update_or_relink_device");
+  assert.equal(err.details.devices[0].device_id, claim.device_id);
+  assert.equal(err.details.devices[0].capabilities_count, 1);
+  assert.equal(err.details.devices[0].online, true);
+  assert.ok(err.details.devices[0].last_seen_at);
+
+  const pairing2 = await svc.pairingStart("user-vide");
+  const claim2 = await svc.pairingClaim(pairing2.code,
+    { deviceName: "YC", capabilities: ["yourcut.voice_generate"] });
+  assert.deepEqual(claim2.capabilities, []);
+  assert.equal(claim2.capabilities_received, 1);
+  assert.equal(claim2.capabilities_warning, "none_accepted");
+  const err2 = await svc.dispatch("user-vide", "yourcut.project_list", {},
+    { waitMs: 0 }).catch((e) => e);
+  assert.equal(err2.code, "unsupported_action");
+  assert.equal(err2.details.next_action, "reopen_yourcut_and_poll");
+  assert.equal(err2.details.devices[0].capabilities_count, 0);
 });
