@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 25 : pellicule film_look/film_grain_*/film_flicker_*/light_leak_*, debreath_strength, 2026-12-23)",
- "manifest_sha256": "sha256:b26c6c2ed1471164a0b4f1056ea8df2324c4b030b959722b8c194387ebf9f8e5",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 26 : style texte letter_spacing_px/text_align/text_color/stroke_width_px/shadow_depth_px/glow_strength, 2026-12-23)",
+ "manifest_sha256": "sha256:87877b6fc9c0df8f01efd695ef43de594b7ba575f1b3ac5080d122750bb9a043",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -6601,6 +6601,44 @@
               "ease_out",
               "ease_in_out"
              ]
+            },
+            "letter_spacing_px": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 40
+            },
+            "text_align": {
+             "type": "string",
+             "enum": [
+              "left",
+              "center",
+              "right"
+             ]
+            },
+            "text_color": {
+             "type": "string",
+             "enum": [
+              "white",
+              "royal_blue",
+              "yellow",
+              "red",
+              "black"
+             ]
+            },
+            "stroke_width_px": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 12
+            },
+            "shadow_depth_px": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 12
+            },
+            "glow_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
             }
            },
            "required": [
@@ -8987,7 +9025,7 @@
   },
   {
    "name": "yourcut.text_update",
-   "description_fr": "Crée/modifie (action=set : track_id, start_ms, end_ms, text, template_id/position/reveal word_by_word|pop optionnels en enums fermés, reveal_frames/opacity/pop_* bornés comme l'opération core) ou retire (action=remove) un titre/texte à l'écran (opérations core text.set/text.remove, section texts du bundle ; chevauchement sur la même piste refusé). Exige un plan approuvé par l'utilisateur (plan_preview avec l'opération text.set/text.remove exacte, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key. Rendu local : titre incrusté (title_render, style fermé du template).",
+   "description_fr": "Crée/modifie (action=set : track_id, start_ms, end_ms, text, template_id/position/reveal word_by_word|pop optionnels en enums fermés, reveal_frames/opacity/pop_* bornés comme l'opération core) ou style borné vague 26 (letter_spacing_px 0..40, text_align left|center|right, text_color white|royal_blue|yellow|red|black, stroke_width_px/shadow_depth_px 0..12, glow_strength 0..1, rendu ASS par titre, aucune couleur libre) ou retire (action=remove) un titre/texte à l'écran (opérations core text.set/text.remove, section texts du bundle ; chevauchement sur la même piste refusé). Exige un plan approuvé par l'utilisateur (plan_preview avec l'opération text.set/text.remove exacte, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key. Rendu local : titre incrusté (title_render, style fermé du template).",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -9098,6 +9136,44 @@
        "ease_out",
        "ease_in_out"
       ]
+     },
+     "letter_spacing_px": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 40
+     },
+     "text_align": {
+      "type": "string",
+      "enum": [
+       "left",
+       "center",
+       "right"
+      ]
+     },
+     "text_color": {
+      "type": "string",
+      "enum": [
+       "white",
+       "royal_blue",
+       "yellow",
+       "red",
+       "black"
+      ]
+     },
+     "stroke_width_px": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 12
+     },
+     "shadow_depth_px": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 12
+     },
+     "glow_strength": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
      },
      "plan_id": {
       "type": "string",
@@ -10565,6 +10641,44 @@
               "ease_out",
               "ease_in_out"
              ]
+            },
+            "letter_spacing_px": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 40
+            },
+            "text_align": {
+             "type": "string",
+             "enum": [
+              "left",
+              "center",
+              "right"
+             ]
+            },
+            "text_color": {
+             "type": "string",
+             "enum": [
+              "white",
+              "royal_blue",
+              "yellow",
+              "red",
+              "black"
+             ]
+            },
+            "stroke_width_px": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 12
+            },
+            "shadow_depth_px": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 12
+            },
+            "glow_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
             }
            },
            "required": [
