@@ -1,4 +1,4 @@
-# 07 — YourCut AI montage (guide v1.46.0)
+# 07 — YourCut AI montage (guide v1.47.0)
 
 Surface **activée par défaut** (feu vert Nlox 2026-12-22 ; kill-switch
 serveur `QUANTUM_YOURCUT_ACCOUNT=0`) : si `tools/list` n'expose aucun
