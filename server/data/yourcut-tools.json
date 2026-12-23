@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 33 : effets de lumiere/particules/etincelles/pluie/neige light_effects_strength/particles_strength/sparks_strength/rain_strength/snow_strength, 2026-12-23)",
- "manifest_sha256": "sha256:ba4258f846bec87f5e269702ae4727656bacb13f845a0fdd9490f0a7d95280f1",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 34 : fumee/feu/brouillard/eclairs/ondulations/liquide smoke_strength/fire_strength/fog_strength/lightning_strength/ripples_strength/liquid_strength, 2026-12-23)",
+ "manifest_sha256": "sha256:c3c2374070c2a2516a9d8d6b89a9a49cb131880a87212af3557060bb51adc932",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -9,10 +9,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -79,10 +79,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -136,10 +136,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -201,10 +201,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -338,10 +338,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -444,10 +444,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -491,10 +491,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -613,10 +613,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -738,10 +738,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -812,10 +812,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -874,10 +874,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -952,10 +952,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -988,10 +988,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1071,10 +1071,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1116,10 +1116,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1534,10 +1534,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1601,10 +1601,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1701,10 +1701,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1766,10 +1766,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1895,10 +1895,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1962,10 +1962,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2045,10 +2045,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2112,10 +2112,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2188,10 +2188,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2278,10 +2278,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2366,14 +2366,14 @@
   },
   {
    "name": "yourcut.color_update",
-   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs, roues chromatiques wheel_shadows/midtones/highlights_red/green/blue -1..1, correction secondaire selective_range (enum fermé reds/yellows/greens/cyans/blues/magentas/whites/neutrals/blacks) + selective_cyan/magenta/yellow/black -1..1, sélection par couleur HSL hsl_range (enum fermé reds/yellows/greens/cyans/blues/magentas) + hsl_hue_shift/hsl_saturation_shift/hsl_intensity_shift -1..1 dans la sélection seule, isolation isolate_range (même enum, autres familles désaturées), plage de luminance luma_min/luma_max 0..1 + luma_shift -1..1 dans la plage seule, correction de peau skin_strength 0..1 + skin_warmth -1..1 (masque tons chair heuristique Cb/Cr, pas détection de visage), bruit chromatique chroma_denoise 0..1, bruit temporel temporal_denoise 0..1, netteté sélective selective_sharpen 0..1 limitée à sharpen_range, tone mapping tone_map reinhard/hable/mobius + tone_map_strength 0..1, masque colorimétrique color_mask_mode off/white_black/color_gray + color_mask_range, conversion d'espace color_space_convert off/bt601_to_bt709/bt709_to_bt2020/bt2020_to_bt709, livraison HDR hdr_delivery off/pq/hlg (zscale BT.2020 PQ/HLG, rendu timeline 8 bits déclaré, pas un master HDR 10 bits certifié), livraison SDR sdr_delivery off/from_pq/from_hlg vers BT.709, jamais HDR et SDR simultanés, simulation pellicule film_look off/warm_stock/cool_stock/noir_stock (simulation déclarée, pas une émulation de stock certifiée), grain film_grain_strength 0..1 + film_grain_mode mono/color, scintillement film_flicker_strength 0..1, fuite de lumière light_leak_strength 0..1 + light_leak_side left/right/top, halation halation_strength 0..1 (halo chaud hautes lumières) et bloom cinématographique bloom_strength 0..1 (halo neutre), distorsion distortion_strength -1..1, aberration chromatique chromatic_aberration_strength 0..1, glow effect_glow_strength 0..1, pixelisation pixelate_strength 0..1, mosaïque mosaic_strength 0..1, flou directionnel directional_blur_strength 0..1 + directional_blur_angle_deg 0..90, flou radial radial_blur_strength 0..1, réduction du bruit vidéo video_denoise_strength 0..1, bruit numérique digital_noise_strength 0..1, flou de mouvement motion_blur_strength 0..1, lens flare lens_flare_strength 0..1, glitch glitch_strength 0..1, VHS vhs_strength 0..1, écho visuel visual_echo_strength 0..1, effets de lumière light_effects_strength 0..1, particules particles_strength 0..1, étincelles sparks_strength 0..1, pluie rain_strength 0..1, neige snow_strength 0..1) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs, roues chromatiques wheel_shadows/midtones/highlights_red/green/blue -1..1, correction secondaire selective_range (enum fermé reds/yellows/greens/cyans/blues/magentas/whites/neutrals/blacks) + selective_cyan/magenta/yellow/black -1..1, sélection par couleur HSL hsl_range (enum fermé reds/yellows/greens/cyans/blues/magentas) + hsl_hue_shift/hsl_saturation_shift/hsl_intensity_shift -1..1 dans la sélection seule, isolation isolate_range (même enum, autres familles désaturées), plage de luminance luma_min/luma_max 0..1 + luma_shift -1..1 dans la plage seule, correction de peau skin_strength 0..1 + skin_warmth -1..1 (masque tons chair heuristique Cb/Cr, pas détection de visage), bruit chromatique chroma_denoise 0..1, bruit temporel temporal_denoise 0..1, netteté sélective selective_sharpen 0..1 limitée à sharpen_range, tone mapping tone_map reinhard/hable/mobius + tone_map_strength 0..1, masque colorimétrique color_mask_mode off/white_black/color_gray + color_mask_range, conversion d'espace color_space_convert off/bt601_to_bt709/bt709_to_bt2020/bt2020_to_bt709, livraison HDR hdr_delivery off/pq/hlg (zscale BT.2020 PQ/HLG, rendu timeline 8 bits déclaré, pas un master HDR 10 bits certifié), livraison SDR sdr_delivery off/from_pq/from_hlg vers BT.709, jamais HDR et SDR simultanés, simulation pellicule film_look off/warm_stock/cool_stock/noir_stock (simulation déclarée, pas une émulation de stock certifiée), grain film_grain_strength 0..1 + film_grain_mode mono/color, scintillement film_flicker_strength 0..1, fuite de lumière light_leak_strength 0..1 + light_leak_side left/right/top, halation halation_strength 0..1 (halo chaud hautes lumières) et bloom cinématographique bloom_strength 0..1 (halo neutre), distorsion distortion_strength -1..1, aberration chromatique chromatic_aberration_strength 0..1, glow effect_glow_strength 0..1, pixelisation pixelate_strength 0..1, mosaïque mosaic_strength 0..1, flou directionnel directional_blur_strength 0..1 + directional_blur_angle_deg 0..90, flou radial radial_blur_strength 0..1, réduction du bruit vidéo video_denoise_strength 0..1, bruit numérique digital_noise_strength 0..1, flou de mouvement motion_blur_strength 0..1, lens flare lens_flare_strength 0..1, glitch glitch_strength 0..1, VHS vhs_strength 0..1, écho visuel visual_echo_strength 0..1, effets de lumière light_effects_strength 0..1, particules particles_strength 0..1, étincelles sparks_strength 0..1, pluie rain_strength 0..1, neige snow_strength 0..1, fumée smoke_strength 0..1, feu fire_strength 0..1, brouillard fog_strength 0..1, éclairs lightning_strength 0..1, ondulations ripples_strength 0..1, déformation liquide liquid_strength 0..1) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2878,6 +2878,42 @@
       "minimum": 0.0,
       "maximum": 1.0
      },
+     "smoke_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "fire_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "fog_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "lightning_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "ripples_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "liquid_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
      "plan_id": {
       "type": "string",
       "minLength": 1,
@@ -2920,10 +2956,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -3565,6 +3601,42 @@
       "maximum": 1.0
      },
      "snow_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "smoke_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "fire_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "fog_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "lightning_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "ripples_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "liquid_strength": {
       "type": "number",
       "multipleOf": 0.001,
       "minimum": 0.0,
@@ -3751,10 +3823,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -3808,10 +3880,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -4458,6 +4530,42 @@
       "minimum": 0.0,
       "maximum": 1.0
      },
+     "smoke_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "fire_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "fog_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "lightning_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "ripples_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "liquid_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
      "radius": {
       "type": "number",
       "multipleOf": 0.001,
@@ -4639,10 +4747,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -4700,10 +4808,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -4797,10 +4905,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -4850,10 +4958,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -4895,10 +5003,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -4940,10 +5048,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5032,10 +5140,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5061,10 +5169,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5089,10 +5197,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5147,10 +5255,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5190,10 +5298,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5219,10 +5327,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5311,10 +5419,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5391,10 +5499,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5453,10 +5561,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5504,10 +5612,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5676,10 +5784,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": false,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6815,6 +6923,36 @@
              "maximum": 1
             },
             "snow_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "smoke_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "fire_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "fog_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "lightning_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "ripples_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "liquid_strength": {
              "type": "number",
              "minimum": 0,
              "maximum": 1
@@ -7326,10 +7464,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -7481,10 +7619,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -7544,10 +7682,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -7584,10 +7722,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -7647,10 +7785,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -7696,10 +7834,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -7766,10 +7904,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -7819,10 +7957,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -7862,10 +8000,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -7912,10 +8050,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -7994,10 +8132,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8124,10 +8262,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8190,10 +8328,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8282,10 +8420,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8348,10 +8486,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8456,10 +8594,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8486,10 +8624,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8531,10 +8669,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8598,10 +8736,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8656,10 +8794,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8716,10 +8854,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8768,10 +8906,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8885,10 +9023,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9009,10 +9147,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9101,10 +9239,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9170,10 +9308,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9242,10 +9380,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9299,10 +9437,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9344,10 +9482,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9454,10 +9592,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9503,10 +9641,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9574,10 +9712,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9811,10 +9949,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9908,10 +10046,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11043,6 +11181,36 @@
              "maximum": 1
             },
             "snow_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "smoke_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "fire_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "fog_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "lightning_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "ripples_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "liquid_strength": {
              "type": "number",
              "minimum": 0,
              "maximum": 1
@@ -11571,10 +11739,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11665,10 +11833,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11722,10 +11890,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11817,10 +11985,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11887,10 +12055,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
