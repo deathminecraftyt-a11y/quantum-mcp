@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 18 : roues chromatiques wheel_* -1..1, correction secondaire selective_* enum fermé, qa_sync av_sync offset/dérive A/V, 2026-12-23)",
- "manifest_sha256": "sha256:19d0d8c89c1a8a292addeb2b7b04a36762fcf55ab86e2efd3a0ad0c1da93819b",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 19 : sélection HSL hsl_* enum fermé, plage de luminance luma_*, isolation isolate_range, 2026-12-23)",
+ "manifest_sha256": "sha256:cb7396ddba89eed3276208c94180e3daafbefd5d87d8187d046aa2d9ec0f6837",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -2360,14 +2360,14 @@
   },
   {
    "name": "yourcut.color_update",
-   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs, roues chromatiques wheel_shadows/midtones/highlights_red/green/blue -1..1, correction secondaire selective_range (enum fermé reds/yellows/greens/cyans/blues/magentas/whites/neutrals/blacks) + selective_cyan/magenta/yellow/black -1..1) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs, roues chromatiques wheel_shadows/midtones/highlights_red/green/blue -1..1, correction secondaire selective_range (enum fermé reds/yellows/greens/cyans/blues/magentas/whites/neutrals/blacks) + selective_cyan/magenta/yellow/black -1..1, sélection par couleur HSL hsl_range (enum fermé reds/yellows/greens/cyans/blues/magentas) + hsl_hue_shift/hsl_saturation_shift/hsl_intensity_shift -1..1 dans la sélection seule, isolation isolate_range (même enum, autres familles désaturées), plage de luminance luma_min/luma_max 0..1 + luma_shift -1..1 dans la plage seule) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2541,6 +2541,64 @@
       "minimum": -1.0,
       "maximum": 1.0
      },
+     "hsl_range": {
+      "type": "string",
+      "enum": [
+       "blues",
+       "cyans",
+       "greens",
+       "magentas",
+       "reds",
+       "yellows"
+      ]
+     },
+     "hsl_hue_shift": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "hsl_saturation_shift": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "hsl_intensity_shift": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "isolate_range": {
+      "type": "string",
+      "enum": [
+       "blues",
+       "cyans",
+       "greens",
+       "magentas",
+       "reds",
+       "yellows"
+      ]
+     },
+     "luma_min": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "luma_max": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "luma_shift": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
      "plan_id": {
       "type": "string",
       "minLength": 1,
@@ -2583,10 +2641,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2897,6 +2955,64 @@
       "maximum": 1.0
      },
      "selective_black": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "hsl_range": {
+      "type": "string",
+      "enum": [
+       "blues",
+       "cyans",
+       "greens",
+       "magentas",
+       "reds",
+       "yellows"
+      ]
+     },
+     "hsl_hue_shift": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "hsl_saturation_shift": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "hsl_intensity_shift": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "isolate_range": {
+      "type": "string",
+      "enum": [
+       "blues",
+       "cyans",
+       "greens",
+       "magentas",
+       "reds",
+       "yellows"
+      ]
+     },
+     "luma_min": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "luma_max": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "luma_shift": {
       "type": "number",
       "multipleOf": 0.001,
       "minimum": -1.0,
@@ -3140,10 +3256,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -3454,6 +3570,64 @@
       "maximum": 1.0
      },
      "selective_black": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "hsl_range": {
+      "type": "string",
+      "enum": [
+       "blues",
+       "cyans",
+       "greens",
+       "magentas",
+       "reds",
+       "yellows"
+      ]
+     },
+     "hsl_hue_shift": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "hsl_saturation_shift": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "hsl_intensity_shift": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "isolate_range": {
+      "type": "string",
+      "enum": [
+       "blues",
+       "cyans",
+       "greens",
+       "magentas",
+       "reds",
+       "yellows"
+      ]
+     },
+     "luma_min": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "luma_max": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "luma_shift": {
       "type": "number",
       "multipleOf": 0.001,
       "minimum": -1.0,
@@ -4677,10 +4851,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": false,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5522,6 +5696,58 @@
              "maximum": 1
             },
             "selective_black": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "hsl_range": {
+             "type": "string",
+             "enum": [
+              "reds",
+              "yellows",
+              "greens",
+              "cyans",
+              "blues",
+              "magentas"
+             ]
+            },
+            "hsl_hue_shift": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "hsl_saturation_shift": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "hsl_intensity_shift": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "isolate_range": {
+             "type": "string",
+             "enum": [
+              "reds",
+              "yellows",
+              "greens",
+              "cyans",
+              "blues",
+              "magentas"
+             ]
+            },
+            "luma_min": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "luma_max": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "luma_shift": {
              "type": "number",
              "minimum": -1,
              "maximum": 1
@@ -8461,10 +8687,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9302,6 +9528,58 @@
              "maximum": 1
             },
             "selective_black": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "hsl_range": {
+             "type": "string",
+             "enum": [
+              "reds",
+              "yellows",
+              "greens",
+              "cyans",
+              "blues",
+              "magentas"
+             ]
+            },
+            "hsl_hue_shift": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "hsl_saturation_shift": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "hsl_intensity_shift": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "isolate_range": {
+             "type": "string",
+             "enum": [
+              "reds",
+              "yellows",
+              "greens",
+              "cyans",
+              "blues",
+              "magentas"
+             ]
+            },
+            "luma_min": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "luma_max": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "luma_shift": {
              "type": "number",
              "minimum": -1,
              "maximum": 1
