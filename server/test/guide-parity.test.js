@@ -244,8 +244,8 @@ test("retours locaux conformes aux required de leur outputSchema", async () => {
   }
 });
 
-test("guide v1.40.0: sessions Wiki par utilisateur + long-poll Search + Wiki structuré/quiz + whoami + YourCut phase B", () => {
-  assert.equal(GUIDE_VERSION, "1.40.0");
+test("guide v1.41.0: sessions Wiki par utilisateur + long-poll Search + Wiki structuré/quiz + whoami + YourCut phase B", () => {
+  assert.equal(GUIDE_VERSION, "1.41.0");
   const textePerUser = JSON.stringify(GUIDE) + JSON.stringify(PARITY);
   assert.match(textePerUser, /Continuer avec Quantum/);
   assert.match(textePerUser, /jamais un compte opérateur partagé|aucun repli sur le compte opérateur/);
