@@ -1,6 +1,6 @@
 {
  "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (83 outils dispatch, SoundCraft + voice/render/export, 2026-12-23)",
- "manifest_sha256": "sha256:8ca28a74fc9a012e03fb9dde3b192a2f2d0639a6c30f47980251d51a1e4e60d1",
+ "manifest_sha256": "sha256:14c261202bb8240b0ae51876477a9e15bb316e174963911db4bce7c9ef93d961",
  "excluded_not_wired": [],
  "tools": [
   {
