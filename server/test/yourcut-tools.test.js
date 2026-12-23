@@ -352,8 +352,8 @@ test("CLI quantum yourcut : allowlist sans shell, scope re-contrôlé", async ()
   assert.equal(voice.tool, "yourcut.audio_plugin_list");
 });
 
-test("guide v1.29.0 : parité YourCut, exemples valides, communauté absente", () => {
-  assert.equal(GUIDE_VERSION, "1.29.0");
+test("guide v1.30.0 : parité YourCut, exemples valides, communauté absente", () => {
+  assert.equal(GUIDE_VERSION, "1.30.0");
   assert.equal(GUIDE.commandes.yourcut.length, 92);
   const parity = PARITY.projets.find((p) => p.id === "yourcut");
   assert.equal(parity.disponible_mcp.length, 92);

@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 12 : flip/sharpen/vignette, style captions, export ASS, thumbnail jpeg/gif, chapitres publish, 2026-12-23)",
- "manifest_sha256": "sha256:705277ede2b1074a5014f0d6fe7156621b77092fcb759df7f4311e8f8af8471d",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 13 : captions max_lines/rewrap, preset conteneur/codecs WebM VP9/VP8, bounce MP3 transcodé déclaré, 2026-12-23)",
+ "manifest_sha256": "sha256:5ec33d532b09d3324a2e511d72bd4fd9cb165ae0108a1b3d7bcb2f5ea2876d3b",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -334,14 +334,14 @@
   },
   {
    "name": "yourcut.audio_bounce_create",
-   "description_fr": "Bounce SoundCraft du mix ou des stems (wav/aiff/flac, loudness_preset shorts-youtube|podcast|broadcast-ebu-r128 = -14 LUFS Shorts/YouTube ; preset/normalize refusés en stems et ensemble, plage start_s/end_s <= 4 h), artefacts confinés publiés dans le bundle, measurements avec LUFS/true-peak moteur et verdict qa (pass/warn/fail/silent/unmeasured, BS.1770 ; fichier produit re-mesuré avant publication : qa.remeasured_file, qa.remeasured[], qa.comparison moteur vs re-mesure en mix). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "description_fr": "Bounce SoundCraft du mix ou des stems (wav/aiff/flac/mp3 — mp3 vague 13 : bounce moteur wav transcodé ffmpeg libmp3lame 320 kbps, bit_depth sans effet déclaré, loudness_preset shorts-youtube|podcast|broadcast-ebu-r128 = -14 LUFS Shorts/YouTube ; preset/normalize refusés en stems et ensemble, plage start_s/end_s <= 4 h), artefacts confinés publiés dans le bundle, measurements avec LUFS/true-peak moteur et verdict qa (pass/warn/fail/silent/unmeasured, BS.1770 ; fichier produit re-mesuré avant publication : qa.remeasured_file, qa.remeasured[], qa.comparison moteur vs re-mesure en mix). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
-    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false
+    "openWorldHint": false,
+    "readOnlyHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -364,7 +364,8 @@
       "enum": [
        "wav",
        "aiff",
-       "flac"
+       "flac",
+       "mp3"
       ]
      },
      "bit_depth": {
@@ -1110,10 +1111,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
-    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false
+    "openWorldHint": false,
+    "readOnlyHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1756,7 +1757,7 @@
   },
   {
    "name": "yourcut.captions_update",
-   "description_fr": "Crée/modifie (action=set : start_ms, end_ms, text) ou retire (action=remove) un sous-titre (caption.set/remove). Style optionnel fermé (vague 12) : font_family sans/serif/mono, font_size_px 12-200, text_color et background_color none/black/white nommés, position bottom/center/top ; rendu au burn-in ASS et transporté par l'export ASS (export_interchange format=ass), absent = défauts. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Crée/modifie (action=set : start_ms, end_ms, text) ou retire (action=remove) un sous-titre (caption.set/remove). Style optionnel fermé (vague 12) : font_family sans/serif/mono, font_size_px 12-200, text_color et background_color none/black/white nommés, position bottom/center/top, max_lines 1-4 + rewrap booléen (vague 13 : rewrap=true redécoupe le texte affiché en au plus max_lines lignes équilibrées, défaut 2, au burn-in et aux exports SRT/VTT/ASS, texte stocké inchangé) ; rendu au burn-in ASS et transporté par l'export ASS (export_interchange format=ass), absent = défauts. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -1839,6 +1840,14 @@
        "center",
        "top"
       ]
+     },
+     "max_lines": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4
+     },
+     "rewrap": {
+      "type": "boolean"
      },
      "plan_id": {
       "type": "string",
@@ -4478,6 +4487,14 @@
               "center",
               "top"
              ]
+            },
+            "max_lines": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 4
+            },
+            "rewrap": {
+             "type": "boolean"
             }
            },
            "required": [
@@ -5488,7 +5505,7 @@
   },
   {
    "name": "yourcut.preset_create",
-   "description_fr": "Crée un preset de livraison utilisateur (id user-*, dérivé d'un preset du catalogue fermé, surcharges bornées) dans le store local de la racine : listé par preset_list, utilisable par render_estimate_size/time, export_preview et le rendu réel (render_create/render_batch_create, résolution du store avant approbation et dans le job). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "description_fr": "Crée un preset de livraison utilisateur (id user-*, dérivé d'un preset du catalogue fermé, surcharges bornées dont container mp4/webm/mov/mkv + video_codec h264/vp9/vp8/prores_422_hq + audio_codec aac/opus/mp3/pcm_s16le/pcm_s24le en combinaison fermée compatible — webm exige vp9/vp8 + opus, vague 13) dans le store local de la racine : listé par preset_list, utilisable par render_estimate_size/time, export_preview et le rendu réel (render_create/render_batch_create, résolution du store avant approbation et dans le job). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
@@ -5556,6 +5573,34 @@
       "type": "number",
       "minimum": -9,
       "maximum": 0
+     },
+     "container": {
+      "type": "string",
+      "enum": [
+       "mp4",
+       "webm",
+       "mov",
+       "mkv"
+      ]
+     },
+     "video_codec": {
+      "type": "string",
+      "enum": [
+       "h264",
+       "vp9",
+       "vp8",
+       "prores_422_hq"
+      ]
+     },
+     "audio_codec": {
+      "type": "string",
+      "enum": [
+       "aac",
+       "opus",
+       "mp3",
+       "pcm_s16le",
+       "pcm_s24le"
+      ]
      },
      "expected_revision": {
       "type": "integer",
@@ -6115,10 +6160,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
-    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false
+    "openWorldHint": false,
+    "readOnlyHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -7684,10 +7729,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
-    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false
+    "openWorldHint": false,
+    "readOnlyHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -8095,6 +8140,14 @@
               "center",
               "top"
              ]
+            },
+            "max_lines": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 4
+            },
+            "rewrap": {
+             "type": "boolean"
             }
            },
            "required": [
