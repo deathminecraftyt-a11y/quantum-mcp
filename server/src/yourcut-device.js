@@ -6,16 +6,21 @@
 //   POST /yourcut/device/poll   {device_id, capabilities} + Bearer appareil
 //   POST /yourcut/device/result {device_id, command_id, ok, result}
 //   POST /yourcut/device/revoke {device_id} + Bearer appareil
+//   POST /yourcut/device/subject-hash {device_id} + Bearer appareil (L2)
+// L2 : chaque commande porte granted_scopes (filtrés yourcut/full),
+// subject_hash = HMAC-SHA256(pepper serveur, "yourcut-subject-v1:"+sujet)
+// (jamais sha256(sujet brut), sujet brut jamais descendu) et
+// expires_at = dispatch + 600 s ; poll expiré/pré-patch write non servi.
 // Sortant uniquement côté appareil ; jeton d'appareil hashé serveur,
 // jamais journalisé ni rendu à l'IA. Capacités annoncées intersectées
-// avec les 85 actions branchées : tout brut
+// avec les 92 actions branchées : tout brut
 // (shell/command_run/…) ne sont jamais dispatchés, même si l'appareil
 // les annonce. Un compte ne voit/dispatch que ses propres appareils
 // et commandes (refus sans oracle). Approbation plan/hash/révision :
 // enforced sur l'appareil, le serveur transporte l'erreur typée
 // (approval_required + approval_request_id assaini) sans l'inventer.
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { YOURCUT_ACTIONS } from "./yourcut-tools.js";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { YOURCUT_ACTIONS, YOURCUT_APPROVAL, YOURCUT_WIRED_TOOLS } from "./yourcut-tools.js";
 
 export const YOURCUT_RELAY_PROTOCOL = "quantum-yourcut-relay/1";
 const PAIRING_TTL_SEC = 600;
@@ -25,6 +30,17 @@ const MAX_DEVICES_PER_ACCOUNT = 5;
 const MAX_RESULT_BYTES = 8 * 1024 * 1024;
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const ACTION_SET = new Set(YOURCUT_ACTIONS);
+const TOOL_SCOPE = Object.fromEntries(YOURCUT_WIRED_TOOLS.map((t) => [t.name, t.scope]));
+export const YOURCUT_COMMAND_TTL_SEC = 600;
+const GRANTABLE_SCOPES = ["quantum:yourcut:read", "quantum:yourcut:write", "quantum:full"];
+/** Scopes effectifs transportables : filtrés + dédupliqués, ordre stable. */
+export function filterGrantedScopes(scopes) {
+  const set = new Set(Array.isArray(scopes) ? scopes : []);
+  return GRANTABLE_SCOPES.filter((s) => set.has(s));
+}
+const scopeCovers = (granted, required) =>
+  granted.includes("quantum:full") || granted.includes(required) ||
+  (required === "quantum:yourcut:read" && granted.includes("quantum:yourcut:write"));
 const ERROR_CODE_RE = /^[a-z][a-z0-9_]{0,63}$/;
 const ID_DETAIL_RE = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
 
@@ -44,7 +60,7 @@ const normalizeCode = (code) => String(code ?? "").toUpperCase().replace(/[^A-Z0
 const bounded = (value, max) => String(value ?? "").slice(0, max);
 
 /**
- * Capacités sûres : intersection avec les 85 actions branchées.
+ * Capacités sûres : intersection avec les 92 actions branchées.
  * Tolère le préfixe d'outil (`yourcut.project_list`, forme que le client
  * web annonce naturellement) et les espaces, puis normalise en noms nus :
  * l'allowlist reste stricte, un exclu préfixé (`yourcut.community_catalog`)
@@ -79,7 +95,14 @@ export function safeErrorDetails(raw) {
   return safe;
 }
 
-export function createYourcutDeviceService({ store, now = () => Date.now(), baseUrl = null } = {}) {
+export function createYourcutDeviceService({ store, now = () => Date.now(), baseUrl = null, subjectPepper = null } = {}) {
+  // Pepper serveur seul (jamais descendu/journalisé) ; absent = hash null,
+  // l'appareil reste non lié et refuse les écritures (fail-closed L2).
+  const pepper = typeof subjectPepper === "string" && subjectPepper.length >= 32
+    ? subjectPepper : null;
+  const subjectHashFor = (subject) => pepper && typeof subject === "string" && subject
+    ? createHmac("sha256", pepper).update(`yourcut-subject-v1:${subject}`).digest("hex")
+    : null;
   if (!store) throw new Error("yourcut-device: store requis");
   const nowIso = () => new Date(now()).toISOString();
   const pairKey = (code) => `yourcut-pair:${hash(normalizeCode(code))}`;
@@ -199,8 +222,12 @@ export function createYourcutDeviceService({ store, now = () => Date.now(), base
       if (pending.pairingId)
         await store.set(pairingStatusKey(pending.pairingId),
           { subject: pending.subject, status: "claimed", expiresAt: pending.expiresAt, deviceId }, 3600);
+      const subjectHash = subjectHashFor(pending.subject);
       return {
         device_id: deviceId, device_token: deviceToken, protocol: YOURCUT_RELAY_PROTOCOL,
+        // L2 : même hash que les commandes ; sujet brut jamais descendu.
+        subject_hash: subjectHash,
+        subject_fingerprint: subjectHash ? subjectHash.slice(0, 12) : null,
         capabilities: device.capabilities,
         // Reçu vs accepté : le client détecte seul un format non reconnu
         // (capacités envoyées mais intersection vide) au lieu d'un
@@ -227,8 +254,12 @@ export function createYourcutDeviceService({ store, now = () => Date.now(), base
 
     async deviceStatus(subject) {
       const devices = await listDevices(subject);
+      const subjectHash = subjectHashFor(subject);
       return {
         device_linked: devices.length > 0, devices,
+        // Empreinte compte (12 hex du HMAC) pour comparaison propriétaire ;
+        // jamais le hash complet ni le sujet brut sur cette surface.
+        subject_fingerprint: subjectHash ? subjectHash.slice(0, 12) : null,
         note: devices.length
           ? "Appareil lié : les outils yourcut.* dispatchent vers YourCut, approbations plan/enhanced sur l'appareil."
           : "Aucun appareil lié : appelle yourcut.pairing_start puis fais saisir le code dans YourCut (connexion Quantum).",
@@ -284,16 +315,35 @@ export function createYourcutDeviceService({ store, now = () => Date.now(), base
         last_seen_at: fresh.lastSeenAt,
       };
       const queue = (await store.get(queueKey(fresh.deviceId))) ?? [];
+      const nowSec = Math.floor(now() / 1000);
       for (const commandId of queue) {
         const cmd = await store.get(commandKey(commandId));
         if (!cmd || cmd.status !== "pending" || cmd.deviceId !== fresh.deviceId) continue;
+        if (cmd.subject !== fresh.subject) continue; // jamais l'appareil d'autrui
+        const legacy = !Array.isArray(cmd.grantedScopes) ||
+          typeof cmd.subjectHash !== "string" || !Number.isFinite(cmd.expiresAt);
+        if (!legacy && cmd.expiresAt <= nowSec) {
+          // Consentement périmé : expirée, jamais servie (L2).
+          cmd.status = "failed"; cmd.result = { error: { code: "command_expired" } };
+          cmd.finishedAt = nowIso();
+          await store.set(commandKey(commandId), cmd, COMMAND_TTL_SEC);
+          await store.set(queueKey(fresh.deviceId),
+            queue.filter((id) => id !== commandId), COMMAND_TTL_SEC);
+          continue;
+        }
+        if (legacy && TOOL_SCOPE[cmd.tool] !== "quantum:yourcut:read")
+          continue; // pré-patch write : non servie, file ni purgée ni expirée (décision en attente)
         cmd.status = "dispatched";
         cmd.dispatchedAt = nowIso();
         await store.set(commandKey(commandId), cmd, COMMAND_TTL_SEC);
         await store.set(queueKey(fresh.deviceId),
           queue.filter((id) => id !== commandId), COMMAND_TTL_SEC);
+        const subjectHash = legacy ? subjectHashFor(fresh.subject) : cmd.subjectHash;
         return { status: "command", ...meta, command: {
           command_id: cmd.commandId, action: cmd.action, tool: cmd.tool, args: cmd.args,
+          granted_scopes: legacy ? ["quantum:yourcut:read"] : cmd.grantedScopes,
+          subject_hash: subjectHash,
+          expires_at: legacy ? nowSec + YOURCUT_COMMAND_TTL_SEC : cmd.expiresAt,
         } };
       }
       return { status: "idle", ...meta, command: null };
@@ -346,11 +396,32 @@ export function createYourcutDeviceService({ store, now = () => Date.now(), base
      * Retourne le résultat appareil fusionné (status=done), pending, ou
      * device_not_linked ; échec appareil = erreur typée sûre.
      */
-    async dispatch(subject, tool, args = {}, { waitMs = 20_000 } = {}) {
+    /** L2 : hash du compte propriétaire, appareil authentifié seulement. */
+    async subjectHash(device) {
+      const fresh = await freshDevice(device?.deviceId);
+      if (!fresh || fresh.subject !== device.subject)
+        throw new YourcutDeviceError("unauthorized", "Appareil inconnu, révoqué ou jeton invalide.");
+      const subjectHash = subjectHashFor(fresh.subject);
+      if (!subjectHash)
+        throw new YourcutDeviceError("subject_hash_unavailable",
+          "Pepper serveur non configuré : liaison du sujet impossible, écritures refusées non lié.");
+      return { device_id: fresh.deviceId, subject_hash: subjectHash,
+        subject_fingerprint: subjectHash.slice(0, 12) };
+    },
+
+    async dispatch(subject, tool, args = {}, { waitMs = 20_000, grantedScopes } = {}) {
       const action = String(tool ?? "").replace(/^yourcut\./, "");
       if (!ACTION_SET.has(action))
         throw new YourcutDeviceError("tool_not_available",
-          `Outil ${tool} non branché côté YourCut (absent de l'allowlist des 74) : refus typé, aucun faux succès.`);
+          `Outil ${tool} non branché côté YourCut (absent de l'allowlist des ${Object.keys(YOURCUT_APPROVAL).length}) : refus typé, aucun faux succès.`);
+      // L2 : scopes effectifs de CETTE autorisation, filtrés ; aucun scope
+      // yourcut/full = pas de dispatch (le relais refuserait même la lecture).
+      const granted = filterGrantedScopes(grantedScopes);
+      const requiredScope = TOOL_SCOPE[`yourcut.${action}`] ?? "quantum:yourcut:write";
+      if (!scopeCovers(granted, requiredScope))
+        throw new YourcutDeviceError("insufficient_scope",
+          `Scope ${requiredScope} non accordé pour ${tool} : rien dispatché.`,
+          { details: { missing_scope: requiredScope, action } });
       const devices = await listDevices(subject);
       if (!devices.length) return notLinked(tool);
       const device = devices.find((d) => d.capabilities.includes(action)) ?? null;
@@ -377,6 +448,8 @@ export function createYourcutDeviceService({ store, now = () => Date.now(), base
       const command = {
         commandId, deviceId: device.device_id, subject, action, tool,
         args: args ?? {}, status: "pending", createdAt: nowIso(), result: null,
+        grantedScopes: granted, subjectHash: subjectHashFor(subject),
+        expiresAt: Math.floor(now() / 1000) + YOURCUT_COMMAND_TTL_SEC,
       };
       await store.set(commandKey(commandId), command, COMMAND_TTL_SEC);
       const queue = (await store.get(queueKey(device.device_id))) ?? [];

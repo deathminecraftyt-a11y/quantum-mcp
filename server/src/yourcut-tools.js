@@ -1,8 +1,8 @@
-// Outils yourcut.* du MCP Quantum unique (phase B, derrière le drapeau
-// QUANTUM_YOURCUT_ACCOUNT (actif par défaut, kill-switch =0), activée par défaut, kill-switch =0).
+// Outils yourcut.* du MCP Quantum unique (phase B, drapeau
+// QUANTUM_YOURCUT_ACCOUNT actif par défaut, kill-switch =0).
 //
 // Source de vérité : YourCut-ai, manifeste docs/mcp-quantum/manifeste.json
-// (85 outils dispatch) + specs yourcut/mcp/server.py, mirées dans
+// (92 outils dispatch) + specs yourcut/mcp/server.py, mirées dans
 // server/data/yourcut-tools.json : inclut SoundCraft DAW
 // (audio_session_*/audio_plugin_list/audio_command_list/audio_bounce_create)
 // et voice_generate/render_create/export_interchange (approbation
@@ -85,10 +85,14 @@ const I = (description) => ({ type: "integer", description });
 function metaToolDefs() {
   return [
     meta("yourcut.status", "État YourCut AI",
-      "YourCut AI status in the Quantum MCP: wired tool count (85, incl. SoundCraft DAW audio_session_* and voice_generate/render_create/export_interchange), excluded not-wired tools (none), linked device state. Read-only. Requires quantum:yourcut:read.",
+      "YourCut AI status in the Quantum MCP: status ok only when a linked device is online, else degraded (relay absent, no device, or device offline); wired_tools is the server catalogue (92), announced_tools/devices_online are the real device state. Read-only. Requires quantum:yourcut:read.",
       READ, true, {}, [],
       out({
-        status: S("ok when the YourCut surface is enabled on this server."),
+        status: S("ok only when a linked device is online; degraded otherwise (relay absent, no device, offline, relay_unavailable)."),
+        relay_available: B("true only when the relay is wired AND a device is linked."),
+        devices_online: I("Linked devices that polled recently."),
+        announced_tools: I("Wired actions announced by linked devices (intersection with the 92)."),
+        subject_fingerprint: SN("12-hex fingerprint of the account subject HMAC for owner comparison; never the full hash."),
         service: S("Service id: yourcut."),
         wired_tools: I("Number of wired yourcut.* editing tools dispatched to the linked device."),
         excluded_not_wired: { type: "array", items: { type: "string" }, description: "Declared but not wired tools, absent from tools/list." },
@@ -106,10 +110,14 @@ function metaToolDefs() {
         excluded_not_wired: { type: "array", items: { type: "string" }, description: "Not wired, absent from tools/list." },
         hard_blocks: { type: "array", items: { type: "string" }, description: "Hard blocks that no approval can lift." },
         device_linked: B("true only when a YourCut device is linked."),
+        relay_available: B("true only when the relay is wired AND a device is linked."),
+        devices_online: I("Linked devices that polled recently."),
+        announced_tools: I("Wired actions announced by linked devices."),
+        wired_tools: I("Server catalogue wired tool count (92)."),
         note: S("Honest state note."),
       }, ["tools_read", "tools_write", "approval_levels", "excluded_not_wired", "hard_blocks", "device_linked"])),
     meta("yourcut.device_status", "Appareil YourCut lié",
-      "Linked YourCut device(s) for the Quantum account: online state, announced capabilities (intersected with the 85 wired actions). Read-only. Requires quantum:yourcut:read.",
+      "Linked YourCut device(s) for the Quantum account: online state, announced capabilities (intersected with the 92 wired actions). Read-only. Requires quantum:yourcut:read.",
       READ, true, {}, [],
       out({
         device_linked: B("true only when at least one device is linked."),
@@ -119,7 +127,11 @@ function metaToolDefs() {
           capabilities: { type: "array", items: { type: "string" }, description: "Wired actions this device announced." },
           paired_at: SN("Pairing timestamp (ISO)."), last_seen_at: SN("Last poll timestamp (ISO)."),
         } }, description: "Linked devices (never the device token)." },
-        note: S("Pairing instructions when no device is linked."),
+        relay_available: B("true only when the relay is wired AND a device is linked."),
+        devices_online: I("Linked devices that polled recently."),
+        announced_tools: I("Wired actions announced by linked devices."),
+        subject_fingerprint: SN("12-hex fingerprint of the account subject HMAC; never the full hash."),
+        note: S("Honest state note (pairing only when the relay is wired)."),
       }, ["device_linked", "devices"])),
     meta("yourcut.pairing_start", "Lier YourCut (code d'appairage)",
       "Start pairing a YourCut device to the Quantum account: returns a one-time code + pairing_id (10 min); the user enters the code in YourCut (connexion Quantum) which claims it on POST /yourcut/pair/claim. Follow with yourcut.pairing_status. Requires quantum:yourcut:write.",

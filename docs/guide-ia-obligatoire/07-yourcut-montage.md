@@ -1,19 +1,26 @@
-# 07 — YourCut AI montage (guide v1.51.0)
+# 07 — YourCut AI montage (guide v1.52.0)
 
 Surface **activée par défaut** (feu vert Nlox 2026-12-22 ; kill-switch
 serveur `QUANTUM_YOURCUT_ACCOUNT=0`) : si `tools/list` n'expose aucun
 `yourcut.*`, le scope `quantum:yourcut:read|write` n'est pas accordé
 ou le kill-switch est posé — ne la promets pas. `tools/list` fait foi.
 
-7 outils méta + 85 outils de montage **branchés** dispatchés vers
+7 outils méta + 92 outils de montage **branchés** dispatchés vers
 l'appareil YourCut lié au compte Quantum (relais sortant poll/result,
-projets et médias sur l'appareil). Sans appareil lié :
+projets et médias sur l'appareil), soit 99 `yourcut.*` sur 206 outils
+au registre. Sans appareil lié :
 `status=device_not_linked`, rien lu ni modifié, rien inventé.
 
 **Branchés** : SoundCraft DAW (`audio_session_*`, `audio_plugin_list`,
 `audio_command_list`, `audio_bounce_create`) et
 `yourcut.voice_generate` / `yourcut.render_create` /
-`yourcut.export_interchange` en approbation renforcée.
+`yourcut.export_interchange` en approbation renforcée. Récents
+(85 → 92 dispatch) : proxies `yourcut.asset_proxy_create` /
+`yourcut.asset_proxy_status` / `yourcut.asset_proxy_toggle`,
+multicam `yourcut.multicam_create` / `yourcut.multicam_get`, Lottie
+`yourcut.lottie_import` / `yourcut.lottie_export` (lecture sans
+approbation pour `asset_proxy_status` et `multicam_get`, écriture en
+approbation renforcée pour les 5 autres ; détail ci-dessous).
 **Non branchée, absente de `tools/list`, jamais promise** : la
 communauté `yourcut.community_*` (backend non prouvé).
 
@@ -36,6 +43,7 @@ Dispatch `pending` : suivre `yourcut.command_status`, jamais redispatched.
 
 - `yourcut.asset_list` — Assets d'un projet (par asset_id, jamais par chemin).
 - `yourcut.asset_probe` — Probe stocké d'un asset, présence locale et hash vérifié.
+- `yourcut.asset_proxy_status` — État proxy d'un asset vidéo du projet : mode de lecture actif du projet (proxy|original), source réellement servie en lecture (source_used + raison de repli), proxy présent/périmé/en ligne (preset, dimensions, hash, jamais de chemin), original (hash, dimensions). Lecture seule ; l'export reste toujours en pleine résolution originale.
 - `yourcut.asset_scene_list` — Scènes et meilleurs segments animés d'un asset vidéo pour montage IA, JSON compact : cuts, durée, mouvement, freeze, texte/UI suspect, popup de fin exclu avec raison, meilleurs segments source_in/out classés par score. Source jamais modifiée ni envoyée. Exactement un de file (confiné racine) ou project_id+asset_id.
 - `yourcut.audio_meter_list` — Mètres audio mesurés sur un asset audio/vidéo du projet (fenêtre start_ms/duration_ms optionnelle) : pic et RMS par canal et global (ffmpeg astats), facteur de crête, DC offset, loudness intégrée LUFS / true peak / LRA (loudnorm mesurée). Lecture seule, aucun fichier produit ; silence = valeurs nulles déclarées, jamais inventées.
 - `yourcut.audio_command_list` — Catalogue complet du moteur SoundCraft (524 commandes, lecture) + opérations typées exécutables via audio_session_update. Aucun id libre n'est exécutable.
@@ -51,6 +59,7 @@ Dispatch `pending` : suivre `yourcut.command_status`, jamais redispatched.
 - `yourcut.job_status` — État d'un job local : statut, progression 0..1, message, résultat ou erreur typée.
 - `yourcut.lut_diff_get` — Différence mesurée entre deux LUT .cube du projet (parseur borné : taille 3D, domaine, écart moyen/max par canal sur les entrées communes).
 - `yourcut.lut_list` — LUT (.cube) présentes comme assets du projet : id, présence locale, hash déclaré, taille. Aucun catalogue global inventé : seuls les assets du bundle.
+- `yourcut.multicam_get` — Relit la structure multicam d'une timeline créée par multicam_create : angles (asset, lag_ms mesuré, source_in_ms, score de sync), segments/coupes, durée, mode audio ; at_ms optionnel renvoie l'angle actif à cet instant. Timeline sans multicam = multicam_not_found typé.
 - `yourcut.music_analyze` — Analyse complète d'une musique pour IA, JSON compact économe en tokens : BPM, grille beats/downbeats, drop, accents, sections, énergie, waveform, loudness, recommandations cuts/shakes/velocity/texte centre translucide et sfx large bande déjà présents dans le mix ([t,force,type,conf,dur_s], impact/boom/pop/whoosh/riser, distincts des beats, cuts inchangés ; sfx=false pour couper). Musique jamais modifiée ni envoyée. Exactement un de file (confiné racine) ou project_id+asset_id.
 - `yourcut.preset_list` — Les 7 presets de livraison fermés (yourcut.export) + presets utilisateur du store local (preset_create, source=user).
 - `yourcut.preview_contact_sheet` — Référence de planche-contact stockée et aperçus paginés.
@@ -87,6 +96,8 @@ jamais « Tout accepter » session. Un hash fourni par l'IA ne vaut jamais
 approbation. `approval_required` = rien exécuté.
 
 - `yourcut.asset_import` (approbation enhanced) — Enregistre dans le projet un asset déjà déposé par l'utilisateur dans le registre confiné (CLI locale : yourcut import deposit), par asset_id, kind et sha256 exacts (jamais de chemin ni d'URL libre). Approbation renforcée par approval_request_id : premier appel = demande déposée avec les paramètres exacts validés (dépôt, kind et hash vérifiés avant), réappel après approbation humaine hors MCP = enregistrement unique (média copié dans le bundle, visible via asset_list). kind=police : refus typé, aucun sniff de police.
+- `yourcut.asset_proxy_create` (approbation enhanced) — Crée le proxy de lecture d'un asset vidéo du projet (preset fermé proxy-540p = 960x540, transcode FFmpeg synchrone borné après approbation, publié dans le bundle par hash, relu par asset_proxy_status). Asset non vidéo/hors ligne/hash divergent = refus typé avant approbation. Rejeu même source+preset = already_created sans re-transcode. N'active pas le mode proxy (asset_proxy_toggle) et ne change jamais l'export, toujours en pleine résolution originale. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.asset_proxy_toggle` (approbation enhanced) — Bascule le mode de lecture du projet entre proxy (basse résolution pour les assets avec proxy non périmé) et original (pleine résolution). Bascule projet, pas par clip ; aucun fichier supprimé ; mode=proxy sans proxy utilisable = refus typé proxy_missing/proxy_stale nommant asset_proxy_create. L'export/rendu final reste toujours en pleine résolution originale, quel que soit le mode. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
 - `yourcut.audio_dialogue_restore_create` (approbation enhanced) — Restauration dialogue réelle (passe-haut, anti-hum 50/60 Hz, déclick, réduction de bruit spectrale, limiteur ; moteur ffmpeg du dépôt), WAV publié dans le bundle avec mesures avant/après. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
 - `yourcut.audio_ducking_create` (approbation enhanced) — Mixage ducking sidechain réel (musique sous la voix, moteur ffmpeg du dépôt) + loudnorm mesurée, WAV publié dans le bundle avec mesures avant/après. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
 - `yourcut.audio_mix_update` (approbation plan) — Modifie le gain audio d'un clip en dB (audio.set_gain). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
@@ -108,7 +119,10 @@ approbation. `approval_required` = rien exécuté.
 - `yourcut.job_priority_set` (approbation none) — Pose la priorité d'un job local en file (queued) : entier -10..10, plus haut = exécuté plus tôt, FIFO à priorité égale, aucun vieillissement automatique. Réordonne réellement la file du serveur local et persiste avant retour (previous_priority + queue_position renvoyés). Job en cours/terminé : refus typé job_not_queued, rien n'est simulé. Scope write, sans approbation d'artefact comme job_cancel ; suivre avec job_status/job_list (priority + queue_position).
 - `yourcut.job_start` (approbation none) — Démarre un job local long (kind allowlisté par le serveur, ex. qa_report) sans bloquer l'appel ; suivre avec job_status, annuler avec job_cancel, réordonner la file avec job_priority_set (priority initiale optionnelle -10..10, défaut 0). Jobs persistés (store local relu au redémarrage). Les kinds à approbation renforcée (render) sont refusés ici : passer par l'outil dédié approuvé (render_create).
 - `yourcut.keyframe_set` (approbation plan) — Pose/modifie (upsert par propriété+at_ms relatif au début du clip) une image-clé sur une propriété d'effet (keyframe.set ; value bornée par propriété, 3 décimales max). Rendu local : scale/rotation/opacity animés (x/y = fraction du canvas) ; intensity/gain_db = refus dès la pose (core), pas au rendu. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.
+- `yourcut.lottie_export` (approbation enhanced) — Exporte une composition du projet EffectCraft du bundle en Lottie JSON (format=json) ou dotLottie (format=lottie) dans exports/ via le moteur réel file.exportLottie ; comp_id opaque de lottie_import, absent = composition active. Approbation renforcée par approval_request_id. Retourne export_id, format, bytes, sha256 et warnings (pertes non exprimables), jamais de chemin ni de contenu, jamais d'écrasement.
+- `yourcut.lottie_import` (approbation enhanced) — Importe une animation Lottie (.json ou .lottie dotLottie) déjà déposée par l'utilisateur (CLI locale : yourcut import deposit --kind lottie, contenu sondé), par asset_id et sha256 exacts (jamais de chemin ni d'URL libre), dans le projet EffectCraft du bundle via le moteur réel file.importLottie. Approbation renforcée par approval_request_id : premier appel = demande déposée après validation complète (dépôt, kind, hash, moteur présent), réappel après approbation humaine = import unique. Retourne comp_id opaque, items_count et warnings moteur. Le rendu timeline de la comp n'est pas promis.
 - `yourcut.lut_apply` (approbation enhanced) — Applique une LUT .cube du projet (lut_asset_id) à un asset vidéo/image du projet (ffmpeg lut3d, intensity 0..1 mélangée à l'original), artefact MP4/PNG publié dans le bundle avec id + sha256. L'asset source n'est pas modifié. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
+- `yourcut.multicam_create` (approbation enhanced) — Crée une timeline multicam synchronisée depuis 2 à 9 assets vidéo du projet (angle 0 = référence) : method=audio mesure l'offset de chaque angle par corrélation d'enveloppe RMS du son commun (mesurée sur les 120 premières secondes, décalage ±30 s max, précision ±25 ms, score de fiabilité renvoyé, sync non fiable = refus typé), method=in suppose les angles déjà alignés au début. cuts=[{angle, at_ms}] pose les changements d'angle (first_angle au départ) ; le résultat est une NOUVELLE timeline aplatie V1 rendable par render_create (source_in synchronisés), structure conservée et relisible par multicam_get. audio_mode=switch : le son suit l'angle actif ; camera1 : son continu de l'angle 0 (V1 à -60 dB, borne du modèle, pas un silence exact). Ce n'est pas une structure multicam FilmCraft : coupes figées à la création, refaire l'appel pour changer d'angles. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts (sync déjà mesurée, refus avant demande si non fiable), réappel après approbation humaine hors MCP = exécution unique, révision +1.
 - `yourcut.plan_preview` (approbation none) — Prépare un plan d'écriture réel (diff + hash d'approbation) et dépose la demande d'approbation locale (effet de bord : chaque appel crée un nouveau plan). summary_fr est hors hash, non approuvé. L'utilisateur approuve hors MCP, puis l'outil d'écriture est appelé avec le même lot d'opérations.
 - `yourcut.preset_create` (approbation enhanced) — Crée un preset de livraison utilisateur (id user-*, dérivé d'un preset du catalogue fermé, surcharges bornées) dans le store local de la racine : listé par preset_list, utilisable par render_estimate_size/time. Le rendu réel (render_create/render_batch_create) reste au catalogue fermé, déclaré. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
 - `yourcut.preset_delete` (approbation enhanced) — Supprime un preset utilisateur du store local (id user-* uniquement ; le catalogue fermé est insupprimable). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).
@@ -128,9 +142,10 @@ approbation. `approval_required` = rien exécuté.
 
 ## CLI
 
-`quantum yourcut <commande>` via `cli.run` (allowlist = registre, scope
-cible re-contrôlé, arguments JSON séparés, aucun shell, mêmes
-approbations appareil). Exemple : `quantum yourcut project-list`.
+`quantum yourcut <commande>` via `cli.run` pour les 99 `yourcut.*`
+(7 méta + 92 dispatch ; allowlist = registre, scope cible re-contrôlé,
+arguments JSON séparés, aucun shell, mêmes approbations appareil).
+Exemple : `quantum yourcut project-list`.
 `quantum yourcut community …` = inconnu (non branché).
 
 ## Erreurs
@@ -147,3 +162,33 @@ approbations appareil). Exemple : `quantum yourcut project-list`.
 - `yourcut.export_interchange` (approbation enhanced) — Exporte un fichier d'échange (OTIO/EDL/FCPXML/SRT/VTT) dans le bundle (exports/), avec rapport de pertes obligatoire dans le résultat (id + hash, jamais de chemin ni de contenu). Approbation renforcée par approval_request_id, comme render_create.
 - `yourcut.render_create` (approbation enhanced) — Lance un rendu vidéo local de la timeline (preset du catalogue fermé, CRF recommandé par défaut ou crf borné 12-32, loudnorm deux passes, QA loudness/débit/décodage, aperçu avant/après sauf include_before_after=false). Approbation renforcée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = job persistant démarré (suivre avec job_status, annuler avec job_cancel). L'artefact est publié dans le bundle (exports/) seulement après QA structurelle ; le résultat donne id + hash, jamais de chemin.
 - `yourcut.voice_generate` (approbation enhanced) — Génère une voix Kokoro locale (voix prédéfinie du catalogue fermé, poids externes provisionnés par l'hôte ; aucun clonage par cet outil). Approbation renforcée par approval_request_id, comme render_create : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = génération unique (rejeu par idempotency_key). Sans provisionnement hôte, refus typé write_not_available sans demande d'approbation.
+
+## L2/L4 (guide v1.52.0) — scopes/sujet par commande, honnêteté
+
+- Chaque commande dispatchée porte `granted_scopes` (filtrés
+  `quantum:yourcut:read|write`, `quantum:full`), `subject_hash`
+  (HMAC-SHA256 salé opaque, jamais le sujet brut ni `sha256(sujet)`)
+  et `expires_at` = dispatch + 600 s ; expirée = `command_expired`,
+  jamais servie. Le claim d'appairage et
+  `POST /yourcut/device/subject-hash` (jeton d'appareil) rendent le
+  même hash ; seule l'empreinte 12 hex est exposée côté compte
+  (`yourcut.status`/`device_status.subject_fingerprint`).
+- Écriture refusée côté appareil tant que le sujet n'est pas lié
+  (`subject_unbound`) ; aucun opt-in write actif par défaut.
+- `yourcut.status` : `ok` seulement si un appareil lié est en ligne,
+  sinon `degraded` avec `relay_available`, `devices_online`,
+  `announced_tools` réels (`wired_tools=92` = catalogue serveur dispatch).
+  Sans relais, l'appairage est impossible : ne propose pas
+  `pairing_start`. Relais injoignable = `relay_unavailable` typé.
+- `transitions_not_applied` sur `render_create`,
+  `render_batch_create`, `template_render_create` seulement ;
+  `export_preview` estime/valide, ne rend pas.
+- Matrice YourCut : **574/1320 — harnais local, D1 en attente**
+  (560/555 possibles selon D1, lignes Lottie non comptées dans le
+  dénominateur 1320 ; jamais annoncer un total « utilisable par une
+  IA » sur cette base), écritures live approuvées
+  non testées, téléphone écran verrouillé non prouvé ; paramètres
+  vague 39 = motifs `geq` déclarés sur un clip, aucun graphe de
+  calques ni multi-pistes réel. Cloud YourCut `waiting_pairing`
+  (0 capacité) ; seul le relais machine Muse répond (lecture
+  prouvée, tombe après redémarrage VM).

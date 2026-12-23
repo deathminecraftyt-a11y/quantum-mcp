@@ -10,7 +10,7 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
 
 ## Ce qui est codé
 
-- **85 outils de montage branchés** (miroir du manifeste YourCut-ai
+- **92 outils de montage dispatch branchés** (miroir du manifeste YourCut-ai
   `docs/mcp-quantum/manifeste.json`, statut `branche`, + specs
   `yourcut/mcp/server.py`) dans `server/data/yourcut-tools.json`,
   exposés par `server/src/yourcut-tools.js` avec leurs schémas
@@ -20,6 +20,31 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
   `yourcut.voice_generate`, `yourcut.render_create`,
   `yourcut.export_interchange` en approbation renforcée.
   Communauté `yourcut.community_*` absente (backend non prouvé).
+- **7 outils récents (85 → 92 dispatch, 2026-12-23)** :
+  proxies `yourcut.asset_proxy_create` (écriture, enhanced : proxy
+  540p d'un asset vidéo, rejeu `already_created`, export toujours en
+  pleine résolution), `yourcut.asset_proxy_status` (lecture, aucune
+  approbation : mode actif, source servie, proxy présent/périmé) et
+  `yourcut.asset_proxy_toggle` (écriture, enhanced : bascule projet
+  proxy/original, aucun fichier supprimé) ; multicam
+  `yourcut.multicam_create` (écriture, enhanced : 2 à 9 angles
+  synchronisés audio ou alignés en tête, nouvelle timeline aplatie
+  V1 rendable, coupes figées à la création, pas une structure
+  multicam FilmCraft) et `yourcut.multicam_get` (lecture, aucune
+  approbation : angles, lags mesurés, segments, angle actif) ;
+  Lottie `yourcut.lottie_import` (écriture, enhanced : `.json`/
+  `.lottie` déjà déposé, `asset_id` + sha256 exacts, import
+  EffectCraft, rendu timeline de la comp non promis) et
+  `yourcut.lottie_export` (écriture, enhanced : Lottie JSON ou
+  dotLottie dans `exports/`, `warnings` de pertes, jamais
+  d'écrasement). Total : 92 dispatch + 7 méta = **99 `yourcut.*`**,
+  registre **206 outils** (107 hors YourCut).
+- **Matrice YourCut** : **574/1320 — harnais local, D1 en attente**
+  (recompteur réconcilié ; 560/555 possibles selon la décision D1,
+  lignes Lottie non comptées dans le dénominateur 1320 tant que D1
+  n'est pas tranchée). Ne jamais annoncer ce compteur comme
+  « utilisable par une IA » : promotion seulement après déploiement,
+  retest indépendant et D1 tranchée.
 - **7 outils méta** : `yourcut.status`, `yourcut.capabilities`,
   `yourcut.device_status`, `yourcut.pairing_start`,
   `yourcut.pairing_status`, `yourcut.device_revoke`,
@@ -28,7 +53,7 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
   `yourcut/mcp/relay.py`) : appairage par code usage unique 10 min
   (`POST /yourcut/pair/claim`), poll/result/revoke authentifiés par
   jeton d'appareil hashé serveur, capacités annoncées intersectées
-  avec les 85 actions (brut shell/command_run jamais dispatché), file par appareil, résultat borné 8 Mio, erreur
+  avec les 92 actions dispatch (brut shell/command_run jamais dispatché), file par appareil, résultat borné 8 Mio, erreur
   appareil assainie (allowlist `approval_request_id`, niveau, action,
   scope manquant, champs). Un compte ne voit que ses appareils et
   commandes (refus sans oracle, vecteur 12).
@@ -41,13 +66,14 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
   approbation ; élicitation exacte dans l'app IA en plus pour
   plan/enhanced et `device_revoke`, jamais « Tout accepter » session ;
   `plan_preview` dry-run exempté d'élicitation.
-- **CLI** : `quantum yourcut <commande>` dans l'allowlist
+- **CLI** : `quantum yourcut <commande>` pour les 99 `yourcut.*`
+  dans l'allowlist (204 commandes dispatchables au total)
   (`cli.catalog`/`cli.run`, scope cible re-contrôlé, arguments JSON
   séparés, aucun shell/subprocess) ; masquée kill-switch =0 côté
   serveur et dans le catalogue hors ligne sans
   le défaut local (kill-switch `QUANTUM_YOURCUT_ACCOUNT=0` pour masquer). `quantum yourcut community …`
   reste inconnu.
-- **Guide v1.51.0** (`ecosystem.guide`/parité/docs
+- **Guide v1.52.0** (`ecosystem.guide`/parité/docs
   `guide-ia-obligatoire/07-yourcut-montage.md`) : commandes, parité,
   un exemple valide par outil, workflow montage, approbations,
   erreurs — parité testée diff = ∅. Texte conditionnel honnête :
@@ -55,7 +81,9 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
 
 ## Preuves (branche)
 
-`server/test/yourcut-tools.test.js` : registre 85+7, communauté absente,
+`server/test/yourcut-tools.test.js` : registre 92 dispatch + 7 méta
+= 99 `yourcut.*` (206 outils au total, 107 kill-switch =0),
+communauté absente,
 scopes/approbations miroir, kill-switch =0 (0 outil même full,
 endpoints 404), drapeau allumé (lecture/write filtrés par scope,
 appel write en read refusé), appairage claim→poll→result bout-en-bout

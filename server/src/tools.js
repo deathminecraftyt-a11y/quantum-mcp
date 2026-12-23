@@ -396,7 +396,7 @@ function communityToolDefs() {
 TOOLS.push(...communityToolDefs());
 
 // YourCut (phase B, yourcut-tools.js) : 7 outils méta (statut/capacités/
-// appairage) + 85 outils branchés dispatchés vers l'appareil lié.
+// appairage) + 92 outils branchés dispatchés vers l'appareil lié.
 // Présents dans le registre, mais app.js ne les liste/appelle que si le
 // surface activée par défaut (kill-switch =0 ;
 // défaut) ; cli.catalog/cli.run appliquent le même garde via ctx.
@@ -424,7 +424,7 @@ TOOLS.push(...yourcutToolDefs());
   };
   patchDesc("yourcut.export_preview",
     "Le rendu réel reste render_create approuvé.",
-    "Le rendu réel passe par yourcut.render_create approuvé (rendu unique) ou yourcut.render_batch_create (lot). Attention : le rendu local n'applique pas encore les transitions (transitions_not_applied).");
+    "Le rendu réel passe par yourcut.render_create approuvé (rendu unique), render_batch_create (lot) ou template_render_create : leurs résultats portent transitions_not_applied. export_preview estime/valide seulement (preview_only), il ne rend rien.");
   patchDesc("yourcut.job_start",
     "passer par l'outil dédié approuvé (render_create)",
     "passer par l'outil dédié approuvé yourcut.render_create (ou render_batch_create pour un lot)");
@@ -2069,55 +2069,93 @@ const wikiCfg = (ctx) => ({ ...(ctx.wikiWrite ?? {}),
 // jamais un projet, un rendu ou un succès inventé.
 async function runYourcutTool(name, args, ctx) {
   const svc = ctx.yourcutDevice ?? null;
+  const wired = Object.keys(YOURCUT_APPROVAL).length;
   const readTools = Object.keys(YOURCUT_APPROVAL)
     .filter((n) => toolByName(n)?.scope === "quantum:yourcut:read").sort();
   const writeTools = Object.keys(YOURCUT_APPROVAL)
     .filter((n) => toolByName(n)?.scope === "quantum:yourcut:write").sort();
-  const deviceState = svc && ctx.subject
-    ? await svc.deviceStatus(ctx.subject)
-    : { device_linked: false, devices: [] };
+  // L4 R7 : un relais qui throw donne un état dégradé typé, jamais un
+  // « échec amont » générique sans code sur les outils de diagnostic.
+  const relayError = { code: "relay_unavailable", safe: true, retryable: true,
+    hint: "Relais YourCut injoignable côté serveur : réessaie une lecture plus tard, ne redispatche aucune écriture sans vérifier yourcut.command_status." };
+  const callRelay = async (fn) => {
+    try { return await fn(); }
+    catch (err) {
+      if (err && typeof err.code === "string" && err.safe === true) throw err;
+      const typed = new Error(`relay_unavailable: ${relayError.hint}`);
+      typed.code = relayError.code; typed.safe = true; typed.retryable = true;
+      throw typed;
+    }
+  };
+  let deviceState = { device_linked: false, devices: [] };
+  let relayDown = false;
+  if (svc && ctx.subject &&
+      ["yourcut.status", "yourcut.capabilities", "yourcut.device_status"].includes(name)) {
+    try { deviceState = await svc.deviceStatus(ctx.subject); }
+    catch { relayDown = true; }
+  }
+  const devices = Array.isArray(deviceState.devices) ? deviceState.devices : [];
+  const devicesOnline = devices.filter((d) => d?.online === true).length;
+  const announced = new Set(devices.flatMap((d) =>
+    (Array.isArray(d?.capabilities) ? d.capabilities : [])
+      .map((c) => String(c).replace(/^yourcut\./, ""))
+      .filter((c) => YOURCUT_APPROVAL[`yourcut.${c}`] !== undefined)));
+  // L4 R2/R3 : relay_available = service branché ET appareil lié ;
+  // wired_tools = catalogue serveur (92), annoncé/en ligne = réel.
+  const relayAvailable = Boolean(svc && ctx.subject && !relayDown && deviceState.device_linked);
+  const stateFields = {
+    relay_available: relayAvailable,
+    device_linked: Boolean(deviceState.device_linked),
+    devices_count: devices.length,
+    devices_online: devicesOnline,
+    announced_tools: announced.size,
+    wired_tools: wired,
+    subject_fingerprint: deviceState.subject_fingerprint ?? null,
+    ...(relayDown ? { error: relayError } : {}),
+  };
+  const stateNote = relayDown
+    ? "Relais YourCut injoignable côté serveur (relay_unavailable) : aucun outil yourcut.* ne peut dispatcher, état appareil inconnu."
+    : !svc || !ctx.subject
+      ? "Relais YourCut absent sur ce serveur : aucun outil yourcut.* ne peut dispatcher et l'appairage est impossible tant que le relais n'est pas branché."
+      : !deviceState.device_linked
+        ? "Aucun appareil lié : yourcut.pairing_start puis code saisi dans YourCut (connexion Quantum)."
+        : devicesOnline === 0
+          ? `Appareil lié mais hors ligne : les ${wired} outils du catalogue serveur ne dispatchent pas tant qu'il n'est pas en ligne (${announced.size}/${wired} actions annoncées).`
+          : `Appareil en ligne, ${announced.size}/${wired} actions annoncées ; approbations plan/enhanced sur l'appareil.`;
   switch (name) {
     case "yourcut.status":
-      return {
-        status: "ok", service: "yourcut",
-        wired_tools: Object.keys(YOURCUT_APPROVAL).length,
-        excluded_not_wired: [...YOURCUT_EXCLUDED_NOT_WIRED],
-        device_linked: deviceState.device_linked,
-        devices_count: deviceState.devices.length,
-        note: deviceState.device_linked
-          ? "Appareil lié : les 85 outils branchés dispatchent vers YourCut (approbations sur l'appareil)."
-          : "Aucun appareil lié : yourcut.pairing_start puis code saisi dans YourCut. Rendu timeline : yourcut.render_create (unique) ou render_batch_create (lot) ; audio pro SoundCraft : audio_session_*.",
-      };
+      return { status: relayAvailable && devicesOnline > 0 ? "ok" : "degraded",
+        service: "yourcut", excluded_not_wired: [...YOURCUT_EXCLUDED_NOT_WIRED],
+        ...stateFields, note: stateNote };
     case "yourcut.capabilities":
       return {
         tools_read: readTools, tools_write: writeTools,
         approval_levels: { ...YOURCUT_APPROVAL },
         excluded_not_wired: [...YOURCUT_EXCLUDED_NOT_WIRED],
-        hard_blocks: [
+        hard_blocks: [...new Set([
           "aucun shell, aucun dispatch brut (command_run/ui_*/shell refusés)",
           "communauté yourcut.* non branchée (backend non prouvé) ; voice_generate exige un hôte provisionné (refus typé sinon)",
-          "communauté yourcut.* non branchée (backend non prouvé)",
           "scope ≠ approbation : plan/enhanced approuvés sur l'appareil, jamais par l'IA",
           "médias et projets restent sur l'appareil lié, aucun envoi serveur par défaut",
-        ],
-        device_linked: deviceState.device_linked,
-        note: "85 outils branchés dispatchés vers l'appareil lié ; sans appareil, device_not_linked honnête.",
+        ])],
+        ...stateFields, note: stateNote,
       };
     case "yourcut.device_status":
-      return svc && ctx.subject ? deviceState
-        : { device_linked: false, devices: [], note: "Relais YourCut non branché sur ce serveur ou sujet absent." };
+      return { ...deviceState, ...stateFields, note: stateNote };
     case "yourcut.pairing_start":
-      return svc && ctx.subject ? svc.pairingStart(ctx.subject)
-        : { status: "device_not_linked", device_linked: false, note: "Relais YourCut non branché sur ce serveur : aucun code émis." };
+      return svc && ctx.subject ? callRelay(() => svc.pairingStart(ctx.subject))
+        : { status: "device_not_linked", device_linked: false, relay_available: false,
+            note: "Relais YourCut non branché sur ce serveur : aucun code émis, appairage impossible." };
     case "yourcut.pairing_status":
-      return svc && ctx.subject ? svc.pairingStatus(ctx.subject, args.pairing_id)
+      return svc && ctx.subject ? callRelay(() => svc.pairingStatus(ctx.subject, args.pairing_id))
         : { status: "unknown", pairing_id: args.pairing_id ?? null, device_id: null, note: "Relais YourCut non branché sur ce serveur." };
     case "yourcut.device_revoke":
       if (args.approved !== true) throw approvalRequiredError("yourcut.device_revoke");
-      return svc && ctx.subject ? svc.revokeDevice(ctx.subject, args.device_id)
+      return svc && ctx.subject ? callRelay(() => svc.revokeDevice(ctx.subject, args.device_id))
         : { revoked: false, status: "device_not_linked", device_linked: false, note: "Relais YourCut non branché : rien révoqué." };
     case "yourcut.command_status": {
-      const st = svc && ctx.subject ? await svc.commandStatus(ctx.subject, args.command_id)
+      const st = svc && ctx.subject
+        ? await callRelay(() => svc.commandStatus(ctx.subject, args.command_id))
         : { status: "unknown", command_id: args.command_id ?? null, tool: null, device_id: null, untrusted_content: true, note: "Relais YourCut non branché sur ce serveur." };
       return annotateRenderResult(st?.tool, st);
     }
@@ -2128,10 +2166,12 @@ async function runYourcutTool(name, args, ctx) {
         throw err;
       }
       if (!svc || !ctx.subject)
-        return { status: "device_not_linked", device_linked: false, tool: name,
-          note: "Relais YourCut non branché sur ce serveur ou aucun appareil lié : rien lu ni modifié. Appelle yourcut.pairing_start quand le serveur l'expose." };
-      return annotateRenderResult(name,
-        await svc.dispatch(ctx.subject, name, args, { waitMs: ctx.yourcutWaitMs ?? 20_000 }));
+        return { status: "device_not_linked", device_linked: false, relay_available: false, tool: name,
+          note: "Relais YourCut non branché sur ce serveur : rien lu ni modifié, appairage impossible tant que le relais n'est pas branché." };
+      // L2 : scopes effectifs de cette autorisation transportés au dispatch.
+      return annotateRenderResult(name, await callRelay(() =>
+        svc.dispatch(ctx.subject, name, args,
+          { waitMs: ctx.yourcutWaitMs ?? 20_000, grantedScopes: ctx.scopes ?? [] })));
   }
 }
 
@@ -2146,7 +2186,7 @@ function approvalRequiredError(toolName) {
 // explicitement au lieu de ressembler à un succès fidèle complet. Le
 // nombre exact de transitions vit sur l'appareil : inconnu côté serveur,
 // donc transitions_not_applied=true sans compte inventé.
-const RENDER_TOOLS = new Set(["yourcut.render_batch_create", "yourcut.export_preview"]);
+const RENDER_TOOLS = new Set(["yourcut.render_create", "yourcut.render_batch_create", "yourcut.template_render_create"]);
 function annotateRenderResult(toolName, result) {
   if (!RENDER_TOOLS.has(toolName) || !result || typeof result !== "object" || Array.isArray(result))
     return result;

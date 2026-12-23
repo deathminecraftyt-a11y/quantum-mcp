@@ -1,11 +1,11 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 39 : compositing multicouche/precomposition/imbrique/calques/fusion/animation image composite_multilayer_strength/precompose_strength/nested_composition_strength/layer_composite_strength/video_merge_strength/image_animation_strength, 2026-12-23)",
- "manifest_sha256": "sha256:a69af2d979110ac73cbc9d9ff2e9748a7c2644dc7085260d8b5157bffbf27be9",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (92 outils dispatch, fenetre L15 proxies/L16 multicam/L18 Lottie/lots libres, 2026-12-23)",
+ "manifest_sha256": "sha256:a824d7c56f619e2bd369a3d658977671000cd0e1f7c59a925f6225722373b881",
  "excluded_not_wired": [],
  "tools": [
   {
    "name": "yourcut.asset_import",
-   "description_fr": "Enregistre dans le projet un asset déjà déposé par l'utilisateur dans le registre confiné (CLI locale : yourcut import deposit), par asset_id, kind et sha256 exacts (jamais de chemin ni d'URL libre). Approbation renforcée par approval_request_id : premier appel = demande déposée avec les paramètres exacts validés (dépôt, kind et hash vérifiés avant), réappel après approbation humaine hors MCP = enregistrement unique (média copié dans le bundle, visible via asset_list). kind=police : refus typé, aucun sniff de police.",
+   "description_fr": "Enregistre dans le projet un asset déjà déposé par l'utilisateur dans le registre confiné (CLI locale : yourcut import deposit), par asset_id, kind et sha256 exacts (jamais de chemin ni d'URL libre). Approbation renforcée par approval_request_id : premier appel = demande déposée avec les paramètres exacts validés (dépôt, kind et hash vérifiés avant), réappel après approbation humaine hors MCP = enregistrement unique (média copié dans le bundle, visible via asset_list). Probe/décodage vérifiés dès le dépôt ; asset non décodable refusé typé asset_undecodable avant toute demande d'approbation ; ffprobe absent = signalé non bloquant. kind=police : refus typé, aucun sniff de police.",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
@@ -132,7 +132,7 @@
   },
   {
    "name": "yourcut.asset_probe",
-   "description_fr": "Probe mesuré à l'import (ffprobe : dimensions, fps, durée, codecs, canaux, rotation/orientation, frames, animé), présence locale et hash vérifié.",
+   "description_fr": "Probe mesuré au dépôt (à l'import pour les assets antérieurs ; ffprobe : dimensions, fps, durée, codecs, canaux, rotation/orientation, frames, animé), présence locale et hash vérifié.",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
@@ -190,6 +190,225 @@
        "boolean",
        "null"
       ]
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.asset_proxy_create",
+   "description_fr": "Crée le proxy de lecture d'un asset vidéo du projet (preset fermé proxy-540p = 960x540, transcode FFmpeg synchrone borné après approbation, publié dans le bundle par hash, relu par asset_proxy_status). Asset non vidéo/hors ligne/hash divergent = refus typé avant approbation. Rejeu même source+preset = already_created sans re-transcode. N'active pas le mode proxy (asset_proxy_toggle) et ne change jamais l'export, toujours en pleine résolution originale. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "preset": {
+      "type": "string",
+      "enum": [
+       "proxy-540p"
+      ]
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "preset": {
+      "type": "string"
+     },
+     "already_created": {
+      "type": "boolean"
+     },
+     "proxy": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.asset_proxy_status",
+   "description_fr": "État proxy d'un asset vidéo du projet : mode de lecture actif du projet (proxy|original), source réellement servie en lecture (source_used + raison de repli), proxy présent/périmé/en ligne (preset, dimensions, hash, jamais de chemin), original (hash, dimensions). Lecture seule ; l'export reste toujours en pleine résolution originale.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "mode_actif": {
+      "type": "string"
+     },
+     "source_used": {
+      "type": "string"
+     },
+     "proxy": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "original": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.asset_proxy_toggle",
+   "description_fr": "Bascule le mode de lecture du projet entre proxy (basse résolution pour les assets avec proxy non périmé) et original (pleine résolution). Bascule projet, pas par clip ; aucun fichier supprimé ; mode=proxy sans proxy utilisable = refus typé proxy_missing/proxy_stale nommant asset_proxy_create. L'export/rendu final reste toujours en pleine résolution originale, quel que soit le mode. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "proxy",
+       "original"
+      ]
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "mode",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "mode_actif": {
+      "type": "string"
+     },
+     "mode_precedent": {
+      "type": "string"
      }
     },
     "additionalProperties": true
@@ -334,7 +553,7 @@
   },
   {
    "name": "yourcut.audio_bounce_create",
-   "description_fr": "Bounce SoundCraft du mix ou des stems (wav/aiff/flac/mp3 — mp3 vague 13 : bounce moteur wav transcodé ffmpeg libmp3lame 320 kbps, bit_depth sans effet déclaré, loudness_preset shorts-youtube|podcast|broadcast-ebu-r128 = -14 LUFS Shorts/YouTube ; preset/normalize refusés en stems et ensemble, plage start_s/end_s <= 4 h), artefacts confinés publiés dans le bundle, measurements avec LUFS/true-peak moteur et verdict qa (pass/warn/fail/silent/unmeasured, BS.1770 ; fichier produit re-mesuré avant publication : qa.remeasured_file, qa.remeasured[], qa.comparison moteur vs re-mesure en mix). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "description_fr": "Bounce SoundCraft du mix ou des stems (wav/aiff/flac/mp3 — mp3 vague 13 : bounce moteur wav transcodé ffmpeg libmp3lame 320 kbps, bit_depth sans effet déclaré, loudness_preset shorts-youtube|podcast|broadcast-ebu-r128 = -14 LUFS Shorts/YouTube ; preset/normalize refusés en stems et ensemble, plage start_s/end_s <= 4 h), artefacts confinés publiés dans le bundle (artifacts[].file_name = « <session> - <piste>.<ext> » en stems, un par piste), measurements avec LUFS/true-peak moteur et verdict qa (pass/warn/fail/silent/unmeasured, BS.1770 ; fichier produit re-mesuré avant publication : qa.remeasured_file, qa.remeasured[], qa.comparison moteur vs re-mesure en mix). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
@@ -1067,7 +1286,7 @@
   },
   {
    "name": "yourcut.audio_session_get",
-   "description_fr": "Session audio SoundCraft du projet (pistes, clips, inserts, sends, tempo, marqueurs) ou exists=false. Lecture seule.",
+   "description_fr": "Session audio SoundCraft du projet (pistes, clips, inserts dont bypass relu, sends, pan par piste, tempo, marqueurs) ou exists=false. Relecture MIDI : midi_clip_id (id de clip instrument/midi retourné ici) ajoute midi_notes{clip_id,notes[],analysis}, include_time_ops=true ajoute time_ops (tempos, meters, selection). Lecture seule, session jamais modifiée.",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
@@ -1084,6 +1303,14 @@
       "minLength": 1,
       "maxLength": 128,
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "midi_clip_id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000
+     },
+     "include_time_ops": {
+      "type": "boolean"
      }
     },
     "required": [
@@ -1105,6 +1332,12 @@
      },
      "session": {
       "type": "object"
+     },
+     "midi_notes": {
+      "type": "object"
+     },
+     "time_ops": {
+      "type": "object"
      }
     },
     "additionalProperties": true
@@ -1112,7 +1345,7 @@
   },
   {
    "name": "yourcut.audio_session_update",
-   "description_fr": "Édition pro musique/son SoundCraft : lot ordonné d'opérations typées appliqué en une approbation. kinds: track_create{track_kind audio|aux|master|midi|instrument|vca|folder,name,format,instrument}, track_mix{track_id,volume_db,pan|pan_left+pan_right,mute,solo} (pan = balance stéréo/panner mono, pan_left/pan_right = panners explicites par canal, exclusifs de pan), track_input{track_id,input}, bus_create{name,format}, clip_import{asset_id,track_id,at_s}, clip_gain{clip_id,gain_db}, fade_create{clip_id,side in|out,length_samples,shape}, insert_create{track_id,slot,plugin_id,params}, insert_update{track_id,slot,params}, insert_delete{track_id,slot}, send_create{track_id,slot,bus,level_db,pre_fader}, send_update{track_id,slot,level_db}, automation_set{track_id,param,at_samples,value}, tempo_set{bpm,at_s}, marker_create{name,at_s}, midi_clip_create{track_id,start_samples,length_samples}, midi_note_create{clip_id,pitch,start_ticks,length_ticks,velocity,channel}, process_apply{process normalize|reverse|invert|gain|duplicate|time_stretch|pitch_shift|varispeed|speed_ramp|signal_generator|<plugin_id>,clip_id,params}, undo, redo, strip_update{track_id,volume_db,trim_db,pan,pan_index,mute,solo,solo_safe,phase_invert,automation_mode}, insert_bypass{track_id,slot,bypass}, insert_move{track_id,from_slot,to_slot}, send_delete{track_id,slot}, automation_write_range/automation_clear{track_id,lane,points}, automation_ducking, midi_notes_create{clip_id,notes[]}, midi_step_pattern_create, midi_note_edit, midi_notes_delete/move/velocity{clip_id,indices}, midi_quantize/transpose/velocity_change/duration_change/remove_duplicates/split_notes{clip_ids}, instrument_set/instrument_param_set/instrument_transfer, sampler_load{track_id,asset_id}, sampler_clear, meter_set, key_change_create, midi_import{asset_id}, ducking_automation_create{track_id,voice_track_id,amount_db}, midi_export{track_ids?} (artefact .mid confiné publié dans le bundle, id+sha256 dans artifacts, jamais de chemin de l'appelant). Ids piste/clip = ceux retournés par audio_session_get / engine_commands, jamais devinés. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "description_fr": "Édition pro musique/son SoundCraft : lot ordonné d'opérations typées appliqué en une approbation. kinds: track_create{track_kind audio|aux|master|midi|instrument|vca|folder,name,format,instrument}, track_mix{track_id,volume_db,pan|pan_left+pan_right,mute,solo} (pan = balance stéréo/panner mono, pan_left/pan_right = panners explicites par canal, exclusifs de pan), track_input{track_id,input}, bus_create{name,format}, clip_import{asset_id,track_id,at_s}, clip_gain{clip_id,gain_db}, fade_create{clip_id,side in|out,length_samples,shape}, insert_create{track_id,slot,plugin_id,params}, insert_update{track_id,slot,params}, insert_delete{track_id,slot}, send_create{track_id,slot,bus,level_db,pre_fader}, send_update{track_id,slot,level_db}, automation_set{track_id,param,at_samples,value}, tempo_set{bpm,at_s}, marker_create{name,at_s}, midi_clip_create{track_id,start_samples,length_samples}, midi_note_create{clip_id,pitch,start_ticks,length_ticks,velocity,channel}, process_apply{process normalize|reverse|invert|gain|duplicate|time_stretch|pitch_shift|varispeed|speed_ramp|signal_generator|<plugin_id>,clip_id,params}, undo, redo, strip_update{track_id,volume_db,trim_db,pan,pan_index,mute,solo,solo_safe,phase_invert,automation_mode} (pan sans pan_index = balance stéréo/panner mono comme track_mix ; pan_index = canal explicite), insert_bypass{track_id,slot,bypass}, insert_move{track_id,from_slot,to_slot}, send_delete{track_id,slot}, automation_write_range{track_id,lane,value,start_samples,end_samples}, automation_clear{track_id,lane,start_samples,end_samples}, automation_ducking, midi_notes_create{clip_id,notes[]}, midi_step_pattern_create, midi_note_edit, midi_notes_delete/move/velocity{clip_id,indices}, midi_quantize{clip_ids,grid|grid_ticks,strength,swing}, midi_transpose{clip_ids,semitones}, midi_velocity_change{clip_ids,set|add|scale|min+max}, midi_duration_change{clip_ids,set_ticks|add_ticks|scale|legato_gap_ticks}, midi_remove_duplicates{clip_ids}, midi_split_notes{clip_ids,pitch_from,pitch_to,action select|split}, instrument_set/instrument_param_set/instrument_transfer, sampler_load{track_id,asset_id}, sampler_clear, meter_set, key_change_create, midi_import{asset_id}, ducking_automation_create{track_id,voice_track_id,amount_db}, midi_export{track_ids?} (artefact .mid confiné publié dans le bundle, id+sha256 dans artifacts, jamais de chemin de l'appelant). Ids piste/clip = ceux retournés par audio_session_get / engine_commands, jamais devinés. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
@@ -1221,6 +1454,9 @@
          "type": "integer"
         },
         "start_samples": {
+         "type": "integer"
+        },
+        "end_samples": {
          "type": "integer"
         },
         "shape": {
@@ -1469,6 +1705,36 @@
         },
         "repeat": {
          "type": "integer"
+        },
+        "strength": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 100
+        },
+        "swing": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 100
+        },
+        "min": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 127
+        },
+        "max": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 127
+        },
+        "legato_gap_ticks": {
+         "type": "integer"
+        },
+        "action": {
+         "type": "string",
+         "enum": [
+          "select",
+          "split"
+         ]
         }
        },
        "required": [
@@ -1762,7 +2028,7 @@
   },
   {
    "name": "yourcut.captions_update",
-   "description_fr": "Crée/modifie (action=set : start_ms, end_ms, text) ou retire (action=remove) un sous-titre (caption.set/remove). Style optionnel fermé (vague 12) : font_family sans/serif/mono, font_size_px 12-200, text_color et background_color none/black/white nommés, position bottom/center/top, max_lines 1-4 + rewrap booléen (vague 13 : rewrap=true redécoupe le texte affiché en au plus max_lines lignes équilibrées, défaut 2, au burn-in et aux exports SRT/VTT/ASS, texte stocké inchangé) ; rendu au burn-in ASS et transporté par l'export ASS (export_interchange format=ass), absent = défauts. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Crée/modifie (action=set : start_ms, end_ms, text) ou retire (action=remove) un sous-titre (caption.set/remove). Style optionnel fermé (vague 12) : font_family sans/serif/mono, font_size_px 12-200, text_color et background_color none/black/white nommés, position bottom/center/top, style_preset fermé shorts-quantum/broadcast (L9 : le preset pose les défauts ASS du skill captions, tout champ de style explicite écrase le défaut correspondant ; shorts-quantum force majuscules et ancre 71,5 %, position ignoré), max_lines 1-4 + rewrap booléen (vague 13 : rewrap=true redécoupe le texte affiché en au plus max_lines lignes équilibrées, défaut 2, au burn-in et aux exports SRT/VTT/ASS, texte stocké inchangé) ; rendu au burn-in ASS et transporté par l'export ASS (export_interchange format=ass), absent = défauts. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -1853,6 +2119,13 @@
      },
      "rewrap": {
       "type": "boolean"
+     },
+     "style_preset": {
+      "type": "string",
+      "enum": [
+       "broadcast",
+       "shorts-quantum"
+      ]
      },
      "plan_id": {
       "type": "string",
@@ -5564,7 +5837,7 @@
   },
   {
    "name": "yourcut.interchange_import",
-   "description_fr": "Importe un fichier d'échange confiné à la racine locale (OTIO JSON, EDL CMX 3600 ou FCPXML, parseurs bornés) en timeline JSON normalisée publiée comme artefact du bundle, avec pertes explicites. apply=false (défaut) : artefact seulement, timeline du projet inchangée. apply=true : la timeline importée est ajoutée comme NOUVELLE timeline du projet (révision +1, timeline existante intacte) sous la même approbation renforcée portant sur apply=true ; chaque média doit correspondre à un asset existant du bundle (id, chemin ou nom de fichier, correspondance unique), sinon refus typé avant approbation, rien n'est appliqué. Captions importées non appliquées (perte déclarée). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "description_fr": "Importe un fichier d'échange confiné à la racine locale (OTIO JSON, EDL CMX 3600 ou FCPXML, parseurs bornés) en timeline JSON normalisée publiée comme artefact du bundle, avec pertes explicites. apply=false (défaut) : artefact seulement, timeline du projet inchangée. apply=true : la timeline importée est ajoutée comme NOUVELLE timeline du projet (révision +1, timeline existante intacte) sous la même approbation renforcée portant sur apply=true ; chaque média doit correspondre à un asset existant du bundle (id, chemin ou nom de fichier, correspondance unique), sinon refus typé avant approbation, rien n'est appliqué. Captions importées non appliquées (perte déclarée). AAF/OMF binaire (CFB) reconnu et refusé typé (interchange_binary_unsupported), aucun clip importé : import AAF non branché. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
@@ -5892,7 +6165,10 @@
       "enum": [
        "linear",
        "hold",
-       "bezier"
+       "bezier",
+       "ease_in",
+       "ease_out",
+       "ease_in_out"
       ]
      },
      "plan_id": {
@@ -5923,6 +6199,124 @@
      "value",
      "plan_id",
      "plan_hash",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.lottie_export",
+   "description_fr": "Exporte une composition du projet EffectCraft du bundle en Lottie JSON (format=json) ou dotLottie (format=lottie) dans exports/ via le moteur réel file.exportLottie ; comp_id opaque de lottie_import, absent = composition active. Approbation renforcée par approval_request_id. Retourne export_id, format, bytes, sha256 et warnings (pertes non exprimables), jamais de chemin ni de contenu, jamais d'écrasement.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "comp_id": {
+      "type": "string",
+      "pattern": "^comp_[0-9]{1,18}$"
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "json",
+       "lottie"
+      ]
+     },
+     "include_expressions": {
+      "type": "boolean"
+     },
+     "text_as_shapes": {
+      "type": "boolean"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "format",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.lottie_import",
+   "description_fr": "Importe une animation Lottie (.json ou .lottie dotLottie) déjà déposée par l'utilisateur (CLI locale : yourcut import deposit --kind lottie, contenu sondé), par asset_id et sha256 exacts (jamais de chemin ni d'URL libre), dans le projet EffectCraft du bundle via le moteur réel file.importLottie. Approbation renforcée par approval_request_id : premier appel = demande déposée après validation complète (dépôt, kind, hash, moteur présent), réappel après approbation humaine = import unique. Retourne comp_id opaque, items_count et warnings moteur. Le rendu timeline de la comp n'est pas promis.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "asset_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+     },
+     "sha256": {
+      "type": "string",
+      "pattern": "^(sha256:)?[0-9a-f]{64}$"
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id",
+     "sha256",
      "expected_revision",
      "idempotency_key"
     ],
@@ -6120,6 +6514,198 @@
       "type": "array"
      },
      "total": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.multicam_create",
+   "description_fr": "Crée une timeline multicam synchronisée depuis 2 à 9 assets vidéo du projet (angle 0 = référence) : method=audio mesure l'offset de chaque angle par corrélation d'enveloppe RMS du son commun (mesurée sur les 120 premières secondes, décalage ±30 s max, précision ±25 ms, score de fiabilité renvoyé, sync non fiable = refus typé), method=in suppose les angles déjà alignés au début. cuts=[{angle, at_ms}] pose les changements d'angle (first_angle au départ) ; le résultat est une NOUVELLE timeline aplatie V1 rendable par render_create (source_in synchronisés), structure conservée et relisible par multicam_get. audio_mode=switch : le son suit l'angle actif ; camera1 : son continu de l'angle 0 (V1 à -60 dB, borne du modèle, pas un silence exact). Ce n'est pas une structure multicam FilmCraft : coupes figées à la création, refaire l'appel pour changer d'angles. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts (sync déjà mesurée, refus avant demande si non fiable), réappel après approbation humaine hors MCP = exécution unique, révision +1.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "asset_ids": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 9,
+      "items": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 128,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+      }
+     },
+     "method": {
+      "type": "string",
+      "enum": [
+       "audio",
+       "in"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+     },
+     "first_angle": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8
+     },
+     "cuts": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+       "type": "object",
+       "properties": {
+        "angle": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 8
+        },
+        "at_ms": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 86400000
+        }
+       },
+       "required": [
+        "angle",
+        "at_ms"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "duration_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400000
+     },
+     "audio_mode": {
+      "type": "string",
+      "enum": [
+       "switch",
+       "camera1"
+      ]
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_ids",
+     "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "timeline_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "result_revision": {
+      "type": "integer"
+     },
+     "clip_count": {
+      "type": "integer"
+     },
+     "multicam": {
+      "type": "object"
+     }
+    },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.multicam_get",
+   "description_fr": "Relit la structure multicam d'une timeline créée par multicam_create : angles (asset, lag_ms mesuré, source_in_ms, score de sync), segments/coupes, durée, mode audio ; at_ms optionnel renvoie l'angle actif à cet instant. Timeline sans multicam = multicam_not_found typé.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "timeline_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "at_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+     }
+    },
+    "required": [
+     "project_id",
+     "timeline_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
+     },
+     "multicam": {
+      "type": "object"
+     },
+     "active_angle": {
       "type": "integer"
      }
     },
@@ -6433,6 +7019,13 @@
              "type": "integer",
              "minimum": 12,
              "maximum": 200
+            },
+            "style_preset": {
+             "type": "string",
+             "enum": [
+              "broadcast",
+              "shorts-quantum"
+             ]
             },
             "text_color": {
              "type": "string",
@@ -7921,7 +8514,10 @@
              "enum": [
               "linear",
               "hold",
-              "bezier"
+              "bezier",
+              "ease_in",
+              "ease_out",
+              "ease_in_out"
              ]
             }
            },
@@ -8114,7 +8710,7 @@
             "font_size_px": {
              "type": "integer",
              "minimum": 12,
-             "maximum": 200
+             "maximum": 160
             },
             "font_weight": {
              "type": "string",
@@ -10991,6 +11587,13 @@
              "minimum": 12,
              "maximum": 200
             },
+            "style_preset": {
+             "type": "string",
+             "enum": [
+              "broadcast",
+              "shorts-quantum"
+             ]
+            },
             "text_color": {
              "type": "string",
              "enum": [
@@ -12478,7 +13081,10 @@
              "enum": [
               "linear",
               "hold",
-              "bezier"
+              "bezier",
+              "ease_in",
+              "ease_out",
+              "ease_in_out"
              ]
             }
            },
@@ -12671,7 +13277,7 @@
             "font_size_px": {
              "type": "integer",
              "minimum": 12,
-             "maximum": 200
+             "maximum": 160
             },
             "font_weight": {
              "type": "string",
@@ -12853,7 +13459,7 @@
   },
   {
    "name": "yourcut.timeline_get",
-   "description_fr": "Timeline d'un projet : pistes, clips en ticks, transitions, effets et textes du montage (relecture complète avant rendu), paginés par limit, totaux par section.",
+   "description_fr": "Timeline d'un projet : pistes, clips en ticks, transitions, effets et textes du montage (relecture complète avant rendu), paginés par limit+offset (next_offset principal jusqu'à épuisement de toutes les sections, *_next_offset par section, vérifier revision entre pages), effets en ordre timeline puis empilement, totaux par section.",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
@@ -12878,6 +13484,11 @@
       "minimum": 1,
       "maximum": 200,
       "default": 100
+     },
+     "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
      }
     },
     "required": [
@@ -12901,6 +13512,15 @@
      "truncated": {
       "type": "boolean"
      },
+     "offset": {
+      "type": "integer"
+     },
+     "next_offset": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
      "timeline_id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
@@ -12923,6 +13543,12 @@
      "transitions_truncated": {
       "type": "boolean"
      },
+     "transitions_next_offset": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
      "effects": {
       "type": "array"
      },
@@ -12932,6 +13558,12 @@
      "effects_truncated": {
       "type": "boolean"
      },
+     "effects_next_offset": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
      "texts": {
       "type": "array"
      },
@@ -12940,6 +13572,12 @@
      },
      "texts_truncated": {
       "type": "boolean"
+     },
+     "texts_next_offset": {
+      "type": [
+       "integer",
+       "null"
+      ]
      }
     },
     "additionalProperties": true

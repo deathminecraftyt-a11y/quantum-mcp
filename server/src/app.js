@@ -186,7 +186,7 @@ export function createApp(options = {}) {
   const searchCommunityFor = (base) => store ? createSearchCommunityBackend({ store, now, publicBase: base }) : null;
   // Relais appareil YourCut (phase B) : seulement drapeau allumé.
   const yourcutDeviceFor = (base) => store && yourcutAccount
-    ? createYourcutDeviceService({ store, now, baseUrl: base }) : null;
+    ? createYourcutDeviceService({ store, now, baseUrl: base, subjectPepper: secretOk ? secret : null }) : null;
 
   // Liaison Wiki-AI : fail-closed. Le service n'existe que si l'inspection
   // complète passe (Upstash + clé dédiée distincte + compte dédié). Le mot
@@ -1853,6 +1853,12 @@ export function createApp(options = {}) {
           }
           if (path === "/yourcut/device/revoke") {
             return withCors(json(base, 200, await svc.revokeSelf(device)));
+          }
+          if (path === "/yourcut/device/subject-hash") {
+            // L2 : jeton d'appareil authentifié ci-dessus (même auth que
+            // poll/revoke, même bucket rate-limit) ; hash du seul compte
+            // propriétaire de cet appareil, jamais un autre.
+            return withCors(json(base, 200, await svc.subjectHash(device)));
           }
           return relayError(404, "not_found", "Introuvable");
         } catch (err) {

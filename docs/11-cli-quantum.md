@@ -20,7 +20,8 @@ commande libre**.
 ## Ce qui est livré (réel, testé)
 - `cli.catalog` {project?} — commandes `quantum <projet> <commande>` de
   **chaque projet** (chat 22, wiki 32, search 39, hub, releases, ecosystem, cli,
-  yourcut 90 activés par défaut, kill-switch serveur =0),
+  yourcut 99 activés par défaut, kill-switch serveur =0 ; 206 outils au
+  total, 204 commandes dispatchables via `cli.run`, 105 sans YourCut),
   dérivées automatiquement du registre d'outils MCP, **filtrées par scopes**.
 - `cli.run` {command, arguments} — dispatch d'**une** commande de l'allowlist
   vers son handler MCP existant : parse strict (aucun métacaractère shell),
@@ -34,8 +35,14 @@ commande libre**.
   re-contrôlé, approbations inchangées, récursion interdite). Registre
   YourCut communauté `quantum yourcut community …` **non branché**
   (backend non prouvé) : absent du catalogue, `cli_command_unknown`.
-- YourCut montage (phase B, guide v1.22.0) : `quantum yourcut <commande>`
-  pour les 92 outils (7 méta + 85 branchés), mêmes garde-fous, seulement
+- YourCut montage (phase B, guide v1.22.0, compteurs guide v1.52.0) :
+  `quantum yourcut <commande>` pour les 99 outils `yourcut.*` (7 méta +
+  92 montage dispatch branchés, dont les 7 récents
+  `asset_proxy_create|asset_proxy_status|asset_proxy_toggle`,
+  `multicam_create|multicam_get`, `lottie_import|lottie_export` :
+  lecture sans approbation pour `asset_proxy_status`/`multicam_get`,
+  écriture en approbation renforcée pour les 5 autres), mêmes
+  garde-fous, seulement
   si la surface est activée (défaut, kill-switch =0) et le scope
   `quantum:yourcut:*` accordé ; kill-switch =0, catalogue et `cli.run`
   les masquent/refusent. Catalogue hors ligne : visibles par défaut,

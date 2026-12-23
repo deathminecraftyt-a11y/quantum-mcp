@@ -74,7 +74,7 @@ test("guide: 16 spaces = WIKI_SPACES, skills inclus, version bumpée", () => {
   assert.deepEqual(
     toolByName("wiki.space_read").inputSchema.properties.space.enum,
     WIKI_SPACES.map((s) => s.id));
-  assert.equal(GUIDE_VERSION, "1.51.0");
+  assert.equal(GUIDE_VERSION, "1.52.0");
   assert.match(JSON.stringify(GUIDE.workflows.yourcut_montage),
     /render_create \(rendu unique\)/);
   assert.match(JSON.stringify(GUIDE.workflows.yourcut_montage),
@@ -90,7 +90,7 @@ test("rendu: descriptions canoniques, transitions_not_applied signalé", async (
   }
   assert.match(toolByName("yourcut.render_batch_create").description,
     /transitions_not_applied/);
-  const ctx = { subject: "u1", clientApproval: { source: "mcp_elicitation", decision: "accept_once" },
+  const ctx = { subject: "u1", scopes: ["quantum:yourcut:write"], clientApproval: { source: "mcp_elicitation", decision: "accept_once" },
     yourcutDevice: {
       deviceStatus: async () => ({ device_linked: true, devices: [{ device_id: "d1" }] }),
       dispatch: async () => ({ status: "pending", command_id: "cmd-1" }),
