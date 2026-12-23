@@ -35,7 +35,7 @@ commande libre**.
   YourCut communauté `quantum yourcut community …` **non branché**
   (backend non prouvé) : absent du catalogue, `cli_command_unknown`.
 - YourCut montage (phase B, guide v1.22.0) : `quantum yourcut <commande>`
-  pour les 90 outils (7 méta + 83 branchés), mêmes garde-fous, seulement
+  pour les 92 outils (7 méta + 85 branchés), mêmes garde-fous, seulement
   si la surface est activée (défaut, kill-switch =0) et le scope
   `quantum:yourcut:*` accordé ; kill-switch =0, catalogue et `cli.run`
   les masquent/refusent. Catalogue hors ligne : visibles par défaut,

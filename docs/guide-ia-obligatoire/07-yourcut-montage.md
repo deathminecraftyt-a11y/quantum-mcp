@@ -1,11 +1,11 @@
-# 07 — YourCut AI montage (guide v1.24.0)
+# 07 — YourCut AI montage (guide v1.25.0)
 
 Surface **activée par défaut** (feu vert Nlox 2026-12-22 ; kill-switch
 serveur `QUANTUM_YOURCUT_ACCOUNT=0`) : si `tools/list` n'expose aucun
 `yourcut.*`, le scope `quantum:yourcut:read|write` n'est pas accordé
 ou le kill-switch est posé — ne la promets pas. `tools/list` fait foi.
 
-7 outils méta + 83 outils de montage **branchés** dispatchés vers
+7 outils méta + 85 outils de montage **branchés** dispatchés vers
 l'appareil YourCut lié au compte Quantum (relais sortant poll/result,
 projets et médias sur l'appareil). Sans appareil lié :
 `status=device_not_linked`, rien lu ni modifié, rien inventé.
@@ -69,6 +69,8 @@ Dispatch `pending` : suivre `yourcut.command_status`, jamais redispatched.
 - `yourcut.render_estimate_size` — Estimation de taille d'export depuis le débit du preset (duration_ms ou project_id, exactement un des deux).
 - `yourcut.render_estimate_time` — Intervalle de temps de rendu estimé, modèle non calibré déclaré (duration_ms ou project_id, exactement un).
 - `yourcut.render_status` — État des rendus connus du bundle (aucun rendu lancé).
+- `yourcut.text_get` — Un titre à l'écran par text_id (même lecture typée validée rendu que text_list) ; absent = text_not_found typé, jamais un null muet.
+- `yourcut.text_list` — Titres à l'écran du projet (section texts du bundle), lecture typée validée par le parseur de rendu (title_render) : id, piste, start/end ms, texte, position, template, reveal. Filtres track_id/position, pagination limit/truncated. Liste vide = total 0 honnête. Écriture par text_update (plan approuvé).
 - `yourcut.template_list` — Catalogue réel des templates motion Quantum (validé).
 - `yourcut.timeline_get` — Timeline d'un projet : pistes et clips en ticks, paginés.
 - `yourcut.transition_catalog` — Catalogue des transitions (bundle si présent, sinon intégré).

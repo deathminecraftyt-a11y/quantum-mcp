@@ -10,7 +10,7 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
 
 ## Ce qui est codé
 
-- **83 outils de montage branchés** (miroir du manifeste YourCut-ai
+- **85 outils de montage branchés** (miroir du manifeste YourCut-ai
   `docs/mcp-quantum/manifeste.json`, statut `branche`, + specs
   `yourcut/mcp/server.py`) dans `server/data/yourcut-tools.json`,
   exposés par `server/src/yourcut-tools.js` avec leurs schémas
@@ -28,7 +28,7 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
   `yourcut/mcp/relay.py`) : appairage par code usage unique 10 min
   (`POST /yourcut/pair/claim`), poll/result/revoke authentifiés par
   jeton d'appareil hashé serveur, capacités annoncées intersectées
-  avec les 83 actions (brut shell/command_run jamais dispatché), file par appareil, résultat borné 8 Mio, erreur
+  avec les 85 actions (brut shell/command_run jamais dispatché), file par appareil, résultat borné 8 Mio, erreur
   appareil assainie (allowlist `approval_request_id`, niveau, action,
   scope manquant, champs). Un compte ne voit que ses appareils et
   commandes (refus sans oracle, vecteur 12).
@@ -47,7 +47,7 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
   serveur et dans le catalogue hors ligne sans
   le défaut local (kill-switch `QUANTUM_YOURCUT_ACCOUNT=0` pour masquer). `quantum yourcut community …`
   reste inconnu.
-- **Guide v1.24.0** (`ecosystem.guide`/parité/docs
+- **Guide v1.25.0** (`ecosystem.guide`/parité/docs
   `guide-ia-obligatoire/07-yourcut-montage.md`) : commandes, parité,
   un exemple valide par outil, workflow montage, approbations,
   erreurs — parité testée diff = ∅. Texte conditionnel honnête :
@@ -55,7 +55,7 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
 
 ## Preuves (branche)
 
-`server/test/yourcut-tools.test.js` : registre 83+7, communauté absente,
+`server/test/yourcut-tools.test.js` : registre 85+7, communauté absente,
 scopes/approbations miroir, kill-switch =0 (0 outil même full,
 endpoints 404), drapeau allumé (lecture/write filtrés par scope,
 appel write en read refusé), appairage claim→poll→result bout-en-bout

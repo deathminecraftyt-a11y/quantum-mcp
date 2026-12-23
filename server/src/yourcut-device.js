@@ -8,7 +8,7 @@
 //   POST /yourcut/device/revoke {device_id} + Bearer appareil
 // Sortant uniquement côté appareil ; jeton d'appareil hashé serveur,
 // jamais journalisé ni rendu à l'IA. Capacités annoncées intersectées
-// avec les 83 actions branchées : tout brut
+// avec les 85 actions branchées : tout brut
 // (shell/command_run/…) ne sont jamais dispatchés, même si l'appareil
 // les annonce. Un compte ne voit/dispatch que ses propres appareils
 // et commandes (refus sans oracle). Approbation plan/hash/révision :
@@ -44,7 +44,7 @@ const normalizeCode = (code) => String(code ?? "").toUpperCase().replace(/[^A-Z0
 const bounded = (value, max) => String(value ?? "").slice(0, max);
 
 /**
- * Capacités sûres : intersection avec les 83 actions branchées.
+ * Capacités sûres : intersection avec les 85 actions branchées.
  * Tolère le préfixe d'outil (`yourcut.project_list`, forme que le client
  * web annonce naturellement) et les espaces, puis normalise en noms nus :
  * l'allowlist reste stricte, un exclu préfixé (`yourcut.community_catalog`)

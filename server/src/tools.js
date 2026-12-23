@@ -396,7 +396,7 @@ function communityToolDefs() {
 TOOLS.push(...communityToolDefs());
 
 // YourCut (phase B, yourcut-tools.js) : 7 outils méta (statut/capacités/
-// appairage) + 83 outils branchés dispatchés vers l'appareil lié.
+// appairage) + 85 outils branchés dispatchés vers l'appareil lié.
 // Présents dans le registre, mais app.js ne les liste/appelle que si le
 // surface activée par défaut (kill-switch =0 ;
 // défaut) ; cli.catalog/cli.run appliquent le même garde via ctx.
@@ -429,8 +429,8 @@ TOOLS.push(...yourcutToolDefs());
     "passer par l'outil dédié approuvé (render_create)",
     "passer par l'outil dédié approuvé yourcut.render_create (ou render_batch_create pour un lot)");
   patchDesc("yourcut.render_batch_create",
-    "Lot de rendus (1 à 8 presets du catalogue fermé, mêmes paramètres que render_create par item)",
-    "yourcut.render_batch_create : lot de rendus (1 à 8 presets du catalogue fermé) ; rendu unique = yourcut.render_create. Attention : le rendu local n'applique pas encore les transitions, le résultat porte transitions_not_applied. Jobs");
+    "Lot de rendus (1 à 8 presets du catalogue fermé ou utilisateur user-* de preset_create, mêmes paramètres que render_create par item)",
+    "yourcut.render_batch_create : lot de rendus (1 à 8 presets du catalogue fermé ou utilisateur user-* de preset_create) ; rendu unique = yourcut.render_create. Attention : le rendu local n'applique pas encore les transitions, le résultat porte transitions_not_applied. Jobs");
 }
 
 // Schémas de sortie détaillés, défauts réels et exemples de propriétés
@@ -2085,7 +2085,7 @@ async function runYourcutTool(name, args, ctx) {
         device_linked: deviceState.device_linked,
         devices_count: deviceState.devices.length,
         note: deviceState.device_linked
-          ? "Appareil lié : les 83 outils branchés dispatchent vers YourCut (approbations sur l'appareil)."
+          ? "Appareil lié : les 85 outils branchés dispatchent vers YourCut (approbations sur l'appareil)."
           : "Aucun appareil lié : yourcut.pairing_start puis code saisi dans YourCut. Rendu timeline : yourcut.render_create (unique) ou render_batch_create (lot) ; audio pro SoundCraft : audio_session_*.",
       };
     case "yourcut.capabilities":
@@ -2101,7 +2101,7 @@ async function runYourcutTool(name, args, ctx) {
           "médias et projets restent sur l'appareil lié, aucun envoi serveur par défaut",
         ],
         device_linked: deviceState.device_linked,
-        note: "83 outils branchés dispatchés vers l'appareil lié ; sans appareil, device_not_linked honnête.",
+        note: "85 outils branchés dispatchés vers l'appareil lié ; sans appareil, device_not_linked honnête.",
       };
     case "yourcut.device_status":
       return svc && ctx.subject ? deviceState
