@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 9 : midi_export confiné, re-mesure bounce, reveal texte, publish render_*, 2026-12-23)",
- "manifest_sha256": "sha256:dbfd6b4540e59f1c086cd510a2ec1c060d06e8cf8d258f9b64c46d486be25835",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 12 : flip/sharpen/vignette, style captions, export ASS, thumbnail jpeg/gif, chapitres publish, 2026-12-23)",
+ "manifest_sha256": "sha256:705277ede2b1074a5014f0d6fe7156621b77092fcb759df7f4311e8f8af8471d",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -966,11 +966,11 @@
      "plugins": {
       "type": "array"
      },
-     "total": {
-      "type": "integer"
-     },
      "aliases": {
       "type": "object"
+     },
+     "total": {
+      "type": "integer"
      }
     },
     "additionalProperties": true
@@ -1756,7 +1756,7 @@
   },
   {
    "name": "yourcut.captions_update",
-   "description_fr": "Crée/modifie (action=set : start_ms, end_ms, text) ou retire (action=remove) un sous-titre (caption.set/remove). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Crée/modifie (action=set : start_ms, end_ms, text) ou retire (action=remove) un sous-titre (caption.set/remove). Style optionnel fermé (vague 12) : font_family sans/serif/mono, font_size_px 12-200, text_color et background_color none/black/white nommés, position bottom/center/top ; rendu au burn-in ASS et transporté par l'export ASS (export_interchange format=ass), absent = défauts. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -1797,6 +1797,48 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 500
+     },
+     "font_family": {
+      "type": "string",
+      "enum": [
+       "mono",
+       "sans",
+       "serif"
+      ]
+     },
+     "font_size_px": {
+      "type": "integer",
+      "minimum": 12,
+      "maximum": 200
+     },
+     "text_color": {
+      "type": "string",
+      "enum": [
+       "black",
+       "blue",
+       "cyan",
+       "green",
+       "magenta",
+       "red",
+       "white",
+       "yellow"
+      ]
+     },
+     "background_color": {
+      "type": "string",
+      "enum": [
+       "black",
+       "none",
+       "white"
+      ]
+     },
+     "position": {
+      "type": "string",
+      "enum": [
+       "bottom",
+       "center",
+       "top"
+      ]
      },
      "plan_id": {
       "type": "string",
@@ -2449,6 +2491,8 @@
        "fade_in",
        "fade_out",
        "flash",
+       "flip_horizontal",
+       "flip_vertical",
        "loudness_normalize",
        "opacity",
        "punch_zoom",
@@ -2457,8 +2501,10 @@
        "saturation",
        "scale_position",
        "shake",
+       "sharpen",
        "subject_track",
        "velocity_curve",
+       "vignette",
        "whip",
        "zoom"
       ]
@@ -2740,6 +2786,18 @@
       "multipleOf": 0.001,
       "minimum": -40.0,
       "maximum": -6.0
+     },
+     "sharpen_amount": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 2.0
+     },
+     "vignette_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
      },
      "plan_id": {
       "type": "string",
@@ -2874,6 +2932,8 @@
        "fade_in",
        "fade_out",
        "flash",
+       "flip_horizontal",
+       "flip_vertical",
        "loudness_normalize",
        "opacity",
        "punch_zoom",
@@ -2882,8 +2942,10 @@
        "saturation",
        "scale_position",
        "shake",
+       "sharpen",
        "subject_track",
        "velocity_curve",
+       "vignette",
        "whip",
        "zoom"
       ]
@@ -3166,6 +3228,18 @@
       "minimum": -40.0,
       "maximum": -6.0
      },
+     "sharpen_amount": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 2.0
+     },
+     "vignette_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
      "plan_id": {
       "type": "string",
       "minLength": 1,
@@ -3205,7 +3279,7 @@
   },
   {
    "name": "yourcut.export_interchange",
-   "description_fr": "Exporte un fichier d'échange (OTIO/EDL/FCPXML/SRT/VTT) dans le bundle (exports/), avec rapport de pertes obligatoire dans le résultat (id + hash, jamais de chemin ni de contenu). Approbation renforcée par approval_request_id, comme render_create.",
+   "description_fr": "Exporte un fichier d'échange (OTIO/EDL/FCPXML/SRT/VTT/ASS) dans le bundle (exports/), avec rapport de pertes obligatoire dans le résultat (id + hash, jamais de chemin ni de contenu). ASS transporte le style fermé des sous-titres (captions_update) ; SRT/VTT texte seul. Approbation renforcée par approval_request_id, comme render_create.",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
@@ -3228,7 +3302,8 @@
        "edl",
        "fcpxml",
        "srt",
-       "vtt"
+       "vtt",
+       "ass"
       ]
      },
      "timeline_id": {
@@ -4361,6 +4436,48 @@
              "type": "string",
              "minLength": 1,
              "maxLength": 500
+            },
+            "font_family": {
+             "type": "string",
+             "enum": [
+              "mono",
+              "sans",
+              "serif"
+             ]
+            },
+            "font_size_px": {
+             "type": "integer",
+             "minimum": 12,
+             "maximum": 200
+            },
+            "text_color": {
+             "type": "string",
+             "enum": [
+              "black",
+              "blue",
+              "cyan",
+              "green",
+              "magenta",
+              "red",
+              "white",
+              "yellow"
+             ]
+            },
+            "background_color": {
+             "type": "string",
+             "enum": [
+              "black",
+              "none",
+              "white"
+             ]
+            },
+            "position": {
+             "type": "string",
+             "enum": [
+              "bottom",
+              "center",
+              "top"
+             ]
             }
            },
            "required": [
@@ -4684,6 +4801,8 @@
               "fade_in",
               "fade_out",
               "flash",
+              "flip_horizontal",
+              "flip_vertical",
               "loudness_normalize",
               "opacity",
               "punch_zoom",
@@ -4692,8 +4811,10 @@
               "saturation",
               "scale_position",
               "shake",
+              "sharpen",
               "subject_track",
               "velocity_curve",
+              "vignette",
               "whip",
               "zoom"
              ]
@@ -4930,6 +5051,16 @@
              "type": "number",
              "minimum": -40,
              "maximum": -6
+            },
+            "sharpen_amount": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 2
+            },
+            "vignette_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
             }
            },
            "required": [
@@ -6176,7 +6307,7 @@
   },
   {
    "name": "yourcut.publish_metadata_generate",
-   "description_fr": "Génère des métadonnées de publication (titres, description, hashtags) par gabarit déterministe depuis le projet (nom, durée, captions) et topic/keywords fournis, artefact JSON du bundle. Aucune plateforme contactée, aucune IA revendiquée : texte à relire avant publish_create (paquet local, aucun envoi). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "description_fr": "Génère des métadonnées de publication (titres, description, hashtags, chapitres dérivés des clips de la timeline au format MM:SS Titre dans la description) par gabarit déterministe depuis le projet (nom, durée, captions) et topic/keywords fournis, artefact JSON du bundle. Aucune plateforme contactée, aucune IA revendiquée : texte à relire avant publish_create (paquet local, aucun envoi). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
@@ -7709,7 +7840,7 @@
   },
   {
    "name": "yourcut.thumbnail_generate",
-   "description_fr": "Miniature PNG extraite d'un asset vidéo du projet à at_ms (moteur previews du dépôt, largeur bornée), publiée dans le bundle avec id + sha256. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "description_fr": "Miniature extraite d'un asset vidéo du projet à at_ms (largeur bornée), publiée dans le bundle avec id + sha256. format png (défaut, moteur previews), jpeg (image fixe) ou gif (GIF animé depuis at_ms, duration_ms 100-10000 défaut 2000, fps 1-30 défaut 12, palette ffmpeg) — vague 12. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
@@ -7742,6 +7873,24 @@
       "type": "integer",
       "minimum": 90,
       "maximum": 2160
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "png",
+       "jpeg",
+       "gif"
+      ]
+     },
+     "duration_ms": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 10000
+     },
+     "fps": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30
      },
      "expected_revision": {
       "type": "integer",
@@ -7904,6 +8053,48 @@
              "type": "string",
              "minLength": 1,
              "maxLength": 500
+            },
+            "font_family": {
+             "type": "string",
+             "enum": [
+              "mono",
+              "sans",
+              "serif"
+             ]
+            },
+            "font_size_px": {
+             "type": "integer",
+             "minimum": 12,
+             "maximum": 200
+            },
+            "text_color": {
+             "type": "string",
+             "enum": [
+              "black",
+              "blue",
+              "cyan",
+              "green",
+              "magenta",
+              "red",
+              "white",
+              "yellow"
+             ]
+            },
+            "background_color": {
+             "type": "string",
+             "enum": [
+              "black",
+              "none",
+              "white"
+             ]
+            },
+            "position": {
+             "type": "string",
+             "enum": [
+              "bottom",
+              "center",
+              "top"
+             ]
             }
            },
            "required": [
@@ -8227,6 +8418,8 @@
               "fade_in",
               "fade_out",
               "flash",
+              "flip_horizontal",
+              "flip_vertical",
               "loudness_normalize",
               "opacity",
               "punch_zoom",
@@ -8235,8 +8428,10 @@
               "saturation",
               "scale_position",
               "shake",
+              "sharpen",
               "subject_track",
               "velocity_curve",
+              "vignette",
               "whip",
               "zoom"
              ]
@@ -8473,6 +8668,16 @@
              "type": "number",
              "minimum": -40,
              "maximum": -6
+            },
+            "sharpen_amount": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 2
+            },
+            "vignette_strength": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
             }
            },
            "required": [
