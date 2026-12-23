@@ -47,7 +47,7 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
   serveur et dans le catalogue hors ligne sans
   le défaut local (kill-switch `QUANTUM_YOURCUT_ACCOUNT=0` pour masquer). `quantum yourcut community …`
   reste inconnu.
-- **Guide v1.44.0** (`ecosystem.guide`/parité/docs
+- **Guide v1.45.0** (`ecosystem.guide`/parité/docs
   `guide-ia-obligatoire/07-yourcut-montage.md`) : commandes, parité,
   un exemple valide par outil, workflow montage, approbations,
   erreurs — parité testée diff = ∅. Texte conditionnel honnête :
