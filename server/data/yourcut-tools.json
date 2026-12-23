@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 14 : preset_create bitrate_mode vbr/cbr + passes 1/2 multipasse x264 + audio eac3, 2026-12-23)",
- "manifest_sha256": "sha256:47ce14910b23e91d93028fa0ad1b18ca2bb2fc8bfba06b017c22d64d347a1d8c",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 15/17 : color_update vibrance/shadows/midtones/highlights -1..1, import PSD/SVG, 2026-12-23)",
+ "manifest_sha256": "sha256:feab9ddcb80a9f214c77892e613b0796ea7bd915382df140c41f98e314f519ac",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -2360,7 +2360,7 @@
   },
   {
    "name": "yourcut.color_update",
-   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -2424,6 +2424,30 @@
       "multipleOf": 0.001,
       "minimum": 0.1,
       "maximum": 3.0
+     },
+     "vibrance": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "shadows": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "midtones": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "highlights": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
      },
      "plan_id": {
       "type": "string",
@@ -2669,6 +2693,30 @@
       "multipleOf": 0.001,
       "minimum": 0.1,
       "maximum": 3.0
+     },
+     "vibrance": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "shadows": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "midtones": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "highlights": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
      },
      "radius": {
       "type": "number",
@@ -3110,6 +3158,30 @@
       "multipleOf": 0.001,
       "minimum": 0.1,
       "maximum": 3.0
+     },
+     "vibrance": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "shadows": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "midtones": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
+     },
+     "highlights": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": -1.0,
+      "maximum": 1.0
      },
      "radius": {
       "type": "number",
@@ -5077,6 +5149,26 @@
             "vignette_strength": {
              "type": "number",
              "minimum": 0,
+             "maximum": 1
+            },
+            "vibrance": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "shadows": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "midtones": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "highlights": {
+             "type": "number",
+             "minimum": -1,
              "maximum": 1
             }
            },
@@ -8747,6 +8839,26 @@
             "vignette_strength": {
              "type": "number",
              "minimum": 0,
+             "maximum": 1
+            },
+            "vibrance": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "shadows": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "midtones": {
+             "type": "number",
+             "minimum": -1,
+             "maximum": 1
+            },
+            "highlights": {
+             "type": "number",
+             "minimum": -1,
              "maximum": 1
             }
            },
