@@ -74,7 +74,7 @@ test("guide: 16 spaces = WIKI_SPACES, skills inclus, version bumpée", () => {
   assert.deepEqual(
     toolByName("wiki.space_read").inputSchema.properties.space.enum,
     WIKI_SPACES.map((s) => s.id));
-  assert.equal(GUIDE_VERSION, "1.47.0");
+  assert.equal(GUIDE_VERSION, "1.48.0");
   assert.match(JSON.stringify(GUIDE.workflows.yourcut_montage),
     /render_create \(rendu unique\)/);
   assert.match(JSON.stringify(GUIDE.workflows.yourcut_montage),

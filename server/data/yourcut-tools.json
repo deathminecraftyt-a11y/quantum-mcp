@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 35 : retro/visage/reflexion/profondeur/camera/mouvement retro_strength/face_warp_strength/mirror_reflection_strength/depth_strength/camera_strength/motion_effect_strength, 2026-12-23)",
- "manifest_sha256": "sha256:9376e000ced072eddd505e036b05ba93e34ba4467151d3f7c9ed109bc90db0b6",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 36 : ordre/activation/presets/multi-clips/masques effect_order/effect_enabled/effect.preset_save/effect.preset_apply/mask_circle_radius/mask_ellipse_rx/mask_ellipse_ry, 2026-12-23)",
+ "manifest_sha256": "sha256:115b853b30e10f66a72d94412548cd30f6e5d47187cb736f47978887f914cc4e",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -2366,7 +2366,7 @@
   },
   {
    "name": "yourcut.color_update",
-   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs, roues chromatiques wheel_shadows/midtones/highlights_red/green/blue -1..1, correction secondaire selective_range (enum fermé reds/yellows/greens/cyans/blues/magentas/whites/neutrals/blacks) + selective_cyan/magenta/yellow/black -1..1, sélection par couleur HSL hsl_range (enum fermé reds/yellows/greens/cyans/blues/magentas) + hsl_hue_shift/hsl_saturation_shift/hsl_intensity_shift -1..1 dans la sélection seule, isolation isolate_range (même enum, autres familles désaturées), plage de luminance luma_min/luma_max 0..1 + luma_shift -1..1 dans la plage seule, correction de peau skin_strength 0..1 + skin_warmth -1..1 (masque tons chair heuristique Cb/Cr, pas détection de visage), bruit chromatique chroma_denoise 0..1, bruit temporel temporal_denoise 0..1, netteté sélective selective_sharpen 0..1 limitée à sharpen_range, tone mapping tone_map reinhard/hable/mobius + tone_map_strength 0..1, masque colorimétrique color_mask_mode off/white_black/color_gray + color_mask_range, conversion d'espace color_space_convert off/bt601_to_bt709/bt709_to_bt2020/bt2020_to_bt709, livraison HDR hdr_delivery off/pq/hlg (zscale BT.2020 PQ/HLG, rendu timeline 8 bits déclaré, pas un master HDR 10 bits certifié), livraison SDR sdr_delivery off/from_pq/from_hlg vers BT.709, jamais HDR et SDR simultanés, simulation pellicule film_look off/warm_stock/cool_stock/noir_stock (simulation déclarée, pas une émulation de stock certifiée), grain film_grain_strength 0..1 + film_grain_mode mono/color, scintillement film_flicker_strength 0..1, fuite de lumière light_leak_strength 0..1 + light_leak_side left/right/top, halation halation_strength 0..1 (halo chaud hautes lumières) et bloom cinématographique bloom_strength 0..1 (halo neutre), distorsion distortion_strength -1..1, aberration chromatique chromatic_aberration_strength 0..1, glow effect_glow_strength 0..1, pixelisation pixelate_strength 0..1, mosaïque mosaic_strength 0..1, flou directionnel directional_blur_strength 0..1 + directional_blur_angle_deg 0..90, flou radial radial_blur_strength 0..1, réduction du bruit vidéo video_denoise_strength 0..1, bruit numérique digital_noise_strength 0..1, flou de mouvement motion_blur_strength 0..1, lens flare lens_flare_strength 0..1, glitch glitch_strength 0..1, VHS vhs_strength 0..1, écho visuel visual_echo_strength 0..1, effets de lumière light_effects_strength 0..1, particules particles_strength 0..1, étincelles sparks_strength 0..1, pluie rain_strength 0..1, neige snow_strength 0..1, fumée smoke_strength 0..1, feu fire_strength 0..1, brouillard fog_strength 0..1, éclairs lightning_strength 0..1, ondulations ripples_strength 0..1, déformation liquide liquid_strength 0..1, rétro retro_strength 0..1, déformation de visage face_warp_strength 0..1 (renflement central, aucune détection prétendue), réflexion mirror_reflection_strength 0..1, profondeur depth_strength 0..1, caméra camera_strength 0..1, mouvement motion_effect_strength 0..1) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Étalonnage couleur d'un clip (effet color créé ou remplacé en lot atomique). Sans paramètre fin : intensity 0..1 legacy (saturation 1+intensity, contraste couplé). Avec paramètres fins (brightness/contrast -1..1, saturation_amount 0..3, temperature -1 froid..+1 chaud, tint -1 vert..+1 magenta, gamma 0,1..3, vibrance -1..1 saturation sélective, shadows/midtones/highlights -1..1 tons foncés/moyens/clairs, roues chromatiques wheel_shadows/midtones/highlights_red/green/blue -1..1, correction secondaire selective_range (enum fermé reds/yellows/greens/cyans/blues/magentas/whites/neutrals/blacks) + selective_cyan/magenta/yellow/black -1..1, sélection par couleur HSL hsl_range (enum fermé reds/yellows/greens/cyans/blues/magentas) + hsl_hue_shift/hsl_saturation_shift/hsl_intensity_shift -1..1 dans la sélection seule, isolation isolate_range (même enum, autres familles désaturées), plage de luminance luma_min/luma_max 0..1 + luma_shift -1..1 dans la plage seule, correction de peau skin_strength 0..1 + skin_warmth -1..1 (masque tons chair heuristique Cb/Cr, pas détection de visage), bruit chromatique chroma_denoise 0..1, bruit temporel temporal_denoise 0..1, netteté sélective selective_sharpen 0..1 limitée à sharpen_range, tone mapping tone_map reinhard/hable/mobius + tone_map_strength 0..1, masque colorimétrique color_mask_mode off/white_black/color_gray + color_mask_range, conversion d'espace color_space_convert off/bt601_to_bt709/bt709_to_bt2020/bt2020_to_bt709, livraison HDR hdr_delivery off/pq/hlg (zscale BT.2020 PQ/HLG, rendu timeline 8 bits déclaré, pas un master HDR 10 bits certifié), livraison SDR sdr_delivery off/from_pq/from_hlg vers BT.709, jamais HDR et SDR simultanés, simulation pellicule film_look off/warm_stock/cool_stock/noir_stock (simulation déclarée, pas une émulation de stock certifiée), grain film_grain_strength 0..1 + film_grain_mode mono/color, scintillement film_flicker_strength 0..1, fuite de lumière light_leak_strength 0..1 + light_leak_side left/right/top, halation halation_strength 0..1 (halo chaud hautes lumières) et bloom cinématographique bloom_strength 0..1 (halo neutre), distorsion distortion_strength -1..1, aberration chromatique chromatic_aberration_strength 0..1, glow effect_glow_strength 0..1, pixelisation pixelate_strength 0..1, mosaïque mosaic_strength 0..1, flou directionnel directional_blur_strength 0..1 + directional_blur_angle_deg 0..90, flou radial radial_blur_strength 0..1, réduction du bruit vidéo video_denoise_strength 0..1, bruit numérique digital_noise_strength 0..1, flou de mouvement motion_blur_strength 0..1, lens flare lens_flare_strength 0..1, glitch glitch_strength 0..1, VHS vhs_strength 0..1, écho visuel visual_echo_strength 0..1, effets de lumière light_effects_strength 0..1, particules particles_strength 0..1, étincelles sparks_strength 0..1, pluie rain_strength 0..1, neige snow_strength 0..1, fumée smoke_strength 0..1, feu fire_strength 0..1, brouillard fog_strength 0..1, éclairs lightning_strength 0..1, ondulations ripples_strength 0..1, déformation liquide liquid_strength 0..1, rétro retro_strength 0..1, déformation de visage face_warp_strength 0..1 (renflement central, aucune détection prétendue), réflexion mirror_reflection_strength 0..1, profondeur depth_strength 0..1, caméra camera_strength 0..1, mouvement motion_effect_strength 0..1, masque circulaire mask_circle_radius 0..1 (extérieur noir), masque elliptique mask_ellipse_rx/mask_ellipse_ry 0..1 ensemble) : les autres restent neutres et intensity est alors ignorée. Pas de LUT timeline : yourcut.lut_apply produit un artefact à réimporter. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -2950,6 +2950,24 @@
       "minimum": 0.0,
       "maximum": 1.0
      },
+     "mask_circle_radius": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "mask_ellipse_rx": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "mask_ellipse_ry": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
      "plan_id": {
       "type": "string",
       "minLength": 1,
@@ -2988,7 +3006,7 @@
   },
   {
    "name": "yourcut.effect_add",
-   "description_fr": "Ajoute un effet du catalogue à un clip (effect.add). Paramètres fins valides uniquement pour le kind qui les déclare (voir effect_catalog) : combinaison invalide refusée au plan_preview, jamais appliquée. typed_preset (shake_petit/shake_moyen/punch_drop/punch_petit/velocity_u/reframe_fond_flou, voir effect_catalog.typed_presets pour l'expansion exacte à mettre dans le plan_preview) expansé en paramètres explicites ; incompatible avec preset/paramètres fins. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Ajoute un effet du catalogue à un clip (effect.add). Paramètres fins valides uniquement pour le kind qui les déclare (voir effect_catalog) : combinaison invalide refusée au plan_preview, jamais appliquée. typed_preset (shake_petit/shake_moyen/punch_drop/punch_petit/velocity_u/reframe_fond_flou, voir effect_catalog.typed_presets pour l'expansion exacte à mettre dans le plan_preview) expansé en paramètres explicites ; incompatible avec preset/paramètres fins. Vague 36 : effect_order 0..999 (ordre d'empilement, absent = 500 au tri) et effect_enabled booléen (désactivé = conservé mais non rendu). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -3058,6 +3076,14 @@
        "velocity_u",
        "reframe_fond_flou"
       ]
+     },
+     "effect_order": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999
+     },
+     "effect_enabled": {
+      "type": "boolean"
      },
      "preset": {
       "type": "string",
@@ -3709,6 +3735,24 @@
       "maximum": 1.0
      },
      "motion_effect_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "mask_circle_radius": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "mask_ellipse_rx": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "mask_ellipse_ry": {
       "type": "number",
       "multipleOf": 0.001,
       "minimum": 0.0,
@@ -3948,7 +3992,7 @@
   },
   {
    "name": "yourcut.effect_update",
-   "description_fr": "Modifie un effet existant (paramètres fins valides uniquement pour le kind qui les déclare, voir effect_catalog ; typed_preset comme effect_add, expansion exacte dans effect_catalog.typed_presets ; lot atomique effect.remove + effect.add du même effect_id ; le plan_preview doit porter ces deux opérations). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Modifie un effet existant (paramètres fins valides uniquement pour le kind qui les déclare, voir effect_catalog ; typed_preset comme effect_add, expansion exacte dans effect_catalog.typed_presets ; lot atomique effect.remove + effect.add du même effect_id ; le plan_preview doit porter ces deux opérations). Vague 36 : effect_order 0..999 et effect_enabled booléen (absents = valeurs existantes conservées). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -4018,6 +4062,14 @@
        "velocity_u",
        "reframe_fond_flou"
       ]
+     },
+     "effect_order": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999
+     },
+     "effect_enabled": {
+      "type": "boolean"
      },
      "preset": {
       "type": "string",
@@ -4669,6 +4721,24 @@
       "maximum": 1.0
      },
      "motion_effect_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "mask_circle_radius": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "mask_ellipse_rx": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "mask_ellipse_ry": {
       "type": "number",
       "multipleOf": 0.001,
       "minimum": 0.0,
@@ -7094,6 +7164,29 @@
              "type": "number",
              "minimum": 0,
              "maximum": 1
+            },
+            "mask_circle_radius": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "mask_ellipse_rx": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "mask_ellipse_ry": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "effect_order": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 999
+            },
+            "effect_enabled": {
+             "type": "boolean"
             }
            },
            "required": [
@@ -7101,6 +7194,79 @@
             "effect_id",
             "effect_kind",
             "intensity"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "effect.preset_apply"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "preset_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "clip_id",
+            "effect_id",
+            "preset_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "effect.preset_save"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "preset_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "effect_id",
+            "preset_id"
            ],
            "additionalProperties": false
           }
@@ -7129,6 +7295,84 @@
             }
            },
            "required": [
+            "effect_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "effect.reorder"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "effect_order": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 999
+            }
+           },
+           "required": [
+            "clip_id",
+            "effect_id",
+            "effect_order"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "effect.set_enabled"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "effect_enabled": {
+             "type": "boolean"
+            }
+           },
+           "required": [
+            "clip_id",
+            "effect_enabled",
             "effect_id"
            ],
            "additionalProperties": false
@@ -10180,7 +10424,7 @@
   },
   {
    "name": "yourcut.timeline_apply_operations",
-   "description_fr": "Applique un lot atomique d'opérations de timeline (un seul pas d'undo). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Applique un lot atomique d'opérations de timeline (un seul pas d'undo). Vague 36 : effect.reorder (effect_order 0..999), effect.set_enabled (effect_enabled booléen), effect.preset_save (preset_id + effect_id, copie dans le projet) et effect.preset_apply (preset_id + effect_id + clip_id ; plusieurs applies dans un lot = application multi-clips atomique). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -11382,6 +11626,29 @@
              "type": "number",
              "minimum": 0,
              "maximum": 1
+            },
+            "mask_circle_radius": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "mask_ellipse_rx": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "mask_ellipse_ry": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
+            },
+            "effect_order": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 999
+            },
+            "effect_enabled": {
+             "type": "boolean"
             }
            },
            "required": [
@@ -11389,6 +11656,79 @@
             "effect_id",
             "effect_kind",
             "intensity"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "effect.preset_apply"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "preset_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "clip_id",
+            "effect_id",
+            "preset_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "effect.preset_save"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "preset_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            }
+           },
+           "required": [
+            "effect_id",
+            "preset_id"
            ],
            "additionalProperties": false
           }
@@ -11417,6 +11757,84 @@
             }
            },
            "required": [
+            "effect_id"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "effect.reorder"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "effect_order": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 999
+            }
+           },
+           "required": [
+            "clip_id",
+            "effect_id",
+            "effect_order"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "op",
+          "params"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "op": {
+           "type": "string",
+           "enum": [
+            "effect.set_enabled"
+           ]
+          },
+          "params": {
+           "type": "object",
+           "properties": {
+            "effect_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "clip_id": {
+             "type": "string",
+             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "effect_enabled": {
+             "type": "boolean"
+            }
+           },
+           "required": [
+            "clip_id",
+            "effect_enabled",
             "effect_id"
            ],
            "additionalProperties": false
