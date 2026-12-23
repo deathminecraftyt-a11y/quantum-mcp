@@ -5,7 +5,7 @@
 > compte Quantum), registre **199 outils** dont 90 `yourcut.*` (7 méta +
 > 85 montage branchés dont SoundCraft DAW), surface YourCut **activée par défaut** dès ce
 > déploiement (kill-switch rollback `QUANTUM_YOURCUT_ACCOUNT=0` :
-> 107 outils et 0 `yourcut.*`). Guide obligatoire IA v1.36.0
+> 107 outils et 0 `yourcut.*`). Guide obligatoire IA v1.37.0
 > (`ecosystem.guide`). Écriture Quantum AI et
 > publication Wiki-AI directe prouvées bout-en-bout, appairage + navigation
 > Quantum Search implémentés côté MCP (pilotage seulement appareil lié +
@@ -58,7 +58,7 @@ Détail : [`docs/01-architecture-anti-suppression.md`](docs/01-architecture-anti
 | [`docs/08-pont-ecriture-quantum-chat.md`](docs/08-pont-ecriture-quantum-chat.md) | Pont signé MCP → Quantum Chat (conversations, envoi approuvé, image/vidéo) |
 | [`docs/09-appairage-navigation-directe-search.md`](docs/09-appairage-navigation-directe-search.md) | Appairage QR/code + navigation directe Quantum Search, vue live |
 | [`docs/14-yourcut-compte-preparation.md`](docs/14-yourcut-compte-preparation.md) | Compte YourCut phase A : scopes, client officiel, `/whoami`, activée par défaut (kill-switch =0) |
-| [`docs/15-yourcut-outils-phase-b.md`](docs/15-yourcut-outils-phase-b.md) | Outils YourCut phase B : 85 branchés + 7 méta, relais appareil, CLI, guide v1.36.0, non déployé |
+| [`docs/15-yourcut-outils-phase-b.md`](docs/15-yourcut-outils-phase-b.md) | Outils YourCut phase B : 85 branchés + 7 méta, relais appareil, CLI, guide v1.37.0, non déployé |
 | [`docs/guide-ia-obligatoire/`](docs/guide-ia-obligatoire/README.md) | Dossier obligatoire IA (même contenu que `ecosystem.guide`, anti-dérive testée) |
 
 ## Structure du module

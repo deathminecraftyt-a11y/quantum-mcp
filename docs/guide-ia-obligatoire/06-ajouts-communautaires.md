@@ -1,4 +1,4 @@
-# 06 — Ajouts communautaires (guide v1.36.0)
+# 06 — Ajouts communautaires (guide v1.37.0)
 
 6 outils par projet branché, scopes du projet, CLI
 `quantum <projet> community <action>` via `cli.run`. Contrat backend
