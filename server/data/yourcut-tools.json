@@ -1,6 +1,6 @@
 {
  "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 13 : captions max_lines/rewrap, preset conteneur/codecs WebM VP9/VP8, bounce MP3 transcodé déclaré, 2026-12-23)",
- "manifest_sha256": "sha256:5ec33d532b09d3324a2e511d72bd4fd9cb165ae0108a1b3d7bcb2f5ea2876d3b",
+ "manifest_sha256": "sha256:0bb3802193ce13758f413b6ec40624d6e6105f58802938fad0e1706d35af46fc",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -5708,7 +5708,7 @@
   },
   {
    "name": "yourcut.preset_list",
-   "description_fr": "Les 7 presets de livraison fermés (yourcut.export) + presets utilisateur du store local (preset_create, source=user).",
+   "description_fr": "Les 7 presets de livraison fermés (yourcut.export) + presets utilisateur du store local (preset_create, source=user, conteneurs mp4/webm/mov/mkv vague 13).",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
@@ -5724,7 +5724,9 @@
       "type": "string",
       "enum": [
        "mp4",
-       "mov"
+       "webm",
+       "mov",
+       "mkv"
       ]
      }
     },
