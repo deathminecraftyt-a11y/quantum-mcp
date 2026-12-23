@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, SoundCraft DAW 48 ops audio_session_update + text_list/text_get, 2026-12-23)",
- "manifest_sha256": "sha256:adbbe2d49195405bff8c5e679c04d647836e898547f791f3de8131f1b970f250",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (85 outils dispatch, vague 5 : typed_preset effect_add/update, bounce QA, catalogues typed/color, 2026-12-23)",
+ "manifest_sha256": "sha256:2b6cbf20530b8e4fc9b6b2a3d6f5ff5fc8a1f59b240416a0344be1994a3c6043",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -334,7 +334,7 @@
   },
   {
    "name": "yourcut.audio_bounce_create",
-   "description_fr": "Bounce SoundCraft du mix ou des stems (wav/aiff/flac, loudness_preset shorts-youtube|podcast|broadcast-ebu-r128 = -14 LUFS Shorts/YouTube), artefacts publiés dans le bundle avec LUFS/true-peak mesurés par le moteur. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
+   "description_fr": "Bounce SoundCraft du mix ou des stems (wav/aiff/flac, loudness_preset shorts-youtube|podcast|broadcast-ebu-r128 = -14 LUFS Shorts/YouTube ; preset/normalize refusés en stems et ensemble, plage start_s/end_s <= 4 h), artefacts confinés publiés dans le bundle, measurements avec LUFS/true-peak moteur et verdict qa (pass/warn/fail/silent/unmeasured, BS.1770 ; re-mesure du fichier non branchée, qa.remeasured_file=false). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
@@ -2403,7 +2403,7 @@
   },
   {
    "name": "yourcut.effect_add",
-   "description_fr": "Ajoute un effet du catalogue à un clip (effect.add). Paramètres fins valides uniquement pour le kind qui les déclare (voir effect_catalog) : combinaison invalide refusée au plan_preview, jamais appliquée. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Ajoute un effet du catalogue à un clip (effect.add). Paramètres fins valides uniquement pour le kind qui les déclare (voir effect_catalog) : combinaison invalide refusée au plan_preview, jamais appliquée. typed_preset (shake_petit/shake_moyen/punch_drop/punch_petit/velocity_u/reframe_fond_flou, voir effect_catalog.typed_presets pour l'expansion exacte à mettre dans le plan_preview) expansé en paramètres explicites ; incompatible avec preset/paramètres fins. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -2458,6 +2458,17 @@
       "type": "number",
       "minimum": 0,
       "maximum": 1
+     },
+     "typed_preset": {
+      "type": "string",
+      "enum": [
+       "shake_petit",
+       "shake_moyen",
+       "punch_drop",
+       "punch_petit",
+       "velocity_u",
+       "reframe_fond_flou"
+      ]
      },
      "preset": {
       "type": "string",
@@ -2817,7 +2828,7 @@
   },
   {
    "name": "yourcut.effect_update",
-   "description_fr": "Modifie un effet existant (paramètres fins valides uniquement pour le kind qui les déclare, voir effect_catalog ; lot atomique effect.remove + effect.add du même effect_id ; le plan_preview doit porter ces deux opérations). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Modifie un effet existant (paramètres fins valides uniquement pour le kind qui les déclare, voir effect_catalog ; typed_preset comme effect_add, expansion exacte dans effect_catalog.typed_presets ; lot atomique effect.remove + effect.add du même effect_id ; le plan_preview doit porter ces deux opérations). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -2872,6 +2883,17 @@
       "type": "number",
       "minimum": 0,
       "maximum": 1
+     },
+     "typed_preset": {
+      "type": "string",
+      "enum": [
+       "shake_petit",
+       "shake_moyen",
+       "punch_drop",
+       "punch_petit",
+       "velocity_u",
+       "reframe_fond_flou"
+      ]
      },
      "preset": {
       "type": "string",
