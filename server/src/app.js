@@ -106,6 +106,29 @@ export function createApp(options = {}) {
   const secretOk = typeof secret === "string" && secret.length >= 32;
   const bridgeSecret = options.bridgeSecret ?? process.env.QUANTUM_MCP_BRIDGE_SECRET ?? "";
   const bridgeOk = typeof bridgeSecret === "string" && bridgeSecret.length >= 32 && bridgeSecret !== secret;
+  // Pepper dédié YourCut (cycle19 agent-04, design cycle18 agent-14) :
+  // variable propre, jamais le secret principal ni le bridge. Absente,
+  // < 32 ou égale à l'un des deux = null = fail-closed du service
+  // (subject_hash_unavailable), AUCUN repli : un repli rendrait la
+  // distinction fictive et la rotation du secret principal casserait
+  // les commandes YourCut en vol. Valeur posée par l'opérateur seul
+  // dans l'hébergeur, jamais journalisée ni rendue.
+  const yourcutPepper = options.yourcutPepper ??
+    (options.env ?? process.env).QUANTUM_YOURCUT_PEPPER ?? "";
+  const yourcutPepperOk = typeof yourcutPepper === "string" &&
+    yourcutPepper.length >= 32 && yourcutPepper !== secret &&
+    yourcutPepper !== bridgeSecret;
+  // Pause dispatch YourCut (voie B drainage, cycle20 agent-04) : seule
+  // la valeur exacte "1" active, toute autre = pas de pause (aucune
+  // interprétation floue). Lue UNE fois ici, à la construction :
+  // poser/lever la variable sur une instance déjà servie ne change
+  // rien, il faut redéployer/redémarrer. Le code du drapeau doit donc
+  // être déployé AVANT la bascule pepper (pause + 600 s sous l'ancien
+  // régime), jamais dans le même déploiement qu'elle. Ne pas confondre
+  // avec le kill-switch compte ci-dessous, qui coupe aussi poll/résultat.
+  const yourcutDispatchPaused = options.yourcutDispatchPaused !== undefined
+    ? options.yourcutDispatchPaused === true
+    : (options.env ?? process.env).QUANTUM_YOURCUT_DISPATCH_PAUSED === "1";
 
   // Activation YourCut phases A+B (feu vert Nlox 2026-12-22 19:54) :
   // actif par défaut dès le déploiement de ce lot — scopes yourcut en
@@ -186,7 +209,7 @@ export function createApp(options = {}) {
   const searchCommunityFor = (base) => store ? createSearchCommunityBackend({ store, now, publicBase: base }) : null;
   // Relais appareil YourCut (phase B) : seulement drapeau allumé.
   const yourcutDeviceFor = (base) => store && yourcutAccount
-    ? createYourcutDeviceService({ store, now, baseUrl: base, subjectPepper: secretOk ? secret : null }) : null;
+    ? createYourcutDeviceService({ store, now, baseUrl: base, subjectPepper: yourcutPepperOk ? yourcutPepper : null, dispatchPaused: yourcutDispatchPaused }) : null;
 
   // Liaison Wiki-AI : fail-closed. Le service n'existe que si l'inspection
   // complète passe (Upstash + clé dédiée distincte + compte dédié). Le mot
@@ -194,7 +217,7 @@ export function createApp(options = {}) {
   const wikiEnv = options.env ?? process.env;
   const wikiLinkConfig = options.wikiLinkConfig ?? wikiLinkConfigFromEnv(wikiEnv);
   const wikiInspection = inspectWikiLinkConfig({
-    store, config: wikiLinkConfig, forbiddenSecrets: [secret, bridgeSecret],
+    store, config: wikiLinkConfig, forbiddenSecrets: [secret, bridgeSecret, yourcutPepper],
   });
   async function verifyDedicatedAccount({ accessToken, accountId, supabaseUrl, publishableKey }) {
     // Rôles explicitement autorisés côté serveur (défaut: user seul ;
@@ -216,7 +239,7 @@ export function createApp(options = {}) {
   if (!wikiLink && wikiInspection.configured) {
     wikiLink = createWikiLinkService({
       store, config: wikiLinkConfig, fetchImpl, now,
-      forbiddenSecrets: [secret, bridgeSecret], verifyDedicatedAccount,
+      forbiddenSecrets: [secret, bridgeSecret, yourcutPepper], verifyDedicatedAccount,
     });
   }
   const wikiLinkConfigured = Boolean(wikiLink);

@@ -27,7 +27,9 @@ const decodePayload = (token) =>
 
 function makeApp(extra = {}) {
   return createApp({
-    secret: SECRET, bridgeSecret: BRIDGE_SECRET, storeMemory: true,
+    secret: SECRET, bridgeSecret: BRIDGE_SECRET,
+    // Pepper dédié fixture (cycle19) : sans lui YourCut est fermé.
+    yourcutPepper: "pepper-dedie-test-0123456789-0123456789", storeMemory: true,
     fetchImpl: async () => { throw new Error("aucun réseau dans ces tests"); },
     skillsIndex: [], ...extra,
   });
@@ -160,7 +162,10 @@ test("surface activée (défaut) : scope filtré, écriture en read refusée nom
 });
 
 test("relais bout-en-bout : pairing, claim, dispatch lecture, approbation, isolation, révocation", async () => {
-  const app = makeApp({ yourcutAccount: true });
+  // Horloge simulée (résolution combinée cycle17) : double poll +5 s
+  // sans attendre 5 s réelles ; jetons OAuth émis à t réel, valides.
+  let t = Date.now();
+  const app = makeApp({ yourcutAccount: true, now: () => t });
   const token = await flow(app, {
     scope: "quantum:yourcut:read quantum:yourcut:write",
     granted: "quantum:yourcut:read quantum:yourcut:write", sub: "user-a",
@@ -195,8 +200,10 @@ test("relais bout-en-bout : pairing, claim, dispatch lecture, approbation, isola
   for (let i = 0; i < 50 && !command; i++) {
     const poll = await postJson(app, "/yourcut/device/poll",
       { device_id: claim.device_id, capabilities: YOURCUT_ACTIONS }, deviceHeaders);
-    command = JSON.parse(poll.body).command;
-    if (!command) await new Promise((r) => setTimeout(r, 20));
+    const body = JSON.parse(poll.body);
+    command = body.command;
+    if (!command && body.verification_pending) t += 5_000; // 2e vérification
+    else if (!command) await new Promise((r) => setTimeout(r, 20));
   }
   assert.ok(command, "commande dispatchée");
   assert.equal(command.action, "project_list");
@@ -231,8 +238,10 @@ test("relais bout-en-bout : pairing, claim, dispatch lecture, approbation, isola
   for (let i = 0; i < 50 && !writeCmd; i++) {
     const poll = await postJson(app, "/yourcut/device/poll",
       { device_id: claim.device_id }, deviceHeaders);
-    writeCmd = JSON.parse(poll.body).command;
-    if (!writeCmd) await new Promise((r) => setTimeout(r, 20));
+    const body = JSON.parse(poll.body);
+    writeCmd = body.command;
+    if (!writeCmd && body.verification_pending) t += 5_000;
+    else if (!writeCmd) await new Promise((r) => setTimeout(r, 20));
   }
   assert.equal(writeCmd.action, "asset_import");
   await postJson(app, "/yourcut/device/result", {
@@ -292,8 +301,9 @@ test("relais bout-en-bout : pairing, claim, dispatch lecture, approbation, isola
 test("service relais : capacité non annoncée, communauté refusée, safeCapabilities", async () => {
   assert.deepEqual(safeCapabilities(["project_list", "community_catalog", "shell", 42]),
     ["project_list"]);
-  const store = createStore({ storeMemory: true });
-  const svc = createYourcutDeviceService({ store });
+  let t = Date.now();
+  const store = createStore({ storeMemory: true, now: () => t });
+  const svc = createYourcutDeviceService({ store, subjectPepper: SECRET, now: () => t });
   const pairing = await svc.pairingStart("user-x");
   const claim = await svc.pairingClaim(pairing.code,
     { deviceName: "YC", capabilities: ["project_list"] });
@@ -307,6 +317,8 @@ test("service relais : capacité non annoncée, communauté refusée, safeCapabi
   const pending = await svc.dispatch("user-x", "yourcut.project_list", {}, { waitMs: 0, grantedScopes: ["quantum:yourcut:read"] });
   assert.equal(pending.status, "pending");
   const device = await svc.authenticateDevice(claim.device_id, claim.device_token);
+  assert.equal((await svc.poll(device, {})).verification_pending, true);
+  t += 5_000;
   const poll = await svc.poll(device, {});
   assert.equal(poll.command.command_id, pending.command_id);
   await svc.reportResult(device, pending.command_id,
@@ -372,7 +384,7 @@ test("relais audit 03 : préfixe yourcut. toléré, vide n'écrase pas, poll hea
     ["project_list"]);
   let t = Date.parse("2026-12-23T00:00:00Z");
   const svc = createYourcutDeviceService({
-    store: createStore({ storeMemory: true }), now: () => t });
+    store: createStore({ storeMemory: true }), now: () => t, subjectPepper: SECRET });
   const pairing = await svc.pairingStart("user-audit03");
   const claim = await svc.pairingClaim(pairing.code, {
     deviceName: "YC web",

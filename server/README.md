@@ -24,6 +24,21 @@ cycle de vie (usage unique, rotation, révocation) est appliqué par un
    - `QUANTUM_MCP_BRIDGE_SECRET` : secret HMAC partagé avec Quantum Chat,
      au moins 32 caractères, **valeur identique des deux côtés**. Sans lui,
      `/authorize` répond 500 (fail-closed, pas de repli mot de passe).
+   - `QUANTUM_YOURCUT_PEPPER` : pepper dédié YourCut, au moins
+     32 caractères aléatoires, **différent** des deux secrets ci-dessus.
+     Absent, trop court ou égal à l'un d'eux = YourCut fermé
+     (`subject_hash_unavailable`), aucun repli. Le poser **avant** le
+     déploiement qui l'exige, file YourCut drainée (gel + 600 s).
+   - `QUANTUM_YOURCUT_DISPATCH_PAUSED` (optionnelle, drainage voie B) :
+     seule la valeur exacte `1` refuse les nouveaux dispatch YourCut
+     (`dispatch_paused`, réessayable, rien en file) pendant que poll,
+     résultat et `subject-hash` continuent. Lue au démarrage :
+     poser/lever la variable exige un redéploiement. Séquence pepper :
+     déployer le code du drapeau **avant** la bascule, poser `1`,
+     redéployer, prouver le refus (T0), attendre 600 s + marge, basculer
+     le pepper pause encore active, prouver l'empreinte changée, puis
+     lever la pause par redéploiement. Ne jamais drainer au kill-switch
+     `QUANTUM_YOURCUT_ACCOUNT=0` (il coupe aussi poll et résultat).
    - Côté Quantum Chat, les mêmes `QUANTUM_MCP_BRIDGE_SECRET` plus
      `QUANTUM_MCP_ALLOWED_CALLBACKS` = liste exacte des callbacks MCP
      autorisés (ex. `https://<domaine>/bridge/callback`). Sans eux, la page
