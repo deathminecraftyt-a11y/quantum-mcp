@@ -39,7 +39,7 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
   dotLottie dans `exports/`, `warnings` de pertes, jamais
   d'écrasement). Total : 92 dispatch + 7 méta = **99 `yourcut.*`**,
   registre **206 outils** (107 hors YourCut).
-- **Matrice YourCut** : **574/1320 — harnais local, D1 en attente**
+- **Matrice YourCut** : **555/1323 — harnais local, D1 tranchée, réserve 44+8**
   (recompteur réconcilié ; 560/555 possibles selon la décision D1,
   lignes Lottie non comptées dans le dénominateur 1320 tant que D1
   n'est pas tranchée). Ne jamais annoncer ce compteur comme
@@ -73,7 +73,7 @@ hébergeur ; rollback = `QUANTUM_YOURCUT_ACCOUNT=0` + redéploiement.
   serveur et dans le catalogue hors ligne sans
   le défaut local (kill-switch `QUANTUM_YOURCUT_ACCOUNT=0` pour masquer). `quantum yourcut community …`
   reste inconnu.
-- **Guide v1.52.0** (`ecosystem.guide`/parité/docs
+- **Guide v1.53.0** (`ecosystem.guide`/parité/docs
   `guide-ia-obligatoire/07-yourcut-montage.md`) : commandes, parité,
   un exemple valide par outil, workflow montage, approbations,
   erreurs — parité testée diff = ∅. Texte conditionnel honnête :

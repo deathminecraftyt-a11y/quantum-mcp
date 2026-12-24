@@ -1,4 +1,4 @@
-# 07 — YourCut AI montage (guide v1.52.0)
+# 07 — YourCut AI montage (guide v1.53.0)
 
 Surface **activée par défaut** (feu vert Nlox 2026-12-22 ; kill-switch
 serveur `QUANTUM_YOURCUT_ACCOUNT=0`) : si `tools/list` n'expose aucun
@@ -163,7 +163,7 @@ Exemple : `quantum yourcut project-list`.
 - `yourcut.render_create` (approbation enhanced) — Lance un rendu vidéo local de la timeline (preset du catalogue fermé, CRF recommandé par défaut ou crf borné 12-32, loudnorm deux passes, QA loudness/débit/décodage, aperçu avant/après sauf include_before_after=false). Approbation renforcée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = job persistant démarré (suivre avec job_status, annuler avec job_cancel). L'artefact est publié dans le bundle (exports/) seulement après QA structurelle ; le résultat donne id + hash, jamais de chemin.
 - `yourcut.voice_generate` (approbation enhanced) — Génère une voix Kokoro locale (voix prédéfinie du catalogue fermé, poids externes provisionnés par l'hôte ; aucun clonage par cet outil). Approbation renforcée par approval_request_id, comme render_create : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = génération unique (rejeu par idempotency_key). Sans provisionnement hôte, refus typé write_not_available sans demande d'approbation.
 
-## L2/L4 (guide v1.52.0) — scopes/sujet par commande, honnêteté
+## L2/L4 (guide v1.53.0) — scopes/sujet par commande, honnêteté
 
 - Chaque commande dispatchée porte `granted_scopes` (filtrés
   `quantum:yourcut:read|write`, `quantum:full`), `subject_hash`
@@ -183,7 +183,7 @@ Exemple : `quantum yourcut project-list`.
 - `transitions_not_applied` sur `render_create`,
   `render_batch_create`, `template_render_create` seulement ;
   `export_preview` estime/valide, ne rend pas.
-- Matrice YourCut : **574/1320 — harnais local, D1 en attente**
+- Matrice YourCut : **555/1323 — harnais local, D1 tranchée, réserve 44+8**
   (560/555 possibles selon D1, lignes Lottie non comptées dans le
   dénominateur 1320 ; jamais annoncer un total « utilisable par une
   IA » sur cette base), écritures live approuvées

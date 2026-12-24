@@ -4,7 +4,7 @@ Toute IA connectée au MCP Quantum **doit lire ce dossier avant d'utiliser les o
 Version machine (même contenu, servie par le MCP) : outil `ecosystem.guide`,
 ressource `quantum://guide-ia`, prompt `guide-ia-obligatoire`.
 Parité utilisateur complète : outil `ecosystem.parity`, ressource `quantum://parite-utilisateur`.
-Version du guide : **1.52.0** (doit rester égale à `GUIDE_VERSION` dans `server/src/guide.js`).
+Version du guide : **1.53.0** (doit rester égale à `GUIDE_VERSION` dans `server/src/guide.js`).
 
 Objectif (Nlox, 2026-12-20) : l'IA peut tout faire comme l'utilisateur dans tout
 l'écosystème Quantum — Quantum AI, Wiki-AI (16 spaces dont EduKids et Wiki),
@@ -31,7 +31,7 @@ Fichiers :
 4. `04-erreurs-honnetete.md` — erreurs exactes, retries, honnêteté des rapports
 5. `05-workflows-exemples.md` — workflows par projet + exemples d'appels
 6. `06-ajouts-communautaires.md` — ajouts communautaires par projet (catalogue, publication directe, installation)
-7. `07-yourcut-montage.md` — YourCut AI : 92 outils montage dispatch branchés (dont `asset_proxy_*`, `multicam_*`, `lottie_*`) + 7 méta = 99 `yourcut.*`, appareil lié, approbations plan/enhanced (activée par défaut (kill-switch serveur =0)) ; matrice 574/1320 — harnais local, D1 en attente
+7. `07-yourcut-montage.md` — YourCut AI : 92 outils montage dispatch branchés (dont `asset_proxy_*`, `multicam_*`, `lottie_*`) + 7 méta = 99 `yourcut.*`, appareil lié, approbations plan/enhanced (activée par défaut (kill-switch serveur =0)) ; matrice 555/1323 — harnais local, D1 tranchée, réserve 44+8
 6. `SKILL.md` — ce dossier au format skill (frontmatter), pour les IA qui chargent des skills
 
 **Mise à jour (mainteneurs)** : tout nouvel outil exige, dans le même commit,

@@ -1,7 +1,7 @@
 ---
 name: quantum-mcp-guide-ia
 description: Skill obligatoire pour toute IA connectée au MCP Quantum — démarrage, découverte des outils, workflows Quantum AI/Wiki-AI/Quantum Search/hub/releases, approbations, interdits, erreurs, honnêteté. À lire avant tout outil MCP Quantum.
-version: 1.52.0
+version: 1.53.0
 ---
 
 # Quantum MCP — skill obligatoire IA
@@ -28,5 +28,5 @@ version: 1.52.0
    prétendre lire des données locales ou piloter un appareil non lié.
 6. Détail complet : fichiers 01 à 07 de ce dossier (06 ajouts
    communautaires, 07 YourCut : 99 `yourcut.*` = 7 méta + 92 dispatch
-   sur 206 outils, matrice 574/1320 — harnais local, D1 en attente ;
+   sur 206 outils, matrice 555/1323 — harnais local, D1 tranchée, réserve 44+8 ;
    même contenu que le guide servi par le MCP).

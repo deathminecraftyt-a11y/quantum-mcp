@@ -35,7 +35,7 @@ commande libre**.
   re-contrôlé, approbations inchangées, récursion interdite). Registre
   YourCut communauté `quantum yourcut community …` **non branché**
   (backend non prouvé) : absent du catalogue, `cli_command_unknown`.
-- YourCut montage (phase B, guide v1.22.0, compteurs guide v1.52.0) :
+- YourCut montage (phase B, guide v1.22.0, compteurs guide v1.53.0) :
   `quantum yourcut <commande>` pour les 99 outils `yourcut.*` (7 méta +
   92 montage dispatch branchés, dont les 7 récents
   `asset_proxy_create|asset_proxy_status|asset_proxy_toggle`,

@@ -510,8 +510,8 @@ test("L4 RENDER_TOOLS exact : 3 rendus annotés, export_preview non", async () =
   assert.equal(prev.transitions_not_applied, undefined);
 });
 
-test("guide v1.52.0 : enhanced régénéré, honnêteté matrice/cloud/geq", () => {
-  assert.equal(GUIDE_VERSION, "1.52.0");
+test("guide v1.53.0 : enhanced régénéré, honnêteté matrice/cloud/geq", () => {
+  assert.equal(GUIDE_VERSION, "1.53.0");
   const line = GUIDE.workflows.yourcut_montage
     .find((l) => l.startsWith("Renforcé (enhanced"));
   const enhanced = Object.entries(YOURCUT_APPROVAL)
@@ -521,7 +521,7 @@ test("guide v1.52.0 : enhanced régénéré, honnêteté matrice/cloud/geq", () 
   assert.ok(!line.split("Plan (")[0].includes("project_snapshot"));
   assert.match(PARITY.etat_reel, /waiting_pairing/);
   assert.match(PARITY.etat_reel, /motifs geq déclarés/);
-  assert.match(PARITY.etat_reel, /574\/1320/);
+  assert.match(PARITY.etat_reel, /555\/1323/);
   assert.ok(!PARITY.etat_reel.includes("597"), "aucun 597 survivant");
   assert.match(PARITY.etat_reel, /subject_unbound/);
   assert.ok(GUIDE.erreurs.relay_unavailable);
