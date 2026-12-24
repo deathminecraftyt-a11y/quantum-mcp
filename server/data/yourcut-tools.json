@@ -1,6 +1,6 @@
 {
  "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (92 outils dispatch, fenetre L15 proxies/L16 multicam/L18 Lottie/lots libres, 2026-12-23)",
- "manifest_sha256": "sha256:a824d7c56f619e2bd369a3d658977671000cd0e1f7c59a925f6225722373b881",
+ "manifest_sha256": "sha256:6301e2fd811936bcf63da1a08774959405d4f91cf7890acf9049e3ac9fcddf87",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -3393,7 +3393,7 @@
   },
   {
    "name": "yourcut.effect_add",
-   "description_fr": "Ajoute un effet du catalogue à un clip (effect.add). Paramètres fins valides uniquement pour le kind qui les déclare (voir effect_catalog) : combinaison invalide refusée au plan_preview, jamais appliquée. typed_preset (shake_petit/shake_moyen/punch_drop/punch_petit/velocity_u/reframe_fond_flou, voir effect_catalog.typed_presets pour l'expansion exacte à mettre dans le plan_preview) expansé en paramètres explicites ; incompatible avec preset/paramètres fins. Vague 36 : effect_order 0..999 (ordre d'empilement, absent = 500 au tri) et effect_enabled booléen (désactivé = conservé mais non rendu). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Ajoute un effet du catalogue à un clip (effect.add). Paramètres fins valides uniquement pour le kind qui les déclare (voir effect_catalog) : combinaison invalide refusée au plan_preview, jamais appliquée. typed_preset (shake_petit/shake_moyen/punch_drop/punch_petit/velocity_u/reframe_fond_flou, voir effect_catalog.typed_presets pour l'expansion exacte à mettre dans le plan_preview) expansé en paramètres explicites ; incompatible avec preset/paramètres fins. Vague 36 : effect_order 0..999 (ordre d'empilement, absent = 500 au tri) et effect_enabled booléen (désactivé = conservé mais non rendu). 339 Animation de formes (option B, aucun nouvel outil) : effect_kind=shape_morph + shape_path_from/shape_path_to (paths bornés M/L/Z absolus, coordonnées [0,1], 3..64 sommets), shape_fill #RRGGBB, shape_easing ease_in_out/ease_in/ease_out/hold (jamais linéaire), shape_opacity 0..1 ; morph sur la durée du clip, rastérisé en overlay au rendu local. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -3440,6 +3440,7 @@
        "saturation",
        "scale_position",
        "shake",
+       "shape_morph",
        "sharpen",
        "subject_track",
        "velocity_curve",
@@ -4392,6 +4393,35 @@
       "maximum": 2.0
      },
      "vignette_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "shape_path_from": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+     },
+     "shape_path_to": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+     },
+     "shape_fill": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+     },
+     "shape_easing": {
+      "type": "string",
+      "enum": [
+       "ease_in",
+       "ease_in_out",
+       "ease_out",
+       "hold"
+      ]
+     },
+     "shape_opacity": {
       "type": "number",
       "multipleOf": 0.001,
       "minimum": 0.0,
@@ -4540,6 +4570,7 @@
        "saturation",
        "scale_position",
        "shake",
+       "shape_morph",
        "sharpen",
        "subject_track",
        "velocity_curve",
@@ -5492,6 +5523,35 @@
       "maximum": 2.0
      },
      "vignette_strength": {
+      "type": "number",
+      "multipleOf": 0.001,
+      "minimum": 0.0,
+      "maximum": 1.0
+     },
+     "shape_path_from": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+     },
+     "shape_path_to": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+     },
+     "shape_fill": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+     },
+     "shape_easing": {
+      "type": "string",
+      "enum": [
+       "ease_in",
+       "ease_in_out",
+       "ease_out",
+       "hold"
+      ]
+     },
+     "shape_opacity": {
       "type": "number",
       "multipleOf": 0.001,
       "minimum": 0.0,
@@ -6116,7 +6176,7 @@
   },
   {
    "name": "yourcut.keyframe_set",
-   "description_fr": "Pose/modifie (upsert par propriété+at_ms relatif au début du clip) une image-clé sur une propriété d'effet (keyframe.set ; value bornée par propriété, 3 décimales max). Rendu local : scale/rotation/opacity animés (x/y = fraction du canvas) ; intensity/gain_db = refus dès la pose (core), pas au rendu. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Pose/modifie (upsert par propriété+at_ms relatif au début du clip) une image-clé sur une propriété d'effet (keyframe.set ; value bornée par propriété, 3 décimales max). Rendu local : scale/rotation/opacity animés (x/y = fraction du canvas) ; property=color = teinte multiplicative animée, value #RRGGBB ou [R,G,B] entiers 0..255, interpolation sRGB, défaut ease_in_out (blanc -> couleur, noir inchangé, pas une colorisation) ; property=mask = masque circulaire animé à valeur objet {cx, cy, radius, feather, opacity, expansion, mode add/subtract} posée par l'appelant (centre fraction du canvas, rayon/feather/expansion fraction de min(W,H), extérieur noir en add, défaut ease_in_out, mode constant sur la piste ; path arbitraire non branché, refusé) ; intensity/gain_db = refus dès la pose (core), pas au rendu. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -6149,7 +6209,9 @@
        "y",
        "rotation",
        "gain_db",
-       "intensity"
+       "intensity",
+       "color",
+       "mask"
       ]
      },
      "at_ms": {
@@ -6158,7 +6220,73 @@
       "maximum": 86400000
      },
      "value": {
-      "type": "number"
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "string",
+        "pattern": "^#[0-9a-fA-F]{6}$"
+       },
+       {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 255
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "cx",
+         "cy",
+         "radius"
+        ],
+        "properties": {
+         "cx": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+         },
+         "cy": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+         },
+         "radius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.75
+         },
+         "feather": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5
+         },
+         "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+         },
+         "expansion": {
+          "type": "number",
+          "minimum": -0.25,
+          "maximum": 0.25
+         },
+         "mode": {
+          "type": "string",
+          "enum": [
+           "add",
+           "subtract"
+          ]
+         }
+        }
+       }
+      ]
      },
      "interpolation": {
       "type": "string",
@@ -7396,6 +7524,7 @@
               "saturation",
               "scale_position",
               "shake",
+              "shape_morph",
               "sharpen",
               "subject_track",
               "velocity_curve",
@@ -8217,6 +8346,34 @@
             },
             "effect_enabled": {
              "type": "boolean"
+            },
+            "shape_path_from": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 4096
+            },
+            "shape_path_to": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 4096
+            },
+            "shape_fill": {
+             "type": "string",
+             "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "shape_easing": {
+             "type": "string",
+             "enum": [
+              "ease_in_out",
+              "ease_in",
+              "ease_out",
+              "hold"
+             ]
+            },
+            "shape_opacity": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
             }
            },
            "required": [
@@ -8443,7 +8600,9 @@
               "rotation",
               "scale",
               "x",
-              "y"
+              "y",
+              "color",
+              "mask"
              ]
             },
             "at_ms": {
@@ -8496,7 +8655,9 @@
               "rotation",
               "scale",
               "x",
-              "y"
+              "y",
+              "color",
+              "mask"
              ]
             },
             "at_ms": {
@@ -8505,9 +8666,75 @@
              "maximum": 86400000
             },
             "value": {
-             "type": "number",
-             "minimum": -360,
-             "maximum": 360
+             "anyOf": [
+              {
+               "type": "number",
+               "minimum": -360,
+               "maximum": 360
+              },
+              {
+               "type": "string",
+               "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+               "type": "array",
+               "minItems": 3,
+               "maxItems": 3,
+               "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+               }
+              },
+              {
+               "type": "object",
+               "additionalProperties": false,
+               "required": [
+                "cx",
+                "cy",
+                "radius"
+               ],
+               "properties": {
+                "cx": {
+                 "type": "number",
+                 "minimum": 0,
+                 "maximum": 1
+                },
+                "cy": {
+                 "type": "number",
+                 "minimum": 0,
+                 "maximum": 1
+                },
+                "radius": {
+                 "type": "number",
+                 "minimum": 0,
+                 "maximum": 0.75
+                },
+                "feather": {
+                 "type": "number",
+                 "minimum": 0,
+                 "maximum": 0.5
+                },
+                "opacity": {
+                 "type": "number",
+                 "minimum": 0,
+                 "maximum": 1
+                },
+                "expansion": {
+                 "type": "number",
+                 "minimum": -0.25,
+                 "maximum": 0.25
+                },
+                "mode": {
+                 "type": "string",
+                 "enum": [
+                  "add",
+                  "subtract"
+                 ]
+                }
+               }
+              }
+             ]
             },
             "interpolation": {
              "type": "string",
@@ -8834,6 +9061,10 @@
               "up",
               "down"
              ]
+            },
+            "color": {
+             "type": "string",
+             "pattern": "^#[0-9A-Fa-f]{6}$"
             }
            },
            "required": [
@@ -11963,6 +12194,7 @@
               "saturation",
               "scale_position",
               "shake",
+              "shape_morph",
               "sharpen",
               "subject_track",
               "velocity_curve",
@@ -12784,6 +13016,34 @@
             },
             "effect_enabled": {
              "type": "boolean"
+            },
+            "shape_path_from": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 4096
+            },
+            "shape_path_to": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 4096
+            },
+            "shape_fill": {
+             "type": "string",
+             "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "shape_easing": {
+             "type": "string",
+             "enum": [
+              "ease_in_out",
+              "ease_in",
+              "ease_out",
+              "hold"
+             ]
+            },
+            "shape_opacity": {
+             "type": "number",
+             "minimum": 0,
+             "maximum": 1
             }
            },
            "required": [
@@ -13010,7 +13270,9 @@
               "rotation",
               "scale",
               "x",
-              "y"
+              "y",
+              "color",
+              "mask"
              ]
             },
             "at_ms": {
@@ -13063,7 +13325,9 @@
               "rotation",
               "scale",
               "x",
-              "y"
+              "y",
+              "color",
+              "mask"
              ]
             },
             "at_ms": {
@@ -13072,9 +13336,75 @@
              "maximum": 86400000
             },
             "value": {
-             "type": "number",
-             "minimum": -360,
-             "maximum": 360
+             "anyOf": [
+              {
+               "type": "number",
+               "minimum": -360,
+               "maximum": 360
+              },
+              {
+               "type": "string",
+               "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+               "type": "array",
+               "minItems": 3,
+               "maxItems": 3,
+               "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+               }
+              },
+              {
+               "type": "object",
+               "additionalProperties": false,
+               "required": [
+                "cx",
+                "cy",
+                "radius"
+               ],
+               "properties": {
+                "cx": {
+                 "type": "number",
+                 "minimum": 0,
+                 "maximum": 1
+                },
+                "cy": {
+                 "type": "number",
+                 "minimum": 0,
+                 "maximum": 1
+                },
+                "radius": {
+                 "type": "number",
+                 "minimum": 0,
+                 "maximum": 0.75
+                },
+                "feather": {
+                 "type": "number",
+                 "minimum": 0,
+                 "maximum": 0.5
+                },
+                "opacity": {
+                 "type": "number",
+                 "minimum": 0,
+                 "maximum": 1
+                },
+                "expansion": {
+                 "type": "number",
+                 "minimum": -0.25,
+                 "maximum": 0.25
+                },
+                "mode": {
+                 "type": "string",
+                 "enum": [
+                  "add",
+                  "subtract"
+                 ]
+                }
+               }
+              }
+             ]
             },
             "interpolation": {
              "type": "string",
@@ -13401,6 +13731,10 @@
               "up",
               "down"
              ]
+            },
+            "color": {
+             "type": "string",
+             "pattern": "^#[0-9A-Fa-f]{6}$"
             }
            },
            "required": [
@@ -13642,7 +13976,7 @@
   },
   {
    "name": "yourcut.transition_set",
-   "description_fr": "Pose/modifie (upsert par transition_id) une transition entre deux clips adjacents de la même piste (transition.set ; direction requise ssi wipe/slide, cut => duration_ms 0, durée ≤ plus petit clip). Relisible ensuite via timeline_get (section transitions). Rendu local : appliquée en xfade FFmpeg (fenêtre centrée sur le cut, durée de timeline préservée, handles = frames clonées, fondu audio symétrique) pour crossfade, fade_to_black, fade_to_white, wipe/slide et zoom ; dip_to_color (aucune couleur modélisée), clips non adjacents ou durée invalide = coupe franche + warning et transitions.refused dans le résultat du rendu, jamais une perte silencieuse. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
+   "description_fr": "Pose/modifie (upsert par transition_id) une transition entre deux clips adjacents de la même piste (transition.set ; direction requise ssi wipe/slide, color #RRGGBB requise ssi dip_to_color, cut => duration_ms 0, durée ≤ plus petit clip). Relisible ensuite via timeline_get (section transitions). Rendu local : appliquée en xfade FFmpeg (fenêtre centrée sur le cut, durée de timeline préservée, handles = frames clonées, fondu audio symétrique) pour crossfade, fade_to_black, fade_to_white, wipe/slide, zoom et dip_to_color (fondu vers color au cut, deux demi-fondus xfade fade via une source couleur unie) ; dip_to_color legacy sans color, clips non adjacents ou durée invalide = coupe franche + warning et transitions.refused dans le résultat du rendu, jamais une perte silencieuse. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
@@ -13696,6 +14030,10 @@
        "up",
        "down"
       ]
+     },
+     "color": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
      },
      "plan_id": {
       "type": "string",
