@@ -201,6 +201,12 @@ export function createApp(options = {}) {
     storeConfigError = err instanceof StoreError ? err.message : "store configuration error";
   }
   const limiter = new RateLimiter({ store, now });
+  // Limiteur mémoire (par instance) pour les routes appareil déjà
+  // authentifiées par jeton : compter chaque long-poll dans Redis
+  // coûtait 1 commande Upstash par cycle de 20 s, jour et nuit, pour
+  // un appareil légitime. L'appairage (code court, devinable) garde
+  // lui le compteur Redis cross-instance ci-dessous.
+  const relayLimiter = new RateLimiter({ now });
   const toolsListCache = new Map();
   // Relais Quantum Search (appairage + navigation directe). baseUrl résolu
   // par requête pour le QR : le service est créé paresseusement avec le base.
@@ -1784,7 +1790,12 @@ export function createApp(options = {}) {
         if (method !== "POST") return withCors(methodNotAllowed("POST"));
         const svc = searchDeviceFor(base);
         if (!svc) return withCors(storeUnavailable(base));
-        const limit = await rateCheck(`search-relay:${ipKey(ip)}`, rateLimits.mcpToolCall);
+        // Appairage : compteur Redis cross-instance (code devinable).
+        // Routes appareil à jeton : compteur mémoire, zéro commande
+        // Upstash par long-poll à vide.
+        const limit = path === "/search/pair/claim"
+          ? await rateCheck(`search-relay:${ipKey(ip)}`, rateLimits.mcpToolCall)
+          : await relayLimiter.hit(`search-relay:${ipKey(ip)}`, rateLimits.mcpToolCall);
         if (!limit.allowed) return withCors(tooMany(base, limit.retryAfterSec));
         const { data, error } = parseBody(lower, body, ["application/json"]);
         if (error || !data || typeof data !== "object" || Array.isArray(data)) return withCors(oauthError(base, 400, "invalid_request", "JSON invalide"));
@@ -1800,16 +1811,20 @@ export function createApp(options = {}) {
           }
           const auth = lower.authorization ?? "";
           const token = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
+          if (path === "/search/device/poll") {
+            // Auth + claim en un seul MGET, attente événementielle :
+            // voir pollAuthenticated dans search-device.js.
+            const waitMs = Math.max(0, Math.min(20_000, Number(data.wait_ms) || 0));
+            const out = await svc.pollAuthenticated(data.device_id, token, {
+              waitMs, capabilities: data.capabilities, appVersion: data.app_version,
+            });
+            if (!out) return withCors(oauthError(base, 401, "invalid_token", "Appareil inconnu, révoqué ou jeton invalide"));
+            return withCors(json(base, 200, out));
+          }
           const device = await svc.authenticateDevice(data.device_id, token);
           if (!device) return withCors(oauthError(base, 401, "invalid_token", "Appareil inconnu, révoqué ou jeton invalide"));
           if (path === "/search/device/heartbeat") {
             return withCors(json(base, 200, await svc.heartbeat(device, { capabilities: data.capabilities, appVersion: data.app_version })));
-          }
-          if (path === "/search/device/poll") {
-            const waitMs = Math.max(0, Math.min(20_000, Number(data.wait_ms) || 0));
-            return withCors(json(base, 200, await svc.poll(device, {
-              waitMs, capabilities: data.capabilities, appVersion: data.app_version,
-            })));
           }
           if (path === "/search/device/result") {
             if (!boundedString(data.command_id, 100)) return withCors(oauthError(base, 400, "invalid_request", "command_id requis"));

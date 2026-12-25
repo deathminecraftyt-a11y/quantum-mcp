@@ -51,32 +51,105 @@ const MAX_DEVICES_PER_ACCOUNT = 10;
 const CLAIM_LEASE_MS = 30_000; // sans résultat après 30 s, la commande est redélivrée (app crashée / contrat rejeté)
 const MAX_DELIVERIES = 40;
 const LONG_POLL_MAX_MS = 20_000;
-const LONG_POLL_CHECK_MS = 250;
+// Correctif événementiel hybride (quota Upstash) : AUCUN contrôle Redis
+// périodique rapide. Le long-poll dort en mémoire et n'est réveillé que
+// par un événement (dispatch, changement de session, révocation) sur la
+// même instance — l'événement est un simple « ding », jamais la
+// commande : à chaque réveil, l'état complet (tombstone, session, file)
+// est relu dans le store, seule vérité. Le filet de sécurité ne sert
+// qu'au cas cross-instance (dispatch servi par une autre instance
+// Vercel, qui ne peut pas réveiller celle-ci) et son rythme suit les
+// heures d'activité réelles mesurées (750 commits, Europe/Brussels :
+// 72 % entre 13h et 23h, pic 16h) :
+//   13h–23h   filet 5 s   (abondance)
+//   23h–3h30  filet 10 s  (soirée tardive moyenne)
+//   3h30–13h  aucun filet, retry_after_ms 40 s (pause creuse côté app)
+//   fenêtre active : filet 1,5 s pendant 2 min après une vraie
+//   commande dispatchée/livrée/rendue — la réactivité quand on s'en
+//   sert, pas en permanence. Attente toujours plafonnée à 20 s.
+const SAFETY_PEAK_MS = 5_000;
+const SAFETY_NIGHT_MS = 10_000;
+const SAFETY_ACTIVE_MS = 1_500;
+const ACTIVE_WINDOW_MS = 120_000;
+const OFFPEAK_RETRY_AFTER_MS = 40_000;
+const SUPERSEDED_RETRY_AFTER_MS = 5_000;
+const brusselsClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Brussels", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+export function brusselsMinutesOfDay(nowMs) {
+  const parts = brusselsClock.formatToParts(new Date(nowMs));
+  const hour = Number(parts.find((x) => x.type === "hour")?.value ?? 0) % 24;
+  const minute = Number(parts.find((x) => x.type === "minute")?.value ?? 0);
+  return hour * 60 + minute;
+}
+/** Plan du filet à un instant donné. safetyMs null = aucun filet. */
+export function pollSafetyPlan(nowMs, activeUntilMs = 0) {
+  if (activeUntilMs > nowMs) return { band: "active", safetyMs: SAFETY_ACTIVE_MS, retryAfterMs: 0 };
+  const mins = brusselsMinutesOfDay(nowMs);
+  if (mins >= 13 * 60 && mins < 23 * 60) return { band: "peak", safetyMs: SAFETY_PEAK_MS, retryAfterMs: 0 };
+  if (mins >= 23 * 60 || mins < 3 * 60 + 30) return { band: "night", safetyMs: SAFETY_NIGHT_MS, retryAfterMs: 0 };
+  return { band: "offpeak", safetyMs: null, retryAfterMs: OFFPEAK_RETRY_AFTER_MS };
+}
+// Attente de résultat côté dispatch : uniquement quand une commande a
+// réellement été demandée, donc un contrôle cross-instance toutes les
+// 2 s reste négligeable (borné à 25 s, seulement pendant un appel).
+const RESULT_SAFETY_CHECK_MS = 2_000;
+// lastSeenAt n.est réécrit que s.il date de plus de 60 s (seuil "en ligne"
+// = 90 s) : un SET par cycle de 20 s devenait un coût permanent à vide.
+const LAST_SEEN_WRITE_MS = 60_000;
 // Réveils intra-instance (dispatch -> long-poll, résultat -> dispatch).
-// Le store partagé reste la vérité cross-instance : les boucles revérifient
-// la file/le résultat toutes les 250 ms, donc un réveil perdu ne perd rien.
-const waiterRegistries = new WeakMap();
-function waitersFor(store) {
-  let registry = waiterRegistries.get(store);
-  if (!registry) { registry = new Map(); waiterRegistries.set(store, registry); }
+// Le store partagé reste la vérité cross-instance, revérifiée à
+// l'arrivée de chaque requête, à chaque réveil, et au contrôle de
+// sécurité rare ci-dessus : un réveil perdu ne perd rien, il retarde
+// au pire jusqu'au contrôle de sécurité ou au poll suivant.
+// Registre mémoire par instance : attentes, fenêtres actives, poll
+// actif par appareil. Rien ici n'est une vérité : le store décide.
+const registries = new WeakMap();
+function registryFor(store) {
+  let registry = registries.get(store);
+  if (!registry) {
+    registry = { waiters: new Map(), activeUntil: new Map(), activePolls: new Map() };
+    registries.set(store, registry);
+  }
   return registry;
 }
 function notifyWaiters(store, key) {
-  const set = waitersFor(store).get(key);
+  const registry = registryFor(store);
+  const set = registry.waiters.get(key);
   if (!set) return;
-  waitersFor(store).delete(key);
+  registry.waiters.delete(key);
   for (const resolve of set) resolve();
 }
+/**
+ * Enregistre une attente SYNCHRONIQUEMENT, avant toute relecture du
+ * store : c'est ce qui ferme la course du réveil perdu (un dispatch qui
+ * écrit la file puis sonne entre la lecture vide et l'enregistrement).
+ * L'appelant enregistre, relit, puis attend le signal ou son filet.
+ */
+function createSignal(store, key) {
+  const registry = registryFor(store);
+  let set = registry.waiters.get(key);
+  if (!set) { set = new Set(); registry.waiters.set(key, set); }
+  let resolve;
+  const promise = new Promise((r) => { resolve = r; });
+  set.add(resolve);
+  return {
+    promise,
+    cancel() {
+      set.delete(resolve);
+      if (set.size === 0 && registry.waiters.get(key) === set) registry.waiters.delete(key);
+    },
+  };
+}
 function waitForSignal(store, key, timeoutMs) {
-  return new Promise((resolve) => {
-    const registry = waitersFor(store);
-    let set = registry.get(key);
-    if (!set) { set = new Set(); registry.set(key, set); }
-    const done = () => { clearTimeout(timer); set.delete(done); resolve(); };
-    const timer = setTimeout(done, timeoutMs);
-    if (typeof timer.unref === "function") timer.unref();
-    set.add(done);
-  });
+  const signal = createSignal(store, key);
+  return Promise.race([
+    signal.promise,
+    new Promise((resolve) => {
+      const timer = setTimeout(resolve, timeoutMs);
+      if (typeof timer.unref === "function") timer.unref();
+    }),
+  ]).finally(() => signal.cancel());
 }
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
@@ -497,6 +570,29 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     if (typeof store.getMany === "function") return store.getMany(keys);
     return Promise.all(keys.map((key) => store.get(key)));
   }
+  // Fenêtre active (mémoire, par instance) : ouverte par un dispatch,
+  // une livraison ou un résultat ; le filet passe à 1,5 s pendant 2 min.
+  // Cross-instance, la livraison via filet l'ouvre sur l'instance du poll.
+  const markActive = (deviceId) => {
+    registryFor(store).activeUntil.set(deviceId, now() + ACTIVE_WINDOW_MS);
+  };
+  const activeUntilFor = (deviceId) => registryFor(store).activeUntil.get(deviceId) ?? 0;
+  // Compteur d'heures de dispatch : 24 cases (heure Europe/Brussels),
+  // incrémenté uniquement sur une vraie commande, pour mesurer les
+  // heures d'arrivée réelles et recaler les tranches sur des données.
+  // Coût : 1 lecture + 1 écriture par dispatch, jamais à vide. Course
+  // concurrente possible entre instances : statistique, pas un compteur
+  // de facturation — une incrémentation perdue de temps en temps est OK.
+  const dispatchHoursKey = "search-dispatch-hours";
+  async function recordDispatchHour() {
+    const hour = Math.floor(brusselsMinutesOfDay(now()) / 60);
+    const current = (await store.get(dispatchHoursKey)) ?? {};
+    const counts = Array.isArray(current.counts) && current.counts.length === 24
+      ? current.counts : Array(24).fill(0);
+    counts[hour] = (Number(counts[hour]) || 0) + 1;
+    await store.set(dispatchHoursKey,
+      { counts, timezone: "Europe/Brussels", updatedAt: nowIso() }, DEVICE_TTL_SEC);
+  }
   async function freshDevice(id) {
     if (!id) return null;
     const [revoked, d] = await getMany([revokedKey(id), deviceKey(id)]);
@@ -691,13 +787,19 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       if (!d) return null;
       const a = Buffer.from(d.tokenHash, "hex"); const b = Buffer.from(hash(token), "hex");
       if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-      d.lastSeenAt = nowIso();
-      await store.set(deviceKey(deviceId), d, DEVICE_TTL_SEC);
-      // Re-vérification après écriture : une révocation concurrente a posé
-      // le tombstone ; cette auth ne doit ni réussir ni ressusciter l'accès.
-      // (Une écriture par long-poll de 20 s / résultat : coût négligeable,
-      // contrairement à l'ancien heartbeat+poll toutes les 3 s.)
-      if (await isRevoked(deviceId)) return null;
+      // Écriture lastSeenAt throttlée : seulement si elle date de plus de
+      // LAST_SEEN_WRITE_MS. Sans écriture, rien à ressusciter : le
+      // tombstone a déjà été lu par freshDevice, et les opérations qui
+      // suivent (claim, résultat, heartbeat) le relisent dans leur MGET.
+      const seenAge = now() - Date.parse(d.lastSeenAt);
+      if (!Number.isFinite(seenAge) || seenAge >= LAST_SEEN_WRITE_MS) {
+        d.lastSeenAt = nowIso();
+        await store.set(deviceKey(deviceId), d, DEVICE_TTL_SEC);
+        // Re-vérification après écriture : une révocation concurrente a
+        // posé le tombstone ; cette auth ne doit ni réussir ni
+        // ressusciter l'accès.
+        if (await isRevoked(deviceId)) return null;
+      }
       return d;
     },
 
@@ -743,6 +845,10 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       await store.set(sessionKey(deviceId), { state: "stopped", origin: "mcp", updatedAt: nowIso() }, DEVICE_TTL_SEC);
       await store.delete(queueKey(deviceId));
       await liveViewTokens.revokeAllForDevice(deviceId);
+      // Réveille un long-poll en attente sur cette instance : il relit le
+      // tombstone et rend "stopped" tout de suite au lieu d'attendre le
+      // contrôle de sécurité.
+      notifyWaiters(store, `device:${deviceId}`);
       return { revoked: true, device_id: deviceId };
     },
 
@@ -826,15 +932,21 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
         store.set(queueKey(device.device_id), [...(queue ?? []), commandId].slice(-50), COMMAND_TTL_SEC),
         this.appendJournal(device.device_id, [{ type: "dispatch", action, narration: `Commande IA: ${action}${command.requiresApproval ? " (approbation appareil requise)" : " (lecture, journalisée)"}` }]),
       ]);
+      markActive(device.device_id);
+      await recordDispatchHour().catch(() => {});
       // Réveille immédiatement le long-poll de l'appareil (même instance) ;
-      // cross-instance, son contrôle file à 250 ms prend le relais.
+      // cross-instance, son filet horaire (5 s en abondance, 10 s la nuit,
+      // 1,5 s en fenêtre active) ou son poll suivant prend le relais.
       notifyWaiters(store, `device:${device.device_id}`);
       const deadline = now() + Math.max(0, Math.min(waitMs, 25_000));
       while (now() < deadline) {
         const current = await store.get(commandKey(commandId));
         if (current && current.status !== "pending") return commandView(current);
+        // Dort jusqu'à l'événement résultat (même instance) ; le timeout
+        // n'est qu'un filet cross-instance, et seulement pendant cet
+        // appel déjà demandé par l'utilisateur.
         await waitForSignal(store, `command:${commandId}`,
-          Math.min(LONG_POLL_CHECK_MS, Math.max(1, deadline - now())));
+          Math.min(RESULT_SAFETY_CHECK_MS, Math.max(1, deadline - now())));
       }
       const final = await store.get(commandKey(commandId));
       if (final && final.status !== "pending") return commandView(final);
@@ -850,10 +962,12 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       return commandView(command);
     },
 
-    /** Réclame au plus une commande (contrat historique, sans attente). */
-    async claimOnce(device) {
+    /** Réclame au plus une commande (contrat historique, sans attente).
+     * `prefetched` = [revoked, fresh, session, queue] déjà lus par
+     * pollAuthenticated dans son unique MGET d'arrivée. */
+    async claimOnce(device, prefetched = null) {
       const id = device.device_id ?? device.deviceId;
-      const [revoked, fresh, session, queueRaw] = await getMany([
+      const [revoked, fresh, session, queueRaw] = prefetched ?? await getMany([
         revokedKey(id), deviceKey(id), sessionKey(id), queueKey(id),
       ]);
       if (revoked || !fresh || fresh.revoked) return { session_state: "stopped", command: null, revoked: true };
@@ -935,17 +1049,24 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
     },
 
     /**
-     * Long-poll sortant : l'app garde UNE requête ouverte (20 s max) au lieu
-     * d'un heartbeat + poll toutes les 3 s. Une commande dispatchée réveille
-     * la requête immédiatement (même instance) ou au contrôle file suivant
-     * (250 ms, cross-instance). Le poll vaut heartbeat (auth + lastSeen).
+     * Long-poll événementiel hybride : l'app garde UNE requête ouverte
+     * (20 s max). Redis n'est lu qu'à l'arrivée, à un réveil événement
+     * (dispatch / session / révocation sur cette instance — simple
+     * « ding », état complet relu), et au filet horaire cross-instance
+     * (voir pollSafetyPlan : 5 s 13h–23h, 10 s 23h–3h30, aucun filet
+     * 3h30–13h avec retry_after_ms 40 s, 1,5 s en fenêtre active).
+     * Un seul poll actif par appareil et par instance : un nouveau poll
+     * remplace l'ancien, qui rend "superseded" avec un backoff, pour
+     * éviter double livraison et boucles de reconnexion.
      */
-    async poll(device, { waitMs = 0, capabilities = null, appVersion = null } = {}) {
+    async poll(device, { waitMs = 0, capabilities = null, appVersion = null, prefetched = null } = {}) {
       const id = device.device_id ?? device.deviceId;
       let capabilitiesWarning = null;
       if (Array.isArray(capabilities) || appVersion) {
-        const fresh = await freshDevice(id);
-        if (!fresh) return { session_state: "stopped", command: null, revoked: true };
+        // `device` est l'enregistrement frais lu à l'authentification
+        // (ou dans le MGET unique de pollAuthenticated) : pas de
+        // relecture Redis juste pour comparer les capacités.
+        const fresh = device;
         let changed = false;
         if (Array.isArray(capabilities)) {
           const next = capabilities.filter((c) => typeof c === "string").slice(0, 64);
@@ -966,26 +1087,111 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       }
       const meta = capabilitiesWarning
         ? { capabilities_warning: capabilitiesWarning } : {};
-      const first = await this.claimOnce(device);
       const wait = Math.max(0, Math.min(Number(waitMs) || 0, LONG_POLL_MAX_MS));
-      if (first.command || first.revoked || first.session_state !== "running" || wait === 0) {
-        return { ...first, ...meta, transport: wait > 0 ? "long-poll" : "poll" };
-      }
-      const deadline = now() + wait;
-      while (now() < deadline) {
-        await waitForSignal(store, `device:${id}`,
-          Math.min(LONG_POLL_CHECK_MS, Math.max(1, deadline - now())));
-        const [queue, session] = await getMany([queueKey(id), sessionKey(id)]);
-        const state = ["running", "paused", "stopped"].includes(session?.state) ? session.state : "stopped";
-        if (state !== "running") return { session_state: state, command: null, ...meta, transport: "long-poll" };
-        if (Array.isArray(queue) && queue.length) {
-          const claimed = await this.claimOnce(device);
-          if (claimed.command || claimed.revoked || claimed.session_state !== "running") {
-            return { ...claimed, ...meta, transport: "long-poll" };
-          }
+      const registry = registryFor(store);
+      // Un seul poll actif par appareil (cette instance) : le nouveau
+      // remplace l'ancien. Cross-instance, le lease de claimOnce reste
+      // la protection anti double livraison.
+      const previous = registry.activePolls.get(id);
+      let wakeSuperseded;
+      const superseded = new Promise((resolve) => { wakeSuperseded = resolve; });
+      const pollToken = { wake: () => wakeSuperseded() };
+      registry.activePolls.set(id, pollToken);
+      if (previous) previous.wake();
+      // Attente enregistrée AVANT la première lecture de la file :
+      // aucun réveil ne peut tomber entre la lecture et l'enregistrement.
+      let signal = createSignal(store, `device:${id}`);
+      try {
+        const first = await this.claimOnce(device, prefetched);
+        if (first.command) markActive(id);
+        if (first.command || first.revoked || first.session_state !== "running" || wait === 0) {
+          const plan = pollSafetyPlan(now(), activeUntilFor(id));
+          return { ...first, ...meta, transport: wait > 0 ? "long-poll" : "poll",
+            poll_mode: "event", safety_band: plan.band,
+            retry_after_ms: first.command ? 0 : plan.retryAfterMs };
         }
+        const deadline = now() + wait;
+        let lastCheckAt = now();
+        while (now() < deadline) {
+          const plan = pollSafetyPlan(now(), activeUntilFor(id));
+          const nextSafetyAt = plan.safetyMs
+            ? Math.min(deadline, lastCheckAt + plan.safetyMs) : deadline;
+          let timer;
+          const outcome = await Promise.race([
+            signal.promise.then(() => "event"),
+            superseded.then(() => "superseded"),
+            new Promise((resolve) => {
+              timer = setTimeout(() => resolve("timeout"), Math.max(1, nextSafetyAt - now()));
+              if (typeof timer.unref === "function") timer.unref();
+            }),
+          ]);
+          clearTimeout(timer);
+          signal.cancel();
+          if (outcome === "superseded") {
+            return { session_state: "running", command: null, ...meta,
+              transport: "long-poll", poll_mode: "event", superseded: true,
+              safety_band: plan.band, retry_after_ms: SUPERSEDED_RETRY_AFTER_MS };
+          }
+          if (outcome === "timeout" && now() >= deadline
+              && plan.safetyMs && deadline - lastCheckAt <= plan.safetyMs) {
+            // Fin de fenêtre juste après un filet : le contrôle complet
+            // de fin d'attente est l'arrivée du poll suivant, immédiate
+            // hors pause creuse. Pas de relecture redondante.
+            break;
+          }
+          // Réenregistrer AVANT de relire (course du réveil perdu), puis
+          // contrôle complet : tombstone, session, file. Vaut aussi
+          // contrôle de fin d'attente en pause creuse, avant les 40 s.
+          signal = createSignal(store, `device:${id}`);
+          const claimed = await this.claimOnce(device);
+          lastCheckAt = now();
+          if (claimed.command) {
+            markActive(id);
+            return { ...claimed, ...meta, transport: "long-poll",
+              poll_mode: "event", safety_band: "active", retry_after_ms: 0 };
+          }
+          if (claimed.revoked || claimed.session_state !== "running") {
+            return { ...claimed, ...meta, transport: "long-poll",
+              poll_mode: "event", safety_band: plan.band, retry_after_ms: 0 };
+          }
+          // File vide (ou commande en lease déjà délivrée) : on se
+          // rendort jusqu'au prochain événement ou filet.
+        }
+        const plan = pollSafetyPlan(now(), activeUntilFor(id));
+        return { session_state: "running", command: null, ...meta,
+          transport: "long-poll", poll_mode: "event",
+          safety_band: plan.band, retry_after_ms: plan.retryAfterMs };
+      } finally {
+        signal.cancel();
+        if (registry.activePolls.get(id) === pollToken) registry.activePolls.delete(id);
       }
-      return { session_state: "running", command: null, ...meta, transport: "long-poll" };
+    },
+
+    /**
+     * Entrée poll authentifiée en UN seul MGET : tombstone + appareil +
+     * session + file. Avant : rate-limit Redis + auth (MGET+SET+GET) +
+     * capacités (MGET) + claim (MGET) à chaque cycle de 20 s, même à
+     * vide. Rend null si l'authentification échoue (même contrat que
+     * authenticateDevice).
+     */
+    async pollAuthenticated(deviceId, token, options = {}) {
+      if (!deviceId || !token) return null;
+      const snapshot = await getMany([
+        revokedKey(deviceId), deviceKey(deviceId), sessionKey(deviceId), queueKey(deviceId),
+      ]);
+      const [revoked, d] = snapshot;
+      if (revoked || !d || d.revoked) return null;
+      const expiresAt = d.expiresAt ?? (Date.parse(d.pairedAt) + DEVICE_TTL_SEC * 1000);
+      if (!Number.isFinite(expiresAt) || expiresAt <= now()) return null;
+      const a = Buffer.from(d.tokenHash, "hex"); const b = Buffer.from(hash(token), "hex");
+      if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+      const seenAge = now() - Date.parse(d.lastSeenAt);
+      if (!Number.isFinite(seenAge) || seenAge >= LAST_SEEN_WRITE_MS) {
+        d.lastSeenAt = nowIso();
+        await store.set(deviceKey(deviceId), d, DEVICE_TTL_SEC);
+        if (await isRevoked(deviceId)) return null;
+      }
+      return this.poll(d, { ...options, prefetched: snapshot });
     },
 
     /** L'app rend le résultat + événements live du journal. */
@@ -1032,6 +1238,7 @@ export function createSearchDeviceService({ store, now = () => Date.now(), baseU
       ];
       if (Array.isArray(events) && events.length) writes.push(this.appendJournal(id, events));
       await Promise.all(writes);
+      markActive(id); // les commandes arrivent souvent en chaîne
       notifyWaiters(store, `command:${commandId}`);
       return { accepted: true, status: command.status };
     },
