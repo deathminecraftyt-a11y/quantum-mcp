@@ -266,6 +266,18 @@ test("révocation non ressuscitable : auth/heartbeat concurrents, poll/result co
   };
   const service = createSearchDeviceService({ store, baseUrl: "https://quantum-mcp.example" });
   const { claim, device } = await paired(service);
+  // Correctif événementiel (quota) : lastSeenAt n'est réécrit que s'il
+  // date de plus de 60 s (LAST_SEEN_WRITE_MS). Appareil fraîchement
+  // appairé = lastSeenAt frais = aucune écriture à retarder : l'auth
+  // se terminerait avant même le début de la révocation et réussirait
+  // légitimement (elle précède la révocation, rien n'est ressuscité,
+  // et heartbeat/poll/result ci-dessous relisent le tombstone). Pour
+  // exercer la course visée — écriture lastSeenAt concurrente à la
+  // révocation, coupée par la re-vérification du tombstone après
+  // écriture — on vieillit lastSeenAt au-delà du seuil de throttle.
+  const stored = await inner.get(`search-device:${claim.device_id}`);
+  stored.lastSeenAt = new Date(Date.now() - 61_000).toISOString();
+  await inner.set(`search-device:${claim.device_id}`, stored, 90 * 24 * 3600);
   delayDeviceSet = true;
   const authPromise = service.authenticateDevice(claim.device_id, claim.device_token);
   await new Promise((r) => setTimeout(r, 10));
