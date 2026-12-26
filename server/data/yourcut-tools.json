@@ -1,18 +1,78 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + yourcut/mcp/server.py specs (92 outils dispatch, fenetre L15 proxies/L16 multicam/L18 Lottie/lots libres, 2026-12-23)",
- "manifest_sha256": "sha256:6301e2fd811936bcf63da1a08774959405d4f91cf7890acf9049e3ac9fcddf87",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + specs serveur local (117 outils dispatch : 92 historiques + 17 candidats hors coeur + 8 surfaces CLI, audit MCP unique 2026-12-26)",
+ "manifest_sha256": "sha256:83debe37bb82cc39bc401561fc0ef8acea7322e6b9708558d8842cb0751e0a34",
  "excluded_not_wired": [],
  "tools": [
   {
+   "name": "yourcut.asset_credit_get",
+   "description_fr": "Bloc de crédits/attributions à publier pour le projet, généré depuis les preuves de licence des assets.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.asset_deposit_list",
+   "description_fr": "Liste les fichiers déposés par l'utilisateur pour le projet (registre confiné), prêts pour yourcut.asset_import : asset_id, kind et sha256 exacts.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
    "name": "yourcut.asset_import",
-   "description_fr": "Enregistre dans le projet un asset déjà déposé par l'utilisateur dans le registre confiné (CLI locale : yourcut import deposit), par asset_id, kind et sha256 exacts (jamais de chemin ni d'URL libre). Approbation renforcée par approval_request_id : premier appel = demande déposée avec les paramètres exacts validés (dépôt, kind et hash vérifiés avant), réappel après approbation humaine hors MCP = enregistrement unique (média copié dans le bundle, visible via asset_list). Probe/décodage vérifiés dès le dépôt ; asset non décodable refusé typé asset_undecodable avant toute demande d'approbation ; ffprobe absent = signalé non bloquant. kind=police : refus typé, aucun sniff de police.",
+   "description_fr": "Enregistre dans le projet un asset déjà déposé par l'utilisateur dans le registre confiné (CLI locale : yourcut import deposit), par asset_id, kind et sha256 exacts (jamais de chemin ni d'URL libre). Approbation renforcée par approval_request_id : premier appel = demande déposée avec les paramètres exacts validés (dépôt, kind et hash vérifiés avant), réappel après approbation humaine hors MCP = enregistrement unique (média copié dans le bundle, visible via asset_list). Probe/décodage vérifiés dès le dépôt ; asset non décodable refusé typé asset_undecodable avant toute demande d'approbation ; ffprobe absent = signalé non bloquant. kind=texte : SRT/WebVTT, sous-titres ASS et transcription horodatée (texte [HH:MM:SS.mmm] ou JSON words/segments), parsés en entier dès le dépôt (résumé des cues et pertes rapportées, sans le texte). kind=police : refus typé, aucun sniff de police.",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -79,10 +139,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -136,10 +196,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -196,15 +256,50 @@
    }
   },
   {
+   "name": "yourcut.asset_proof_get",
+   "description_fr": "Dossier de preuve licence / Content ID du projet (ou d'un asset), en JSON et markdown.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "asset_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Asset précis (optionnel, défaut tout le projet)."
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
    "name": "yourcut.asset_proxy_create",
    "description_fr": "Crée le proxy de lecture d'un asset vidéo du projet (preset fermé proxy-540p = 960x540, transcode FFmpeg synchrone borné après approbation, publié dans le bundle par hash, relu par asset_proxy_status). Asset non vidéo/hors ligne/hash divergent = refus typé avant approbation. Rejeu même source+preset = already_created sans re-transcode. N'active pas le mode proxy (asset_proxy_toggle) et ne change jamais l'export, toujours en pleine résolution originale. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -284,10 +379,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -351,10 +446,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -420,10 +515,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -557,10 +652,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -663,10 +758,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -710,10 +805,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -832,10 +927,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -957,10 +1052,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1031,10 +1126,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1093,10 +1188,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1171,10 +1266,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1207,10 +1302,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1290,10 +1385,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1349,10 +1444,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1372,7 +1467,58 @@
        "properties": {
         "kind": {
          "type": "string",
-         "maxLength": 64
+         "enum": [
+          "track_create",
+          "track_mix",
+          "track_input",
+          "bus_create",
+          "clip_import",
+          "clip_gain",
+          "fade_create",
+          "insert_create",
+          "insert_update",
+          "insert_delete",
+          "send_create",
+          "send_update",
+          "automation_set",
+          "tempo_set",
+          "marker_create",
+          "midi_clip_create",
+          "midi_note_create",
+          "process_apply",
+          "undo",
+          "redo",
+          "strip_update",
+          "insert_bypass",
+          "insert_move",
+          "send_delete",
+          "automation_write_range",
+          "automation_clear",
+          "automation_ducking",
+          "midi_notes_create",
+          "midi_step_pattern_create",
+          "midi_note_edit",
+          "midi_notes_delete",
+          "midi_notes_move",
+          "midi_notes_velocity",
+          "midi_quantize",
+          "midi_transpose",
+          "midi_velocity_change",
+          "midi_duration_change",
+          "midi_remove_duplicates",
+          "midi_split_notes",
+          "instrument_set",
+          "instrument_param_set",
+          "instrument_transfer",
+          "sampler_load",
+          "sampler_clear",
+          "meter_set",
+          "key_change_create",
+          "midi_import",
+          "ducking_automation_create",
+          "midi_export"
+         ],
+         "description": "Type d'opération SoundCraft (catalogue fermé ; paramètres de chaque kind dans la description de l'outil)."
         },
         "track_kind": {
          "type": "string",
@@ -1800,10 +1946,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1867,10 +2013,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -1967,10 +2113,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2032,10 +2178,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2168,10 +2314,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2235,10 +2381,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2318,10 +2464,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2385,10 +2531,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2456,15 +2602,447 @@
    }
   },
   {
+   "name": "yourcut.collab_lock_acquire",
+   "description_fr": "Pose un verrou d'édition collaboratif sur le projet ou une partie (évite deux montages en même temps). Refusé si un autre détenteur a un verrou vivant. Approbation renforcée.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "holder_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant de celui qui prend le verrou."
+     },
+     "scope": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Partie verrouillée : project, timeline, audio… (défaut project)."
+     },
+     "ttl_s": {
+      "type": "integer",
+      "minimum": 30,
+      "maximum": 86400,
+      "description": "Durée du verrou en secondes (défaut 3600)."
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Révision actuelle du projet (voir yourcut.project_get) ; si elle a changé, l'appel est refusé et il faut relire."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "idempotency_key",
+     "holder_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.collab_lock_release",
+   "description_fr": "Libère un verrou d'édition pris par holder_id. Approbation renforcée.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "holder_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du détenteur du verrou."
+     },
+     "scope": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Partie verrouillée (défaut project)."
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Révision actuelle du projet (voir yourcut.project_get) ; si elle a changé, l'appel est refusé et il faut relire."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "idempotency_key",
+     "holder_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.collab_member_list",
+   "description_fr": "Liste les membres collaborateurs du projet et leur rôle (viewer, commenter, editor, admin), magasin local de l'appareil.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50,
+      "description": "Nombre maximum de résultats renvoyés."
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.collab_member_update",
+   "description_fr": "Ajoute ou modifie un membre collaborateur du projet, ou le retire (action=remove). Approbation renforcée sur l'appareil.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "member_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du membre (compte ou nom technique, sans espace)."
+     },
+     "action": {
+      "type": "string",
+      "enum": [
+       "upsert",
+       "remove"
+      ],
+      "description": "upsert = ajouter ou changer le rôle ; remove = retirer le membre."
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "viewer",
+       "commenter",
+       "editor",
+       "admin"
+      ],
+      "description": "Rôle du membre : viewer lit, commenter commente, editor modifie, admin gère."
+     },
+     "display_name": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "Nom affiché du membre (optionnel)."
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Révision actuelle du projet (voir yourcut.project_get) ; si elle a changé, l'appel est refusé et il faut relire."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "idempotency_key",
+     "member_id",
+     "action"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.collab_permission_check",
+   "description_fr": "Vérifie si un membre a le droit demandé sur le projet (read, comment, edit, admin) selon son rôle local.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "member_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du membre à vérifier."
+     },
+     "permission": {
+      "type": "string",
+      "enum": [
+       "read",
+       "comment",
+       "edit",
+       "admin"
+      ],
+      "description": "Droit demandé : read, comment, edit ou admin."
+     }
+    },
+    "required": [
+     "project_id",
+     "member_id",
+     "permission"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.collab_review_create",
+   "description_fr": "Ouvre une demande de relecture du projet (titre + description) que d'autres membres décideront. Approbation renforcée.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "author_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du demandeur."
+     },
+     "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Titre court de la demande de relecture."
+     },
+     "description": {
+      "type": "string",
+      "maxLength": 4000,
+      "description": "Ce qu'il faut relire, en détail (optionnel)."
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Révision actuelle du projet (voir yourcut.project_get) ; si elle a changé, l'appel est refusé et il faut relire."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "idempotency_key",
+     "author_id",
+     "title"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.collab_review_decide",
+   "description_fr": "Décide une demande de relecture : approuver, demander des changements ou rejeter. Approbation renforcée.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "review_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant de la demande (créée par yourcut.collab_review_create)."
+     },
+     "decider_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant de celui qui décide."
+     },
+     "decision": {
+      "type": "string",
+      "enum": [
+       "approve",
+       "request_changes",
+       "reject"
+      ],
+      "description": "Décision : approve, request_changes ou reject."
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "Motif de la décision (optionnel)."
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Révision actuelle du projet (voir yourcut.project_get) ; si elle a changé, l'appel est refusé et il faut relire."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "idempotency_key",
+     "review_id",
+     "decider_id",
+     "decision"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
    "name": "yourcut.color_match_apply",
    "description_fr": "Correspondance couleur mesurée entre un asset et un asset de référence du projet : moyenne/écart-type par canal sur images échantillonnées à at_ms/reference_at_ms, transformée affine par canal (strength 0..1) matérialisée en LUT .cube puis appliquée (ffmpeg lut3d), artefact MP4/PNG + mesures avant/référence/après. Méthode statistique globale déclarée, pas un étalonnage perceptuel. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2551,10 +3129,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -2643,10 +3221,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -3392,15 +3970,279 @@
    }
   },
   {
+   "name": "yourcut.comment_create",
+   "description_fr": "Ajoute un commentaire de relecture au projet, éventuellement attaché à un clip ou un instant. Approbation renforcée.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "author_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant de l'auteur du commentaire."
+     },
+     "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "Texte du commentaire."
+     },
+     "target_type": {
+      "type": "string",
+      "enum": [
+       "project",
+       "clip",
+       "timeline",
+       "asset"
+      ],
+      "description": "À quoi le commentaire est attaché."
+     },
+     "target_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du clip/asset visé (optionnel)."
+     },
+     "at_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000,
+      "description": "Instant visé dans la timeline, en millisecondes (optionnel)."
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Révision actuelle du projet (voir yourcut.project_get) ; si elle a changé, l'appel est refusé et il faut relire."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "idempotency_key",
+     "author_id",
+     "text"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.comment_list",
+   "description_fr": "Liste les commentaires de relecture du projet, du plus récent au plus ancien.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50,
+      "description": "Nombre maximum de résultats renvoyés."
+     },
+     "resolved": {
+      "type": "boolean",
+      "description": "true = seulement les résolus, false = seulement les ouverts, absent = tous."
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.comment_update",
+   "description_fr": "Modifie un commentaire : nouveau texte et/ou marqué résolu ou rouvert. Approbation renforcée.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "comment_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du commentaire (voir yourcut.comment_list)."
+     },
+     "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "Nouveau texte (optionnel)."
+     },
+     "resolved": {
+      "type": "boolean",
+      "description": "true = résolu, false = rouvert (optionnel)."
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Révision actuelle du projet (voir yourcut.project_get) ; si elle a changé, l'appel est refusé et il faut relire."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "idempotency_key",
+     "comment_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.community_item_get",
+   "description_fr": "Détail d'un ajout communautaire local par son identifiant (commande CLI community show).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "item_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant de l'ajout communautaire."
+     },
+     "version": {
+      "type": "string",
+      "maxLength": 32,
+      "description": "Version précise (optionnel, défaut la plus récente)."
+     }
+    },
+    "required": [
+     "item_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.community_item_list",
+   "description_fr": "Liste les ajouts communautaires locaux publiés, avec leur état d'installation (commande CLI community list).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Type d'ajout à filtrer (optionnel)."
+     },
+     "query": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Mot recherché (optionnel)."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50,
+      "description": "Nombre maximum de résultats renvoyés."
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
    "name": "yourcut.effect_add",
    "description_fr": "Ajoute un effet du catalogue à un clip (effect.add). Paramètres fins valides uniquement pour le kind qui les déclare (voir effect_catalog) : combinaison invalide refusée au plan_preview, jamais appliquée. typed_preset (shake_petit/shake_moyen/punch_drop/punch_petit/velocity_u/reframe_fond_flou, voir effect_catalog.typed_presets pour l'expansion exacte à mettre dans le plan_preview) expansé en paramètres explicites ; incompatible avec preset/paramètres fins. Vague 36 : effect_order 0..999 (ordre d'empilement, absent = 500 au tri) et effect_enabled booléen (désactivé = conservé mais non rendu). 339 Animation de formes (option B, aucun nouvel outil) : effect_kind=shape_morph + shape_path_from/shape_path_to (paths bornés M/L/Z absolus, coordonnées [0,1], 3..64 sommets), shape_fill #RRGGBB, shape_easing ease_in_out/ease_in/ease_out/hold (jamais linéaire), shape_opacity 0..1 ; morph sur la durée du clip, rastérisé en overlay au rendu local. Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -4470,10 +5312,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -4527,10 +5369,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5600,10 +6442,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5661,10 +6503,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5758,10 +6600,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5811,10 +6653,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5856,10 +6698,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5896,15 +6738,37 @@
    }
   },
   {
+   "name": "yourcut.integration_account_list",
+   "description_fr": "État honnête des comptes/intégrations connus de l'appareil (compte Quantum, connexion disponible ou non). Aucun secret, aucun e-mail.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
    "name": "yourcut.interchange_import",
    "description_fr": "Importe un fichier d'échange confiné à la racine locale (OTIO JSON, EDL CMX 3600 ou FCPXML, parseurs bornés) en timeline JSON normalisée publiée comme artefact du bundle, avec pertes explicites. apply=false (défaut) : artefact seulement, timeline du projet inchangée. apply=true : la timeline importée est ajoutée comme NOUVELLE timeline du projet (révision +1, timeline existante intacte) sous la même approbation renforcée portant sur apply=true ; chaque média doit correspondre à un asset existant du bundle (id, chemin ou nom de fichier, correspondance unique), sinon refus typé avant approbation, rien n'est appliqué. Captions importées non appliquées (perte déclarée). AAF/OMF binaire (CFB) reconnu et refusé typé (interchange_binary_unsupported), aucun clip importé : import AAF non branché. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -5993,10 +6857,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6022,10 +6886,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6050,10 +6914,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6108,20 +6972,98 @@
    "scope": "quantum:yourcut:write",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
     "properties": {
      "kind": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+      "enum": [
+       "qa_report",
+       "render"
+      ],
+      "description": "Type de job : qa_report = rapport QA du projet (params.project_id) ; render = rendu, refusé ici car approbation renforcée requise (passer par yourcut.render_create)."
      },
      "params": {
-      "type": "object"
+      "type": "object",
+      "description": "Paramètres du job selon kind : qa_report exige project_id (render_id/report_id optionnels) ; render (refusé ici, voir render_create) accepte project_id, preset_id, expected_revision et les options de rendu ci-dessous.",
+      "properties": {
+       "project_id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+       },
+       "render_id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+       },
+       "report_id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+       },
+       "preset_id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+       },
+       "timeline_id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$"
+       },
+       "expected_revision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Révision attendue du projet (render)."
+       },
+       "width": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 7680,
+        "description": "Largeur paire du rendu (avec height)."
+       },
+       "height": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 7680,
+        "description": "Hauteur paire du rendu (avec width)."
+       },
+       "fps_num": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "description": "Numérateur des images/seconde (avec fps_den)."
+       },
+       "fps_den": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "description": "Dénominateur des images/seconde (avec fps_num)."
+       },
+       "crf": {
+        "type": "integer",
+        "minimum": 12,
+        "maximum": 32,
+        "description": "Qualité vidéo CRF 12..32 (render)."
+       },
+       "include_before_after": {
+        "type": "boolean",
+        "description": "Inclure l'aperçu avant/après (render, défaut vrai)."
+       },
+       "memory_budget_mb": {
+        "type": "integer",
+        "minimum": 64,
+        "maximum": 65536,
+        "description": "Plafond mémoire du rendu en Mio."
+       },
+       "preset_sha256": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$",
+        "description": "Empreinte SHA-256 du preset (render)."
+       }
+      },
+      "additionalProperties": false
      },
      "idempotency_key": {
       "type": "string",
@@ -6151,10 +7093,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6180,10 +7122,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6343,10 +7285,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6406,10 +7348,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6461,10 +7403,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6541,10 +7483,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6603,10 +7545,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6649,15 +7591,55 @@
    }
   },
   {
+   "name": "yourcut.marketplace_item_list",
+   "description_fr": "Liste les ajouts communautaires publiés dans le catalogue local (marketplace YourCut), filtrables par type et recherche.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Type d'ajout à filtrer (optionnel)."
+     },
+     "query": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Mot recherché dans le titre et la description (optionnel)."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50,
+      "description": "Nombre maximum de résultats renvoyés."
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
    "name": "yourcut.multicam_create",
    "description_fr": "Crée une timeline multicam synchronisée depuis 2 à 9 assets vidéo du projet (angle 0 = référence) : method=audio mesure l'offset de chaque angle par corrélation d'enveloppe RMS du son commun (mesurée sur les 120 premières secondes, décalage ±30 s max, précision ±25 ms, score de fiabilité renvoyé, sync non fiable = refus typé), method=in suppose les angles déjà alignés au début. cuts=[{angle, at_ms}] pose les changements d'angle (first_angle au départ) ; le résultat est une NOUVELLE timeline aplatie V1 rendable par render_create (source_in synchronisés), structure conservée et relisible par multicam_get. audio_mode=switch : le son suit l'angle actif ; camera1 : son continu de l'angle 0 (V1 à -60 dB, borne du modèle, pas un silence exact). Ce n'est pas une structure multicam FilmCraft : coupes figées à la création, refaire l'appel pour changer d'angles. Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts (sync déjà mesurée, refus avant demande si non fiable), réappel après approbation humaine hors MCP = exécution unique, révision +1.",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6789,10 +7771,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -6846,10 +7828,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -7018,10 +8000,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": false,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9105,15 +10087,45 @@
    }
   },
   {
+   "name": "yourcut.plugin_list",
+   "description_fr": "Liste les plugins YourCut connus de l'appareil : paquets déclarés et ajouts communautaires installés.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50,
+      "description": "Nombre maximum de résultats renvoyés."
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
    "name": "yourcut.preset_create",
    "description_fr": "Crée un preset de livraison utilisateur (id user-*, dérivé d'un preset du catalogue fermé, surcharges bornées dont container mp4/webm/mov/mkv + video_codec h264/vp9/vp8/prores_422_hq + audio_codec aac/opus/mp3/eac3/pcm_s16le/pcm_s24le en combinaison fermée compatible — webm exige vp9/vp8 + opus, vague 13 ; bitrate_mode vbr/cbr + passes 1/2 vague 14 : cbr = débit constant strict au video_bitrate_mbps borné (b:v=minrate=maxrate, bufsize 1 s, nal-hrd=cbr x264, refus prores), passes=2 = deux passes x264 réel exigeant cbr + h264, passlog confiné) dans le store local de la racine : listé par preset_list, utilisable par render_estimate_size/time, export_preview et le rendu réel (render_create/render_batch_create, résolution du store avant approbation et dans le job). Approbation renforcée signée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = exécution unique (artefact dans le bundle, id + sha256).",
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9265,10 +10277,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9328,10 +10340,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9368,10 +10380,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9431,10 +10443,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9480,10 +10492,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9550,10 +10562,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9603,10 +10615,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9646,10 +10658,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9696,10 +10708,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9778,10 +10790,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9908,10 +10920,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -9974,10 +10986,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10066,10 +11078,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10132,10 +11144,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10240,10 +11252,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10270,10 +11282,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10315,10 +11327,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10382,10 +11394,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10440,10 +11452,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10500,10 +11512,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10552,10 +11564,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10669,10 +11681,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10793,10 +11805,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10885,10 +11897,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -10954,10 +11966,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11026,10 +12038,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11078,15 +12090,376 @@
    }
   },
   {
+   "name": "yourcut.share_link_create",
+   "description_fr": "Crée un lien de partage local du projet (identifiant + jeton, hash seul stocké). Aucune URL publique : aucun serveur de partage n'existe encore, le résultat le dit. Approbation renforcée.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "viewer",
+       "commenter",
+       "editor",
+       "admin"
+      ],
+      "description": "Rôle donné à qui possède le lien."
+     },
+     "label": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "Étiquette pour reconnaître ce lien (optionnel)."
+     },
+     "expires_in_days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 365,
+      "description": "Durée de validité en jours (défaut 30)."
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Révision actuelle du projet (voir yourcut.project_get) ; si elle a changé, l'appel est refusé et il faut relire."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "idempotency_key",
+     "role"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.share_link_list",
+   "description_fr": "Liste les liens de partage du projet (sans les jetons).",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50,
+      "description": "Nombre maximum de résultats renvoyés."
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.share_link_revoke",
+   "description_fr": "Révoque un lien de partage du projet : son jeton cesse aussitôt de valoir. Approbation renforcée.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "share_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du lien (voir yourcut.share_link_list)."
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Révision actuelle du projet (voir yourcut.project_get) ; si elle a changé, l'appel est refusé et il faut relire."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "idempotency_key",
+     "share_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.source_catalog_list",
+   "description_fr": "Catalogue typé des sources libres de droits (clips, musique, SFX) : statut réel de chacune, licence, accès. Lecture seule.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "maxLength": 32,
+      "description": "Filtrer par type de média (optionnel)."
+     },
+     "status": {
+      "type": "string",
+      "maxLength": 32,
+      "description": "Filtrer par statut, ex. active (optionnel)."
+     },
+     "usable_only": {
+      "type": "boolean",
+      "description": "true = seulement les sources utilisables tout de suite."
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.stock_import_create",
+   "description_fr": "Importe un média libre trouvé par yourcut.stock_search : licence revérifiée à la source, téléchargement borné, dépôt dans le registre confiné avec preuve. Ensuite yourcut.asset_import l'enregistre dans le projet. Approbation renforcée.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.\\-]{0,127}$",
+      "description": "Identifiant du projet YourCut (voir yourcut.project_list)."
+     },
+     "source": {
+      "type": "string",
+      "enum": [
+       "openverse",
+       "wikimedia"
+      ],
+      "description": "Source du résultat de recherche."
+     },
+     "source_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "description": "Identifiant du média chez la source (donné par yourcut.stock_search)."
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "video",
+       "audio",
+       "image"
+      ],
+      "description": "Type de média importé."
+     },
+     "allow_ccby": {
+      "type": "boolean",
+      "description": "Accepter CC BY (crédit obligatoire)."
+     },
+     "allow_sa": {
+      "type": "boolean",
+      "description": "Accepter CC BY-SA."
+     },
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Révision actuelle du projet (voir yourcut.project_get) ; si elle a changé, l'appel est refusé et il faut relire."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "project_id",
+     "expected_revision",
+     "idempotency_key",
+     "source",
+     "source_id",
+     "kind"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.stock_search",
+   "description_fr": "Cherche des médias libres de droits sans clé (Openverse, Wikimedia Commons) : vidéo, audio ou image, licence classée. Pixabay reste en pause.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Mots recherchés, ex. « ocean sunset »."
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "video",
+       "audio",
+       "image"
+      ],
+      "description": "Type de média cherché."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "default": 10,
+      "description": "Nombre de résultats par source."
+     },
+     "allow_ccby": {
+      "type": "boolean",
+      "description": "Accepter les licences CC BY (crédit obligatoire). Défaut false."
+     },
+     "allow_sa": {
+      "type": "boolean",
+      "description": "Accepter les licences CC BY-SA (partage à l'identique). Défaut false."
+     }
+    },
+    "required": [
+     "query",
+     "kind"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.system_capability_list",
+   "description_fr": "Capacités réelles de l'appareil YourCut : outils branchés, moteurs présents (ffmpeg/ffprobe), version. Rien n'est promis qui ne soit mesuré.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
    "name": "yourcut.template_list",
    "description_fr": "Catalogue réel des templates motion Quantum (validé).",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11128,10 +12501,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11238,10 +12611,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11287,10 +12660,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11358,10 +12731,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11595,10 +12968,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -11692,10 +13065,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -13797,10 +15170,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -13923,10 +15296,10 @@
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -13980,10 +15353,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "plan",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": true,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -14079,10 +15452,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",
@@ -14149,10 +15522,10 @@
    "scope": "quantum:yourcut:write",
    "approval": "enhanced",
    "annotations": {
+    "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": false
+    "openWorldHint": false
    },
    "inputSchema": {
     "type": "object",

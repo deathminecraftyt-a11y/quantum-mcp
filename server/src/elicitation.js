@@ -12,6 +12,16 @@
 // (tools.js) refuse approval_channel_required, approved=true
 // auto-déclaré par l'IA ne vaut pas approbation (audit 2026-12-23).
 // Le repli historique ne subsiste que pour les écritures non sensibles.
+// Audit MCP unique 2026-12-26 (demande Mahmoudi : outils YourCut
+// inutilisables dans les clients sans élicitation) : les écritures
+// YourCut plan/enhanced ont DÉJÀ une approbation humaine obligatoire
+// sur l'appareil (plan exact signé localement, ou approval_request_id
+// signé) — l'élicitation y est une couche en plus, pas la seule. Sans
+// élicitation déclarée, elles sont donc dispatchées vers l'appareil,
+// qui refuse approval_required / plan_not_approved tant que l'humain
+// n'a pas approuvé localement : rien ne s'exécute sans lui. Tous les
+// autres outils sensibles (chat/wiki/search/cli/community,
+// yourcut.device_revoke) restent fail-closed sans élicitation.
 import { createHash, randomUUID } from "node:crypto";
 import { sign, verify, hashId } from "./tokens.js";
 
@@ -22,6 +32,10 @@ const YOURCUT_SENSITIVE_TOOLS = Object.entries(YOURCUT_APPROVAL)
   .filter(([, level]) => level === "plan" || level === "enhanced")
   .map(([name]) => name);
 export const ACCEPT_ALL_TTL_SEC = 30 * 60;
+
+/** Écritures YourCut dont l'approbation humaine locale sur l'appareil
+ * est obligatoire en aval : repli sans élicitation autorisé. */
+export const YOURCUT_DEVICE_APPROVED_TOOLS = new Set(YOURCUT_SENSITIVE_TOOLS);
 
 export const SENSITIVE_TOOLS = new Set([
   "chat.message_send", "wiki.article_publish", "wiki.draft_post",

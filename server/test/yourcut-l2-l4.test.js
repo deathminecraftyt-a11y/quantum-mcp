@@ -456,7 +456,7 @@ test("L4 status/capabilities honnêtes : dégradé, hors ligne, en ligne, relais
   const noRelay = await runTool("yourcut.status", {}, { subject: "u", scopes: READ });
   assert.equal(noRelay.status, "degraded");
   assert.equal(noRelay.relay_available, false);
-  assert.equal(noRelay.wired_tools, 92);
+  assert.equal(noRelay.wired_tools, 117);
   assert.match(noRelay.note, /appairage est impossible/);
   assert.doesNotMatch(noRelay.note, /pairing_start/);
 
@@ -510,13 +510,13 @@ test("L4 RENDER_TOOLS exact : 3 rendus annotés, export_preview non", async () =
   assert.equal(prev.transitions_not_applied, undefined);
 });
 
-test("guide v1.53.0 : enhanced régénéré, honnêteté matrice/cloud/geq", () => {
-  assert.equal(GUIDE_VERSION, "1.53.0");
+test("guide v1.54.0 : enhanced régénéré, honnêteté matrice/cloud/geq", () => {
+  assert.equal(GUIDE_VERSION, "1.54.0");
   const line = GUIDE.workflows.yourcut_montage
     .find((l) => l.startsWith("Renforcé (enhanced"));
   const enhanced = Object.entries(YOURCUT_APPROVAL)
     .filter(([, v]) => v === "enhanced").map(([n]) => n.slice(8)).sort();
-  assert.equal(enhanced.length, 30);
+  assert.equal(enhanced.length, 40); // 30 + 10 écritures extra renforcées
   for (const n of enhanced) assert.ok(line.includes(n), n);
   assert.ok(!line.split("Plan (")[0].includes("project_snapshot"));
   assert.match(PARITY.etat_reel, /waiting_pairing/);

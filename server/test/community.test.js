@@ -36,7 +36,7 @@ const draftArgs = (over = {}) => ({
   idempotency_key: "community-test-1", ...over,
 });
 
-test("registre : 18 outils communautaires, scopes par projet, aucun yourcut.community_*", () => {
+test("registre : 18 outils communautaires écosystème + communauté locale YourCut lecture", () => {
   assert.equal(COMMUNITY_TOOL_NAMES.length, 18);
   for (const name of COMMUNITY_TOOL_NAMES) {
     const tool = toolByName(name);
@@ -47,12 +47,16 @@ test("registre : 18 outils communautaires, scopes par projet, aucun yourcut.comm
     assert.equal(tool.annotations.readOnlyHint, level === "read", name);
     assert.ok(tool.outputSchema?.properties, `${name} outputSchema`);
   }
-  assert.ok(!TOOLS.some((t) => t.name.startsWith("yourcut.community_")), "aucun yourcut.community_* (backend non prouvé)");
+  // Audit 2026-12-26 : communauté locale YourCut en lecture seulement
+  // (catalogue de l'appareil) ; aucune publication publique promise.
+  assert.deepEqual(TOOLS.filter((t) => t.name.startsWith("yourcut.community_"))
+    .map((t) => t.name).sort(),
+    ["yourcut.community_item_get", "yourcut.community_item_list"]);
   assert.equal(YOURCUT_COMMUNITY_PREPARED.deployed, false);
   assert.equal(YOURCUT_CLI_PREPARED.deployed, false);
   const catalog = buildCliCatalog(TOOLS, FULL, hasScope);
   assert.ok(catalog.commands.some((c) => c.command === "quantum yourcut project-list"));
-  assert.ok(!catalog.commands.some((c) => c.command.startsWith("quantum yourcut community")));
+  assert.ok(!catalog.commands.some((c) => c.command.startsWith("quantum yourcut community catalog")));
   // Parseable en forme, mais outil inconnu à la résolution (non branché).
   assert.equal(parseCliCommand("quantum yourcut community catalog"), "yourcut.community_catalog");
 });
