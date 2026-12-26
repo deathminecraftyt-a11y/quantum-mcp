@@ -30,6 +30,19 @@
 // through JSON on every backend, so mutating a returned object never mutates
 // the store. A backend failure throws: callers must fail closed, never fall
 // back to stateless acceptance.
+//
+// Resilient fallback (owner-approved 2026-12-26, after the free-tier
+// Upstash quota blocked OAuth registration entirely): when the Upstash
+// backend fails with a transport/quota error, ResilientStore switches to
+// a per-instance in-memory store behind a ~60 s circuit breaker, so DCR,
+// authorize, token and refresh keep working in degraded mode. Signed
+// client IDs/codes/tokens, PKCE, scopes and consent are unchanged; only
+// the state that lived in Redis (rate counters, single-use marks, refresh
+// families, revocations) becomes per-instance during the outage, with the
+// documented limits that follow (a step landing on another instance may
+// need a retry, revocations recorded before the outage are invisible
+// until Upstash returns). Corrupt values never fall back. Kill switch:
+// QUANTUM_MCP_STORE_FALLBACK=0 restores strict fail-closed behaviour.
 import { realpathSync } from "node:fs";
 import { mkdir, open, readFile, rename, stat, unlink, utimes } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
@@ -37,9 +50,14 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 
 export class StoreError extends Error {
-  constructor(message) {
+  constructor(message, { code } = {}) {
     super(message);
     this.name = "StoreError";
+    // "store_unavailable" marks a transport/quota failure of the shared
+    // backend (the only failure the resilient fallback may absorb).
+    // Corrupt/unreadable values and validation errors carry no code and
+    // always fail closed.
+    if (code) this.code = code;
   }
 }
 
@@ -619,11 +637,11 @@ export class UpstashStore {
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
-      throw new StoreError("Upstash REST injoignable");
+      throw new StoreError("Upstash REST injoignable", { code: "store_unavailable" });
     }
     const data = await res.json().catch(() => null);
     if (!res.ok || !data || "error" in data) {
-      throw new StoreError(`Upstash REST erreur (HTTP ${res.status})`);
+      throw new StoreError(`Upstash REST erreur (HTTP ${res.status})`, { code: "store_unavailable" });
     }
     return data.result;
   }
@@ -745,6 +763,108 @@ export class UpstashStore {
     const result = await this.#commandWithTimeout(bounded, "PING");
     if (result !== "PONG") throw new StoreError("Upstash: ping illisible");
     return { ok: true, kind: this.kind, durability: this.durability, latencyMs: Date.now() - started };
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// Resilient wrapper: shared primary (Upstash) + per-instance memory
+// fallback behind a circuit breaker. Only transport/quota failures
+// (StoreError code "store_unavailable") open the breaker; corrupt values
+// and validation errors fail closed exactly as before. While the breaker
+// is open, operations go straight to memory (no quota burn retrying a
+// dead backend); after breakerMs the next operation probes the primary
+// again and success closes the breaker. Fallback state is NOT merged back
+// into the primary when it returns: single-use marks, families and
+// revocations written during the outage stay per-instance, so a session
+// created mid-outage may need to reconnect once Upstash is back. That is
+// the documented degraded-mode trade-off; authentication itself (signed
+// client IDs/codes/tokens, PKCE, scopes, consent) never depends on it.
+// ---------------------------------------------------------------------------
+export class ResilientStore {
+  #primary;
+  #fallback;
+  #breakerMs;
+  #now;
+  #openUntil = 0;
+  #probing = null;
+  constructor(primary, { fallback, breakerMs = 60_000, now = () => Date.now() } = {}) {
+    this.#primary = primary;
+    this.#now = now;
+    this.#fallback = fallback ?? new MemoryStore(now);
+    this.#breakerMs = Math.min(600_000, Math.max(1_000, Math.floor(Number(breakerMs) || 60_000)));
+  }
+  get kind() {
+    return this.#openUntil > this.#now() ? "upstash+memory-fallback" : this.#primary.kind;
+  }
+  get durability() {
+    return this.#openUntil > this.#now() ? "degraded" : this.#primary.durability;
+  }
+  get fallbackActive() {
+    return this.#openUntil > this.#now();
+  }
+  async #run(op) {
+    if (this.#openUntil > this.#now()) return op(this.#fallback);
+    try {
+      const result = await op(this.#primary);
+      this.#openUntil = 0;
+      return result;
+    } catch (err) {
+      if (!(err instanceof StoreError) || err.code !== "store_unavailable") throw err;
+      this.#openUntil = this.#now() + this.#breakerMs;
+      return op(this.#fallback);
+    }
+  }
+  async get(key) { return this.#run((s) => s.get(key)); }
+  async getMany(keys) { return this.#run((s) => s.getMany(keys)); }
+  async set(key, value, ttlSec) { encodeValue(value); return this.#run((s) => s.set(key, value, ttlSec)); }
+  async setIfAbsent(key, value, ttlSec) { encodeValue(value); return this.#run((s) => s.setIfAbsent(key, value, ttlSec)); }
+  async delete(key) { return this.#run((s) => s.delete(key)); }
+  async consume(key) { return this.#run((s) => s.consume(key)); }
+  async cas(key, expected, value, ttlSec) {
+    checkCasArgs(expected, value, ttlSec);
+    return this.#run((s) => s.cas(key, expected, value, ttlSec));
+  }
+  async casGeneration(key, expectedGeneration, value, ttlSec) {
+    encodeValue(value);
+    return this.#run((s) => s.casGeneration(key, expectedGeneration, value, ttlSec));
+  }
+  async acquireLock(key, ttlMs) { return this.#run((s) => s.acquireLock(key, ttlMs)); }
+  async releaseLock(key, lockId) {
+    // A lock taken on the fallback must be released there even if the
+    // breaker has since closed, and vice versa: try the active backend,
+    // then the other one (release is owner-checked on both).
+    const active = this.#openUntil > this.#now() ? this.#fallback : this.#primary;
+    const other = active === this.#fallback ? this.#primary : this.#fallback;
+    try {
+      if (await active.releaseLock(key, lockId)) return true;
+    } catch (err) {
+      if (!(err instanceof StoreError) || err.code !== "store_unavailable") throw err;
+      this.#openUntil = this.#now() + this.#breakerMs;
+    }
+    if (other === this.#primary && this.#openUntil > this.#now()) return false;
+    return other.releaseLock(key, lockId).catch(() => false);
+  }
+  async rotateFamily(key, presentedHash, newHash, atSec, newScope) {
+    return this.#run((s) => s.rotateFamily(key, presentedHash, newHash, atSec, newScope));
+  }
+  async incr(key, ttlSec, amount = 1) { return this.#run((s) => s.incr(key, ttlSec, amount)); }
+  /** Health of the degraded mode: ok when either backend answers, with
+   *  kind/durability saying honestly whether we are on the fallback. */
+  async health(opts) {
+    if (this.#openUntil > this.#now()) {
+      const deep = await this.#fallback.health(opts);
+      return { ok: deep.ok === true, kind: this.kind, durability: this.durability, latencyMs: deep.latencyMs ?? 0 };
+    }
+    try {
+      const deep = await this.#primary.health(opts);
+      return { ok: deep.ok === true, kind: this.kind, durability: this.durability, latencyMs: deep.latencyMs ?? null };
+    } catch (err) {
+      if (!(err instanceof StoreError) || err.code !== "store_unavailable") throw err;
+      this.#openUntil = this.#now() + this.#breakerMs;
+      const deep = await this.#fallback.health(opts);
+      return { ok: deep.ok === true, kind: this.kind, durability: this.durability, latencyMs: deep.latencyMs ?? 0 };
+    }
   }
 }
 
@@ -878,7 +998,7 @@ export function createStore(options = {}, envArg = process.env) {
     if (!upstashUrl || !upstashToken) {
       throw new StoreError("Upstash demandé mais UPSTASH_REDIS_REST_URL/TOKEN manquants");
     }
-    return new UpstashStore({
+    const upstash = new UpstashStore({
       url: upstashUrl,
       token: upstashToken,
       fetchImpl: options.storeFetchImpl ?? options.upstash?.fetchImpl,
@@ -889,6 +1009,16 @@ export function createStore(options = {}, envArg = process.env) {
       // revocations. An explicit prefix always wins.
       prefix: options.storePrefix ?? clean(env.QUANTUM_MCP_STORE_PREFIX)
         ?? (env.VERCEL_ENV === "preview" ? "qmcp-preview:" : "qmcp:"),
+    });
+    // Degraded-mode fallback (see ResilientStore). On by default so an
+    // Upstash quota/outage no longer blocks OAuth registration outright;
+    // QUANTUM_MCP_STORE_FALLBACK=0 (or options.storeFallback=false)
+    // restores strict fail-closed behaviour.
+    const fallbackEnabled = options.storeFallback ?? env.QUANTUM_MCP_STORE_FALLBACK !== "0";
+    if (!fallbackEnabled) return upstash;
+    return new ResilientStore(upstash, {
+      breakerMs: options.storeFallbackBreakerMs ?? (Number(env.QUANTUM_MCP_STORE_FALLBACK_BREAKER_MS) || 60_000),
+      now,
     });
   }
   // Serverless production has no persistent disk: /tmp is per instance, so
