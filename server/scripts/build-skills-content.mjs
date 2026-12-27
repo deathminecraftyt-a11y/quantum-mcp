@@ -58,6 +58,8 @@ if (hits.length) {
 const payload = JSON.stringify({ version: 1, count: skills.length, contents });
 const gz = gzipSync(Buffer.from(payload), { level: 9 });
 writeFileSync(outPath, gz);
+// Copie texte base64 : seul format poussable via le MCP GitHub (UTF-8).
+writeFileSync(`${outPath}.b64`, gz.toString("base64") + "\n");
 console.log(JSON.stringify({
   skills: skills.length, raw_bytes: bytes, json_bytes: Buffer.byteLength(payload),
   gz_bytes: gz.length, sha256_gz: createHash("sha256").update(gz).digest("hex"), out: outPath,

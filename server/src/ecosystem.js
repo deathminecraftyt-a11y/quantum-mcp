@@ -26,7 +26,7 @@ export const WIKI_SPACES = [
   { id: "edukids", name: "EduKids", route: "/edukids", status: "available", ai: "local", description: "Éducation : fiches, quiz/QCM, flashcards, podcasts, coach — installable, sans compte" },
   { id: "wiki", name: "Wiki AI", route: "/encyclopedia", status: "available", ai: "optional", description: "Encyclopédie collaborative bilingue (articles, révisions, modération, quiz)" },
   { id: "settings", name: "Paramètres", route: "/settings", status: "available", ai: "local", description: "Langue et préférences Wiki AI" },
-  { id: "skills", name: "Catalogue Skills", route: "/skills-catalogue", status: "available", ai: "optional", description: "Les 723 skills du hub nlox-ai-hub, cherchables et installables par une IA via le MCP Quantum (hub.skills_search/list/read/install)" },
+  { id: "skills", name: "Catalogue Skills", route: "/skills-catalogue", status: "available", ai: "optional", description: "Les 731 skills du hub nlox-ai-hub, cherchables et installables par une IA via le MCP Quantum (hub.skills_search/list/read/install)" },
   { id: "admin", name: "Administrator Tools", route: "/admin-tools", status: "available", ai: "local", description: "Administration protégée par mot de passe" },
 ];
 

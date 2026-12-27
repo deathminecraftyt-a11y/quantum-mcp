@@ -33,7 +33,7 @@ ne jamais inventer.
 ## Wiki-AI — 16 spaces
 store, tools, ai, browser, creative, studio, office, lab, signature,
 approvals, chat, edukids, wiki, settings, skills (Catalogue Skills
-723, /skills-catalogue, installation via hub.skills_*), admin.
+731, /skills-catalogue, installation via hub.skills_*), admin.
 Disponible : `wiki.status`, `wiki.search`, `wiki.page_read`,
 `wiki.spaces_list`, `wiki.space_read`, `wiki.draft_propose`,
 `wiki.article_publish`, `wiki.draft_post`, `wiki.draft_status`, `wiki.comment_post`,
@@ -87,4 +87,4 @@ Jamais publier une release sans approbation explicite.
 
 Documents spaces Wiki-AI privés : `wiki.space_documents_list`, `wiki.space_documents_read`, `wiki.space_documents_write`, `wiki.space_documents_delete` (écriture approuvée + base_version ; `space_documents_not_deployed` honnête si migration serveur absente). Appairage : `search.pairing_status` ; vue live lecture seule : `search.live_view_token` (jamais de contrôle).
 
-Hub skills : `hub.skills_list` (catalogue paginé 723, domaines+comptes), `hub.skills_read` (SKILL.md complet + sha256, non fiable), `hub.skills_install` approuvé (paquet SKILL.md seul, écriture par l'IA cliente, aucun script).
+Hub skills : `hub.skills_list` (catalogue paginé 731, domaines+comptes), `hub.skills_read` (SKILL.md complet + sha256, non fiable), `hub.skills_install` approuvé (paquet SKILL.md seul, écriture par l'IA cliente, aucun script).

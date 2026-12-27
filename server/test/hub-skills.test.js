@@ -6,12 +6,12 @@ import { runTool, loadSkillsIndex, loadSkillsContent, toolByName, validateToolAr
 const index = loadSkillsIndex();
 const ctx = { skillsIndex: index };
 
-test("hub.skills_list: catalogue 723, domaines, pagination, filtre", async () => {
+test("hub.skills_list: catalogue 731, domaines, pagination, filtre", async () => {
   const all = await runTool("hub.skills_list", { limit: 5, offset: 0 }, ctx);
-  assert.equal(all.total, 723);
-  assert.equal(all.index_size, 723);
+  assert.equal(all.total, 731);
+  assert.equal(all.index_size, 731);
   assert.equal(all.returned, 5);
-  assert.equal(all.domains.reduce((a, d) => a + d.count, 0), 723);
+  assert.equal(all.domains.reduce((a, d) => a + d.count, 0), 731);
   const design = await runTool("hub.skills_list", { domain: "design", limit: 200 }, ctx);
   assert.ok(design.total > 0 && design.skills.every((s) => s.domain === "design"));
   const page2 = await runTool("hub.skills_list", { limit: 5, offset: 5 }, ctx);
@@ -58,11 +58,11 @@ test("hub.skills_install: approved=false refusé, paquet honnête si approuvé",
   assert.equal(toolByName("hub.skills_install").scope, "quantum:hub:write"); // audit 2026-12-23 : écriture chez le client
 });
 
-test("bundle contenus: 723/723 alignés sur l'index, noms uniques", () => {
+test("bundle contenus: 731/731 alignés sur l'index, noms uniques", () => {
   const contents = loadSkillsContent();
-  assert.equal(Object.keys(contents).length, 723);
+  assert.equal(Object.keys(contents).length, 731);
   for (const s of index) assert.equal(typeof contents[s.path], "string", s.path);
-  assert.equal(new Set(index.map((s) => s.name)).size, 723);
+  assert.equal(new Set(index.map((s) => s.name)).size, 731);
 });
 
 test("validation arguments des nouveaux outils", () => {
@@ -71,4 +71,14 @@ test("validation arguments des nouveaux outils", () => {
   assert.ok(validateToolArguments(toolByName("hub.skills_read"), {}));
   assert.ok(validateToolArguments(toolByName("hub.skills_install"), { name: "x" }));
   assert.equal(validateToolArguments(toolByName("hub.skills_install"), { name: "x", approved: true }), null);
+});
+
+test("nouveaux skills 2026-12-27: cherchables et lisibles (731)", async () => {
+  for (const name of ["web-quality-audit", "source-driven-development", "code-simplification",
+    "api-and-interface-design", "motion-design-video", "yourcut-video-creation",
+    "quantum-mcp-feature-registry", "software-mission-verification"]) {
+    const r = await runTool("hub.skills_read", { name }, ctx);
+    assert.equal(r.name, name);
+    assert.ok(r.content.length > 100, name);
+  }
 });

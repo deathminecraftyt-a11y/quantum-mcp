@@ -106,7 +106,7 @@ export const TOOLS = [
     name: "hub.skills_list",
     title: "Catalogue des skills du hub",
     description:
-      "Paginated catalogue of the Quantum skills hub (723 skills): total, domains with counts, and skill metadata rows (name/title/description/path/tags/domain). Filter by domain, paginate with limit/offset. Read-only; use hub.skills_search to find, hub.skills_read for full content.",
+      "Paginated catalogue of the Quantum skills hub (731 skills): total, domains with counts, and skill metadata rows (name/title/description/path/tags/domain). Filter by domain, paginate with limit/offset. Read-only; use hub.skills_search to find, hub.skills_read for full content.",
     scope: "quantum:hub:read",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     inputSchema: {
@@ -1552,14 +1552,28 @@ function clampLimit(value, fallback, max) {
 // scan secrets à la génération). Chargement paresseux à la première
 // lecture/installation, cache instance ; jamais dans tools/list.
 const DEFAULT_CONTENT_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "data", "skills-content.json.gz");
+// Copie texte base64 du même bundle (skills-content.json.gz.b64) : le push
+// GitHub via MCP ne transporte que de l'UTF-8, le .gz binaire ne peut pas
+// être régénéré par ce canal. Si le .b64 est présent il fait foi (il est
+// régénéré avec l'index) ; sinon repli sur le .gz historique.
+const DEFAULT_CONTENT_B64_PATH = `${DEFAULT_CONTENT_PATH}.b64`;
 let skillsContentCache = null;
 export function loadSkillsContent(path = DEFAULT_CONTENT_PATH) {
   if (path === DEFAULT_CONTENT_PATH && skillsContentCache) return skillsContentCache;
   let contents = {};
-  try {
-    const parsed = JSON.parse(gunzipSync(readFileSync(path)).toString("utf8"));
-    if (parsed && typeof parsed.contents === "object") contents = parsed.contents;
-  } catch { contents = {}; }
+  const candidates = path === DEFAULT_CONTENT_PATH
+    ? [() => Buffer.from(readFileSync(DEFAULT_CONTENT_B64_PATH, "utf8").trim(), "base64"),
+       () => readFileSync(path)]
+    : [() => readFileSync(path)];
+  for (const read of candidates) {
+    try {
+      const parsed = JSON.parse(gunzipSync(read()).toString("utf8"));
+      if (parsed && typeof parsed.contents === "object" && Object.keys(parsed.contents).length) {
+        contents = parsed.contents;
+        break;
+      }
+    } catch { /* candidat suivant */ }
+  }
   if (path === DEFAULT_CONTENT_PATH) skillsContentCache = contents;
   return contents;
 }
