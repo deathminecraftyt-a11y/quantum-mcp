@@ -1,13 +1,13 @@
-# 07 — YourCut AI montage (guide v1.54.0)
+# 07 — YourCut AI montage (guide v1.55.0)
 
 Surface **activée par défaut** (feu vert Nlox 2026-12-22 ; kill-switch
 serveur `QUANTUM_YOURCUT_ACCOUNT=0`) : si `tools/list` n'expose aucun
 `yourcut.*`, le scope `quantum:yourcut:read|write` n'est pas accordé
 ou le kill-switch est posé — ne la promets pas. `tools/list` fait foi.
 
-7 outils méta + 117 outils **branchés** dispatchés vers
+7 outils méta + 127 outils **branchés** dispatchés vers
 l'appareil YourCut lié au compte Quantum (relais sortant poll/result,
-projets et médias sur l'appareil), soit 124 `yourcut.*` sur 231 outils
+projets et médias sur l'appareil), soit 134 `yourcut.*` sur 241 outils
 au registre. Sans appareil lié :
 `status=device_not_linked`, rien lu ni modifié, rien inventé.
 
@@ -144,8 +144,8 @@ approbation. `approval_required` = rien exécuté.
 
 ## CLI
 
-`quantum yourcut <commande>` via `cli.run` pour les 124 `yourcut.*`
-(7 méta + 117 dispatch ; allowlist = registre, scope cible re-contrôlé,
+`quantum yourcut <commande>` via `cli.run` pour les 134 `yourcut.*`
+(7 méta + 127 dispatch ; allowlist = registre, scope cible re-contrôlé,
 arguments JSON séparés, aucun shell, mêmes approbations appareil).
 Exemple : `quantum yourcut project-list`.
 `quantum yourcut community …` = inconnu (non branché).
@@ -165,7 +165,7 @@ Exemple : `quantum yourcut project-list`.
 - `yourcut.render_create` (approbation enhanced) — Lance un rendu vidéo local de la timeline (preset du catalogue fermé, CRF recommandé par défaut ou crf borné 12-32, loudnorm deux passes, QA loudness/débit/décodage, aperçu avant/après sauf include_before_after=false). Approbation renforcée par approval_request_id : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = job persistant démarré (suivre avec job_status, annuler avec job_cancel). L'artefact est publié dans le bundle (exports/) seulement après QA structurelle ; le résultat donne id + hash, jamais de chemin.
 - `yourcut.voice_generate` (approbation enhanced) — Génère une voix Kokoro locale (voix prédéfinie du catalogue fermé, poids externes provisionnés par l'hôte ; aucun clonage par cet outil). Approbation renforcée par approval_request_id, comme render_create : premier appel = demande déposée avec les paramètres exacts, réappel après approbation humaine hors MCP = génération unique (rejeu par idempotency_key). Sans provisionnement hôte, refus typé write_not_available sans demande d'approbation.
 
-## L2/L4 (guide v1.54.0) — scopes/sujet par commande, honnêteté
+## L2/L4 (guide v1.55.0) — scopes/sujet par commande, honnêteté
 
 - Chaque commande dispatchée porte `granted_scopes` (filtrés
   `quantum:yourcut:read|write`, `quantum:full`), `subject_hash`
@@ -179,7 +179,7 @@ Exemple : `quantum yourcut project-list`.
   (`subject_unbound`) ; aucun opt-in write actif par défaut.
 - `yourcut.status` : `ok` seulement si un appareil lié est en ligne,
   sinon `degraded` avec `relay_available`, `devices_online`,
-  `announced_tools` réels (`wired_tools=117` = catalogue serveur dispatch).
+  `announced_tools` réels (`wired_tools=127` = catalogue serveur dispatch).
   Sans relais, l'appairage est impossible : ne propose pas
   `pairing_start`. Relais injoignable = `relay_unavailable` typé.
 - `transitions_not_applied` sur `render_create`,
@@ -196,9 +196,9 @@ Exemple : `quantum yourcut project-list`.
   prouvée, tombe après redémarrage VM).
 
 
-## Audit MCP unique 2026-12-26 (guide v1.54.0)
+## Audit MCP unique 2026-12-26 (guide v1.55.0)
 
-117 outils dispatch : 92 historiques + 17 candidats hors cœur branchés
+127 outils dispatch : 92 historiques + 17 candidats hors cœur branchés + 10 modes unifiés 7 modes (ci-dessous)
 (collaboration locale `collab_*`/`comment_*`/`share_link_*` — magasin
 local par projet, lien de partage sans URL publique tant qu'aucun
 serveur de partage n'existe —, `marketplace_item_list`, `plugin_list`,
@@ -227,3 +227,23 @@ Outils ajoutés par l'audit (noms complets) :
 `yourcut.asset_credit_get`, `yourcut.asset_proof_get`,
 `yourcut.stock_search`, `yourcut.stock_import_create`,
 `yourcut.source_catalog_list`.
+
+## Modes unifiés 7 modes (2026-12-26)
+
+Un seul logiciel YourCut à 7 modes (Montage central connecté, Animation,
+Sound, Photo & Design, VFX & 3D, YourCut CapCut, YourCut Motion), export
+dans chaque mode, aucun mode IA/MCP ni Export séparé. Lectures
+(`quantum:yourcut:read`, approbation none) : `yourcut.mode_list` (les
+7 modes + mode actif), `yourcut.project_unified_get` (projet central
+unifié, distinct de `yourcut.project_get`), `yourcut.template_unified_list`
+(templates des 7 modes, filtrables par mode, distinct de
+`yourcut.template_list`), `yourcut.template_apply` (brouillon de template
+texte/paramètres modifiés, sans enregistrer), `yourcut.export_format_list`
+(formats d'export de chaque mode). Écritures
+(`quantum:yourcut:write`, approbation renforcée sur l'appareil,
+`idempotency_key` requis) : `yourcut.mode_set` (changer de mode actif,
+bouton rond flottant), `yourcut.clip_create` (ajouter un clip au Montage
+central), `yourcut.clip_update` (modifier un clip), `yourcut.clip_delete`
+(supprimer un clip), `yourcut.template_montage_create` (appliquer un
+template et ajouter le résultat au Montage). Sans appareil lié :
+`device_not_linked`, rien inventé.

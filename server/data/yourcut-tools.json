@@ -1,6 +1,6 @@
 {
- "source": "YourCut-ai docs/mcp-quantum/manifeste.json + specs serveur local (117 outils dispatch : 92 historiques + 17 candidats hors coeur + 8 surfaces CLI, audit MCP unique 2026-12-26)",
- "manifest_sha256": "sha256:83debe37bb82cc39bc401561fc0ef8acea7322e6b9708558d8842cb0751e0a34",
+ "source": "YourCut-ai docs/mcp-quantum/manifeste.json + specs serveur local (127 outils dispatch : 117 précédents + 10 modes unifiés 7 modes modes_tools, audit MCP unique 2026-12-26)",
+ "manifest_sha256": "sha256:36ed1026e860e83f4aec17bb44255b142f4aa16e6e33e4eccb1465e09e79495e",
  "excluded_not_wired": [],
  "tools": [
   {
@@ -2309,6 +2309,158 @@
    }
   },
   {
+   "name": "yourcut.clip_create",
+   "description_fr": "Ajoute un clip/élément au Montage central du projet unifié, depuis n'importe quel mode. Approbation renforcée sur l'appareil.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Titre du clip (défaut : nom du mode source)."
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 2000,
+      "default": "",
+      "description": "Texte affiché par le clip."
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "element",
+       "title",
+       "scene",
+       "text",
+       "audio",
+       "image",
+       "video"
+      ],
+      "default": "element",
+      "description": "Type d'élément du clip."
+     },
+     "start": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 86400,
+      "description": "Début en secondes sur la piste (défaut : après le dernier clip de la piste)."
+     },
+     "duration": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 86400,
+      "default": 3,
+      "description": "Durée en secondes."
+     },
+     "track": {
+      "type": "string",
+      "enum": [
+       "V1",
+       "V2",
+       "V3",
+       "A1",
+       "A2"
+      ],
+      "description": "Piste du Montage (défaut : A1 pour sound, V2 sinon)."
+     },
+     "source_mode": {
+      "type": "string",
+      "enum": [
+       "montage",
+       "animation",
+       "sound",
+       "photo",
+       "vfx",
+       "capcut",
+       "motion"
+      ],
+      "description": "Mode d'origine de l'élément (défaut : mode actif)."
+     },
+     "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$",
+      "description": "Couleur du clip au format #rrggbb (défaut : couleur du mode)."
+     },
+     "params": {
+      "type": "object",
+      "description": "Paramètres libres de l'élément (couleur, easing, effet…), fusionnés avec ceux existants."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.clip_delete",
+   "description_fr": "Supprime un clip du Montage central du projet unifié. Approbation renforcée sur l'appareil.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant du clip à supprimer."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "id",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
    "name": "yourcut.clip_move",
    "description_fr": "Déplace un clip sur une piste à start_ms (clip.move). Exige un plan approuvé par l'utilisateur (plan_preview avec les mêmes opérations, approbation hors MCP), puis plan_id/plan_hash/expected_revision/idempotency_key.",
    "scope": "quantum:yourcut:write",
@@ -2592,6 +2744,87 @@
      "plan_id",
      "plan_hash",
      "expected_revision",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.clip_update",
+   "description_fr": "Modifie un clip du Montage central du projet unifié (titre, texte, début, durée, piste, paramètres). Approbation renforcée sur l'appareil.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant du clip (voir yourcut.project_unified_get)."
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Nouveau titre du clip."
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "Nouveau texte affiché."
+     },
+     "start": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 86400,
+      "description": "Nouveau début en secondes."
+     },
+     "duration": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 86400,
+      "description": "Nouvelle durée en secondes."
+     },
+     "track": {
+      "type": "string",
+      "enum": [
+       "V1",
+       "V2",
+       "V3",
+       "A1",
+       "A2"
+      ],
+      "description": "Nouvelle piste du Montage."
+     },
+     "params": {
+      "type": "object",
+      "description": "Paramètres libres de l'élément (couleur, easing, effet…), fusionnés avec ceux existants."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "id",
      "idempotency_key"
     ],
     "additionalProperties": false
@@ -6437,6 +6670,42 @@
    }
   },
   {
+   "name": "yourcut.export_format_list",
+   "description_fr": "Décrit les formats d'export disponibles dans chaque mode (export présent dans chaque mode, jamais un mode Export séparé). Lecture seule.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "montage",
+       "animation",
+       "sound",
+       "photo",
+       "vfx",
+       "capcut",
+       "motion"
+      ],
+      "description": "Mode dont décrire l'export (défaut : mode actif du projet unifié)."
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
    "name": "yourcut.export_interchange",
    "description_fr": "Exporte un fichier d'échange (OTIO/EDL/FCPXML/SRT/VTT/ASS) dans le bundle (exports/), avec rapport de pertes obligatoire dans le résultat (id + hash, jamais de chemin ni de contenu). ASS transporte le style fermé des sous-titres (captions_update) ; SRT/VTT texte seul. Approbation renforcée par approval_request_id, comme render_create.",
    "scope": "quantum:yourcut:write",
@@ -7623,6 +7892,79 @@
      }
     },
     "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.mode_list",
+   "description_fr": "Liste les 7 modes YourCut du logiciel unifié (Montage central connecté, Animation, Sound, Photo & Design, VFX & 3D, YourCut CapCut, YourCut Motion) et le mode actif du projet unifié. Lecture seule.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.mode_set",
+   "description_fr": "Change le mode actif du projet unifié 7 modes (même action que le bouton rond flottant). Approbation renforcée sur l'appareil.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "montage",
+       "animation",
+       "sound",
+       "photo",
+       "vfx",
+       "capcut",
+       "motion"
+      ],
+      "description": "Mode YourCut : montage (central), animation, sound, photo, vfx, capcut ou motion."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "mode",
+     "idempotency_key"
+    ],
     "additionalProperties": false
    },
    "outputSchema": {
@@ -10703,6 +11045,28 @@
    }
   },
   {
+   "name": "yourcut.project_unified_get",
+   "description_fr": "Lit le projet central unifié 7 modes (mode actif, clips du Montage, révision). Distinct de yourcut.project_get (bundles Craft). Lecture seule.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
    "name": "yourcut.publish_cancel",
    "description_fr": "Annulerait une publication distante via un connecteur plateforme hôte + approbation step-up en ligne. Les deux sont absents de ce serveur local : refus typé connector_unavailable avant toute approbation, rien n'est annulé à distance.",
    "scope": "quantum:yourcut:write",
@@ -12451,6 +12815,64 @@
    }
   },
   {
+   "name": "yourcut.template_apply",
+   "description_fr": "Ouvre un template unifié dans son mode avec texte/paramètres modifiés et renvoie le brouillon, sans rien enregistrer (yourcut.template_montage_create ajoute le résultat au Montage). Lecture seule.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "template_id": {
+      "type": "string",
+      "enum": [
+       "titre-royal",
+       "short-hook",
+       "motion-logo",
+       "miniature",
+       "vfx-particules",
+       "sound-beat",
+       "montage-intro"
+      ],
+      "description": "Identifiant du template unifié (voir yourcut.template_unified_list)."
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Titre du brouillon (défaut : nom du template)."
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "Texte modifié (défaut : texte du template)."
+     },
+     "duration": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 86400,
+      "description": "Durée en secondes (défaut : durée du template)."
+     },
+     "params": {
+      "type": "object",
+      "description": "Paramètres libres de l'élément (couleur, easing, effet…), fusionnés avec ceux existants."
+     }
+    },
+    "required": [
+     "template_id"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
+    "additionalProperties": true
+   }
+  },
+  {
    "name": "yourcut.template_list",
    "description_fr": "Catalogue réel des templates motion Quantum (validé).",
    "scope": "quantum:yourcut:read",
@@ -12492,6 +12914,77 @@
       "type": "integer"
      }
     },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.template_montage_create",
+   "description_fr": "Applique un template unifié (texte/paramètres modifiables) et ajoute le résultat comme clip éditable au Montage central ; le mode actif redevient montage. Approbation renforcée sur l'appareil.",
+   "scope": "quantum:yourcut:write",
+   "approval": "enhanced",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "template_id": {
+      "type": "string",
+      "enum": [
+       "titre-royal",
+       "short-hook",
+       "motion-logo",
+       "miniature",
+       "vfx-particules",
+       "sound-beat",
+       "montage-intro"
+      ],
+      "description": "Identifiant du template unifié (voir yourcut.template_unified_list)."
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Titre du clip créé (défaut : nom du template)."
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "Texte modifié (défaut : texte du template)."
+     },
+     "duration": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 86400,
+      "description": "Durée en secondes (défaut : durée du template)."
+     },
+     "params": {
+      "type": "object",
+      "description": "Paramètres libres de l'élément (couleur, easing, effet…), fusionnés avec ceux existants."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Clé unique de cette écriture : réutilise exactement la même en cas de réessai pour ne pas créer de doublon."
+     },
+     "approval_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifiant de demande d'approbation reçu au premier appel ; réappelle avec les mêmes paramètres après approbation humaine dans YourCut."
+     }
+    },
+    "required": [
+     "template_id",
+     "idempotency_key"
+    ],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
     "additionalProperties": true
    }
   },
@@ -12602,6 +13095,42 @@
       "type": "object"
      }
     },
+    "additionalProperties": true
+   }
+  },
+  {
+   "name": "yourcut.template_unified_list",
+   "description_fr": "Liste les templates utilisables du logiciel unifié 7 modes, filtrables par mode. Distinct de yourcut.template_list (catalogue Craft). Lecture seule.",
+   "scope": "quantum:yourcut:read",
+   "approval": "none",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "montage",
+       "animation",
+       "sound",
+       "photo",
+       "vfx",
+       "capcut",
+       "motion"
+      ],
+      "description": "Ne lister que les templates de ce mode (optionnel)."
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "outputSchema": {
+    "type": "object",
     "additionalProperties": true
    }
   },

@@ -1,13 +1,13 @@
 // Audit MCP unique 2026-12-26 (demande Mahmoudi) : chaque outil
 // YourCut exposé doit être réellement appelable via le MCP Quantum.
 // Preuves locales, store mémoire, aucun réseau :
-// 1. 117 dispatch + 7 méta listés, exemples d'arguments valides,
+// 1. 127 dispatch + 7 méta listés, exemples d'arguments valides,
 //    descriptions de paramètres en français (y compris imbriquées).
 // 2. Sans appareil et sans élicitation déclarée : chaque outil répond
 //    device_not_linked proprement (plus aucun approval_channel_required
 //    pour les écritures YourCut : l'approbation humaine signée sur
 //    l'appareil reste obligatoire en aval).
-// 3. Avec appareil lié simulé : les 117 commandes sont dispatchées,
+// 3. Avec appareil lié simulé : les 127 commandes sont dispatchées,
 //    reçues au poll avec leurs arguments exacts, et le résultat de
 //    l'appareil revient à l'appelant (status done).
 import { test } from "node:test";
@@ -29,6 +29,8 @@ function makeApp(now) {
     secret: SECRET, bridgeSecret: BRIDGE,
     yourcutPepper: "pepper-dedie-test-0123456789-0123456789",
     storeMemory: true, ...(now ? { now } : {}),
+    // 127 appels d'audit > limite prod 120/min : relevée en test seulement.
+    rateLimits: { mcpToolCall: { limit: 1000, windowSec: 60 } },
     fetchImpl: async () => { throw new Error("offline"); },
     skillsIndex: [],
   });
@@ -84,10 +86,10 @@ const mcp = async (app, token, method, params) => JSON.parse(
   (await post(app, "/mcp", { jsonrpc: "2.0", id: 1, method, params },
     { authorization: `Bearer ${token}` })).body);
 
-test("audit : 117 dispatch + 7 méta, exemples valides, descriptions FR", () => {
-  assert.equal(YOURCUT_WIRED_TOOLS.length, 117);
-  assert.equal(TOOLS.filter((t) => t.name.startsWith("yourcut.")).length, 124);
-  assert.equal(TOOLS.length, 231);
+test("audit : 127 dispatch + 7 méta, exemples valides, descriptions FR", () => {
+  assert.equal(YOURCUT_WIRED_TOOLS.length, 127);
+  assert.equal(TOOLS.filter((t) => t.name.startsWith("yourcut.")).length, 134);
+  assert.equal(TOOLS.length, 241);
   for (const tool of YOURCUT_WIRED_TOOLS) {
     const def = toolByName(tool.name);
     assert.ok(def, tool.name);
@@ -117,7 +119,7 @@ test("audit : 117 dispatch + 7 méta, exemples valides, descriptions FR", () => 
       assert.ok(schema.description, `operation.${param} sans description`);
 });
 
-test("audit : sans appareil ni élicitation, 117 réponses device_not_linked propres", async () => {
+test("audit : sans appareil ni élicitation, 127 réponses device_not_linked propres", async () => {
   const app = makeApp();
   const token = await tokenFor(app);
   for (const tool of YOURCUT_WIRED_TOOLS) {
@@ -130,7 +132,7 @@ test("audit : sans appareil ni élicitation, 117 réponses device_not_linked pro
   }
 });
 
-test("audit : appareil lié, les 117 commandes dispatchées et répondues", async () => {
+test("audit : appareil lié, les 127 commandes dispatchées et répondues", async () => {
   let t = Date.now();
   const app = makeApp(() => t);
   const token = await tokenFor(app);
@@ -143,7 +145,7 @@ test("audit : appareil lié, les 117 commandes dispatchées et répondues", asyn
   });
   assert.equal(claimRes.status, 200, claimRes.body);
   const claim = JSON.parse(claimRes.body);
-  assert.equal(claim.capabilities.length, 117);
+  assert.equal(claim.capabilities.length, 127);
   const deviceHeaders = { authorization: `Bearer ${claim.device_token}` };
 
   let done = 0;
@@ -174,5 +176,5 @@ test("audit : appareil lié, les 117 commandes dispatchées et répondues", asyn
     assert.equal(sc.audit_echo, tool.name);
     done++;
   }
-  assert.equal(done, 117);
+  assert.equal(done, 127);
 });
