@@ -1,11 +1,10 @@
 # 08 — Quantum Control (guide v1.56.0)
 
 Quantum Control regroupe tous les projets, sites, données, revues et
-l'avancement des IA sur le MCP Quantum unique. Page publique :
-https://quantum-mcp-nlox.vercel.app/control (catalogue, GitHub public et
-santé des sites seulement ; style glace, défaut « Blanc neige », couleur
-et fond photo/vidéo changeables dans Paramètres, sauvegardés sur
-l'appareil). Avancement des IA et revues sont privés par compte.
+l'avancement des IA sur le MCP Quantum unique, via les outils privés
+control.* uniquement. Pas de page publique : la page /control a été
+supprimée le 2026-12-29 sur ordre de Mahmoudi (le site reste intact).
+Avancement des IA et revues sont privés par compte.
 
 ## Outils
 

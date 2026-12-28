@@ -1,12 +1,11 @@
-// Quantum Control : outils control.*, vie privée par compte, page
-// glace Blanc neige par défaut, thèmes et persistance du choix.
+// Quantum Control : outils control.* privés, vie privée par compte.
+// Pas de page publique (supprimée le 2026-12-29 sur ordre de Mahmoudi).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createControlService, CONTROL_PROJECTS, CONTROL_AGENTS } from "../src/control.js";
-import { renderControlPage, CONTROL_THEMES, CONTROL_DEFAULT_THEME } from "../src/control-page.js";
 import { MemoryStore } from "../src/store.js";
 import { TOOLS, toolByName, validateToolArguments, runTool, hasScope } from "../src/tools.js";
 import { createLocalMcp, LOCAL_DEFAULT_SCOPES } from "../src/local-mcp.js";
@@ -133,31 +132,7 @@ test("control: appels MCP réels en local stdio (Claude Code)", async () => {
   assert.equal(overview.result.structuredContent.compteurs.projets, 10);
 });
 
-test("control page: Blanc neige par défaut, thèmes, fond, aucun violet", async () => {
-  assert.equal(CONTROL_DEFAULT_THEME, "blanc-neige");
-  assert.equal(CONTROL_THEMES[0].name, "Blanc neige");
-  assert.ok(CONTROL_THEMES.some((t) => t.id === "bleu-royal"));
-  const data = await svc().publicOverview();
-  const html = renderControlPage(data, { nonce: "test-nonce" });
-  assert.match(html, /data-theme="blanc-neige"/);
-  assert.match(html, /Blanc neige/);
-  assert.match(html, /Paramètres — Apparence/);
-  assert.match(html, /quantum-control-appearance-v1/); // persistance du choix
-  assert.match(html, /localStorage/);
-  assert.match(html, /indexedDB/); // fond photo/vidéo local
-  assert.match(html, /accept="image\/\*,video\/\*"/);
-  assert.match(html, /100 Mo/);
-  assert.match(html, /prefers-reduced-motion/);
-  assert.match(html, /backdrop-filter:blur/);
-  for (const t of CONTROL_THEMES) assert.ok(html.includes(`data-set-theme="${t.id}"`), t.id);
-  // Aucun violet / néon rose dans la page.
-  assert.doesNotMatch(html, /violet|purple|#8b5cf6|#a855f7|#ec4899|fuchsia/i);
-  // Vue publique : aucun rapport privé, mais les 4 écrans présents.
-  for (const id of ["royalis", "projets", "revues", "donnees", "parametres"])
-    assert.ok(html.includes(`id="${id}"`), id);
-});
-
-test("control routes: /control public sans fuite, API privée Bearer", async () => {
+test("control routes: page /control supprimée (404), API privée Bearer (401)", async () => {
   const app = createApp({
     secret: "s".repeat(48), bridgeSecret: "b".repeat(48),
     store: new MemoryStore(), fetchImpl: fakeFetch,
@@ -167,10 +142,7 @@ test("control routes: /control public sans fuite, API privée Bearer", async () 
     method: "GET", url: "https://quantum-mcp.example/control",
     headers: { host: "quantum-mcp.example", accept: "text/html" },
   });
-  assert.equal(page.status, 200);
-  assert.match(page.body, /Quantum Control/);
-  assert.match(page.body, /Blanc neige/);
-  assert.match(page.headers["content-security-policy"], /script-src 'nonce-/);
+  assert.equal(page.status, 404);
   const api = await app.handle({
     method: "GET", url: "https://quantum-mcp.example/control/api/overview",
     headers: { host: "quantum-mcp.example" },

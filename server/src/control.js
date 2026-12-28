@@ -434,19 +434,6 @@ export function createControlService({ store, fetchImpl = globalThis.fetch, now 
       return { recorded: true, revue: review };
     },
 
-    // Vue publique de la page /control : catalogue + santé + GitHub
-    // public seulement. Aucun rapport d'IA, aucune revue privée.
-    async publicOverview() {
-      const data = await liveData(true);
-      const state = emptyState();
-      return {
-        checked_at: new Date(now()).toISOString(),
-        catalogue_verified_at: CONTROL_CATALOGUE_VERIFIED_AT,
-        agents: CONTROL_AGENTS,
-        projets: CONTROL_PROJECTS.map((p) => projectView(p, data, state)),
-        github_total_public_repos: data.github?.total_public_repos ?? null,
-      };
-    },
   };
 }
 

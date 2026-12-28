@@ -46,7 +46,6 @@ import {
 import { createYourcutDeviceService, YourcutDeviceError } from "./yourcut-device.js";
 import { isYourcutTool } from "./yourcut-tools.js";
 import { createControlService } from "./control.js";
-import { renderControlPage, controlPageHeaders } from "./control-page.js";
 
 const MAX_BODY = 256 * 1024;
 const MAX_REDIRECT_URIS = 10;
@@ -1542,17 +1541,9 @@ export function createApp(options = {}) {
       if ((path === "/auth" || path === "/mcp") && method === "GET" && wantsHtml) {
         return landing();
       }
-      // Quantum Control : page publique catalogue/sites (style glace
-      // Blanc neige par défaut) ; avancement IA et revues privés via
-      // les outils control.* ou l'API Bearer ci-dessous, jamais ici.
-      if (path === "/control") {
-        if (method !== "GET") return methodNotAllowed("GET");
-        const svc = createControlService({ store, fetchImpl, now });
-        const data = await svc.publicOverview();
-        const nonce = newId();
-        return { status: 200, headers: controlPageHeaders(base, nonce),
-          body: renderControlPage(data, { nonce }) };
-      }
+      // Quantum Control : pas de page publique (supprimée le 2026-12-29
+      // sur ordre de Mahmoudi). Seuls les outils control.* privés et
+      // l'API Bearer ci-dessous subsistent.
       if (path === "/control/api/overview") {
         if (method !== "GET") return methodNotAllowed("GET");
         // Même gardien que /whoami : Bearer valide, famille vivante,

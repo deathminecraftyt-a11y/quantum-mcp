@@ -76,11 +76,11 @@ export const PARITY = {
       note: "127 outils branchés (manifeste YourCut) dispatchés vers l'appareil lié + 7 méta = 134 yourcut.* (248 outils MCP au total). Lecture scope quantum:yourcut:read, écriture quantum:yourcut:write (inclut read). Approbations sur l'appareil : plan = plan exact approuvé + hash usage unique + révision ; enhanced = approval_request_id après approbation humaine hors MCP ; approval_required = rien exécuté, faire approuver puis réappeler à l'identique. Sans appareil : device_not_linked. Commande pending : suivre yourcut.command_status, jamais redispatched (doublon).",
     },
     {
-      id: "quantum-control", name: "Quantum Control", url: "https://quantum-mcp-nlox.vercel.app/control",
+      id: "quantum-control", name: "Quantum Control", url: "https://quantum-mcp-nlox.vercel.app/mcp",
       disponible_mcp: ["control.overview", "control.projects_list", "control.project_get", "control.agents_list", "control.progress_report", "control.reviews_list", "control.review_add"],
       parite_cible: ["Vercel/Lovable/Render/Upstash/YouTube branchés avec chiffres réels (pas encore disponible : affichés non branchés, aucun chiffre inventé)", "partage du même état entre les trois comptes Royalis"],
-      jamais: ["exposer avancement IA ou revues privées sur la page publique", "inventer un chiffre sans source datée"],
-      note: "Quantum Control regroupe projets, sites, données, revues et avancement des IA sur le MCP unique. Catalogue vérifié 2026-12-28 (GitHub public deathminecraftyt-a11y + HTTP réel), relu en direct avec cache anti-quota. Avancement et revues privés par compte (scopes quantum:control:read/write, reconnexion cloud requise ; local stdio actif par défaut). Page /control publique : catalogue et santé des sites seulement, style glace Blanc neige par défaut, couleur et fond photo/vidéo changeables dans Paramètres, sauvegardés sur l'appareil.",
+      jamais: ["exposer avancement IA ou revues privées publiquement (pas de page publique, supprimée le 2026-12-29)", "inventer un chiffre sans source datée"],
+      note: "Quantum Control regroupe projets, sites, données, revues et avancement des IA sur le MCP unique. Catalogue vérifié 2026-12-28 (GitHub public deathminecraftyt-a11y + HTTP réel), relu en direct avec cache anti-quota. Avancement et revues privés par compte (scopes quantum:control:read/write, reconnexion cloud requise ; local stdio actif par défaut). Pas de page publique : la page /control a été supprimée le 2026-12-29 sur ordre de Mahmoudi, seuls les outils MCP privés subsistent.",
     },
     {
       id: "ecosysteme", name: "Écosystème (méta)", url: "https://quantum-mcp-nlox.vercel.app/mcp",

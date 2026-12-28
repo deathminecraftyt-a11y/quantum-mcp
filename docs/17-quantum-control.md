@@ -4,9 +4,9 @@ Décision de Mahmoudi (2026-12-28) : construire Quantum Control sur le MCP
 Quantum unique plutôt qu'installer Plane ou Vibe Kanban. Une application
 qui regroupe tous ses projets, informations des sites, données, revues et
 avancement des IA, utilisable par Omni, Solarus, Rex et Dividestrus et
-Claude Code. Style glace Quantum, défaut « Blanc neige » neutre (pas de
-violet, pas de style IA générique), couleur du glace et fond photo/vidéo
-changeables dans Paramètres → Apparence.
+Claude Code, via les outils MCP privés control.*. La page publique
+/control (style glace Blanc neige) a été supprimée le 2026-12-29 sur
+ordre de Mahmoudi ; le site reste intact.
 
 Catalogue initial vérifié le 2026-12-28 22:17 CET : API publique GitHub
 `deathminecraftyt-a11y` (6 repos publics : YourCut-ai, quantum-mcp,
@@ -82,32 +82,16 @@ quantum-desktop, wiki-ai, labo-ai, hub-skills, nloxyt, autres.
 - CLI : `quantum control review-add`. MCP : `control.review_add`, scope write.
 - Statut : codé, preuve ci-dessous. Licence : code original. Export : JSON.
 
-### Page /control et API /control/api/overview
-- Domaine : Quantum Control web. Description : 4 écrans (Vue Royalis,
-  Projets, Revues, Données) + Paramètres. Page publique : catalogue,
-  GitHub public, santé des sites seulement. API Bearer avec scope
-  `quantum:control:read` : vue privée complète du compte.
-- Code : `server/src/control-page.js`, routes dans `server/src/app.js`.
-- Paramètres : aucun (page) ; `live=0` optionnel (API).
-- CLI : aucune (page web). MCP : les outils control.* ci-dessus.
-- Statut : codé, preuve ci-dessous. Licence : code original.
-  Export : HTML / JSON.
-
-### Apparence : thèmes glace et fond photo/vidéo
-- Domaine : Quantum Control web. Description : défaut « Blanc neige »,
-  autres couleurs du même style glace (Bleu royal Quantum, Gris perle,
-  Menthe glace, Sable doux, Noir glace), mode clair/sombre, animation du
-  fond coupable, fond photo ou vidéo local (muet/boucle, voile de
-  lisibilité réglable, retrait), choix sauvegardés sur l'appareil
-  (localStorage + IndexedDB, limite 100 Mo annoncée, rien envoyé serveur ;
-  si le navigateur refuse la sauvegarde, la page le dit).
-- Code : `server/src/control-page.js` (CONTROL_THEMES, script nonce CSP).
-- Paramètres : thème, mode, voile 0-85, animation on/off, fichier image/video.
-- CLI : aucune. MCP : aucun (préférence d'appareil, pas une donnée compte).
-- Statut : codé, tests thèmes/persistance ci-dessous ; le rendu réel
-  tablette/mobile reste à prouver par le test de Mahmoudi.
-  Licence : code original, tokens adaptés du skill style glace Quantum.
-  Export : aucun.
+### Page /control : SUPPRIMÉE le 2026-12-29
+- Sur ordre de Mahmoudi (« Suprime la page… Ne suprime pas le site,
+  mais juste la page control »), la page publique /control (HTML,
+  thèmes glace, fond photo/vidéo) a été retirée : route supprimée,
+  `server/src/control-page.js` supprimé, liens publics retirés.
+  Le site quantum-mcp-nlox.vercel.app reste intact.
+- Reste l'API privée `/control/api/overview` : Bearer + scope
+  `quantum:control:read` exigés, 401 sans jeton.
+- Code : routes dans `server/src/app.js`, service `server/src/control.js`.
+- Statut : page supprimée, API privée conservée. Licence : code original.
 
 ## Preuves
 
@@ -115,7 +99,7 @@ Prouvé le 2026-12-28 (lot de construction, avant push) :
 - Suite complète : **591/591 tests verts** (`npm test`), dont 7 tests
   Quantum Control dédiés (`server/test/control.test.js` : catalogue,
   overview sourcé, vie privée par compte, paramètres refusés, appels
-  MCP locaux, page Blanc neige/thèmes/persistance, routes /control).
+  MCP locaux, routes /control).
 - Appels MCP réels en local stdio (`node server/stdio.js`, données
   temporaires) : tools/list 202 outils dont 7 control.* ;
   control.progress_report OK (omni, quantum-mcp, attend_test, 95 %) ;
@@ -144,3 +128,7 @@ Prouvé le 2026-12-28 (lot de construction, avant push) :
   releases publiques.
 - Deux URLs quantum-mcp répondent (-nlox officiel, -nine homepage du
   repo) : à trancher par Mahmoudi.
+
+Mise à jour 2026-12-29 : page publique /control supprimée sur ordre de
+Mahmoudi, site conservé ; test de route adapté (/control = 404,
+API privée sans jeton = 401), suite complète relancée avant push.

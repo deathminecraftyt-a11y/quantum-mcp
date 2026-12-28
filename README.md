@@ -64,7 +64,7 @@ Détail : [`docs/01-architecture-anti-suppression.md`](docs/01-architecture-anti
 | [`docs/14-yourcut-compte-preparation.md`](docs/14-yourcut-compte-preparation.md) | Compte YourCut phase A : scopes, client officiel, `/whoami`, activée par défaut (kill-switch =0) |
 | [`docs/15-yourcut-outils-phase-b.md`](docs/15-yourcut-outils-phase-b.md) | Outils YourCut : 127 dispatch branchés + 7 méta = 134 `yourcut.*` (248 total avec Quantum Control), relais appareil, CLI, guide v1.56.0, matrice 555/1323 harnais local D1 tranchée, réserve 44+8, non déployé |
 | [`docs/16-mcp-local-et-cloud.md`](docs/16-mcp-local-et-cloud.md) | **Local et/ou cloud au choix** : MCP local stdio sur l'appareil (Claude Desktop, sans Upstash ni quota, `node server/stdio.js`) et cloud public (IA en ligne type Claude web), limites de sync écrites |
-| [`docs/17-quantum-control.md`](docs/17-quantum-control.md) | **Quantum Control** : tous les projets, sites, données, revues et avancement des IA sur le MCP unique (7 outils `control.*`, scopes `quantum:control:read/write`, page `/control` style glace Blanc neige par défaut, couleur et fond photo/vidéo dans Paramètres) |
+| [`docs/17-quantum-control.md`](docs/17-quantum-control.md) | **Quantum Control** : tous les projets, sites, données, revues et avancement des IA sur le MCP unique (7 outils `control.*`, scopes `quantum:control:read/write`, pas de page publique : page `/control` supprimée le 2026-12-29, outils MCP privés seulement) |
 | [`docs/guide-ia-obligatoire/`](docs/guide-ia-obligatoire/README.md) | Dossier obligatoire IA (même contenu que `ecosystem.guide`, anti-dérive testée) |
 
 ## Structure du module
