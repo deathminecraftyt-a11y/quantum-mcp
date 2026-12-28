@@ -560,7 +560,7 @@ test("full (client IA) inclut yourcut en effectif + 134 outils yourcut (activati
   assert.ok(effective.includes("quantum:yourcut:write"), JSON.stringify(effective));
   const list = await call("tools/list", {});
   assert.equal(list.result.tools.filter((t) => t.name.startsWith("yourcut.")).length, 134);
-  assert.equal(list.result.tools.length, 241);
+  assert.equal(list.result.tools.length, 248); // 241 + 7 control.* (Quantum Control 2026-12-28)
   // GET /whoami : scopes exacts du token (full), le client natif le refuse.
   assert.deepEqual(JSON.parse((await whoami(app, tokens.access_token)).body).scopes,
     ["quantum:full"]);

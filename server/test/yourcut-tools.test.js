@@ -118,7 +118,7 @@ test("kill-switch =0 : 0 yourcut même quantum:full, endpoints 404, CLI masquée
   const list = await mcp(app, token, "tools/list", {});
   const names = list.result.tools.map((t) => t.name);
   assert.equal(names.filter((n) => n.startsWith("yourcut.")).length, 0);
-  assert.equal(names.length, 107);
+  assert.equal(names.length, 114); // 107 + 7 control.* (kill-switch YourCut ne coupe pas Quantum Control)
   const call = await mcp(app, token, "tools/call",
     { name: "yourcut.project_list", arguments: {} });
   assert.match(call.error.message, /unknown tool/);
@@ -365,7 +365,7 @@ test("CLI quantum yourcut : allowlist sans shell, scope re-contrôlé", async ()
 });
 
 test("guide v1.55.0 : parité YourCut, exemples valides, communauté absente", () => {
-  assert.equal(GUIDE_VERSION, "1.55.0");
+  assert.equal(GUIDE_VERSION, "1.56.0"); // Quantum Control 2026-12-28
   assert.equal(GUIDE.commandes.yourcut.length, 134);
   const parity = PARITY.projets.find((p) => p.id === "yourcut");
   assert.equal(parity.disponible_mcp.length, 134);

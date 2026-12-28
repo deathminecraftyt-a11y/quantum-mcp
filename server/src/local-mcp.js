@@ -26,6 +26,7 @@ import { createCloudBrowser } from "./search-cloud.js";
 import { createRunLedger } from "./search-live.js";
 import { createYourcutDeviceService } from "./yourcut-device.js";
 import { isYourcutTool } from "./yourcut-tools.js";
+import { createControlService } from "./control.js";
 import { wikiWriteConfigFromEnv } from "./wiki-write.js";
 import { GUIDE_MARKDOWN, PARITY, SERVER_INSTRUCTIONS } from "./guide.js";
 
@@ -33,6 +34,7 @@ export const LOCAL_DEFAULT_SCOPES = [
   "quantum:hub:read", "quantum:releases:read", "quantum:chat:read",
   "quantum:wiki:read", "quantum:search:read", "quantum:ecosystem:read",
   "quantum:yourcut:read", "quantum:yourcut:write",
+  "quantum:control:read", "quantum:control:write",
 ];
 
 export function localDataDir(env = process.env) {
@@ -173,6 +175,7 @@ export function createLocalMcp(options = {}) {
             searchRun: createRunLedger({ store, now }),
             searchCommunity: createSearchCommunityBackend({ store, now, publicBase: baseUrl }),
             yourcutDevice, yourcutEnabled: true,
+            control: createControlService({ store, fetchImpl, now }),
             subject, scopes: grantedScopes, clientId: "quantum-mcp-local",
             catalogueScopes: SCOPES,
             bridgeSecret: "",

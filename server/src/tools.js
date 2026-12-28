@@ -23,6 +23,7 @@ import { wikiSpaceDocumentsList, wikiSpaceDocumentsRead, wikiSpaceDocumentsWrite
 import { buildCliCatalog, resolveCliRun, cliCommandName } from "./cli-bridge.js";
 import { COMMUNITY_PROJECTS, COMMUNITY_ACTIONS, COMMUNITY_CONTENT_FORMATS, COMMUNITY_LICENSES, COMMUNITY_PERMISSIONS, ADDON_ID_PATTERN, isCommunityTool, runCommunityTool } from "./community.js";
 import { YOURCUT_SCOPE_LABELS } from "./yourcut-account.js";
+import { CONTROL_SCOPES, CONTROL_SCOPE_LABELS, CONTROL_TOOL_DEFS, ControlError } from "./control.js";
 import {
   yourcutToolDefs, isYourcutTool, isYourcutWiredTool,
   YOURCUT_EXCLUDED_NOT_WIRED, YOURCUT_APPROVAL,
@@ -42,6 +43,7 @@ export const SCOPES = [
   "quantum:search:write",
   "quantum:yourcut:read",
   "quantum:yourcut:write",
+  ...CONTROL_SCOPES,
   "quantum:full",
 ];
 
@@ -58,7 +60,8 @@ export const SCOPE_LABELS = {
   "quantum:wiki:write": "Écrire dans Wiki-AI : publier des articles immédiatement et publiquement (admin peut supprimer), commenter/favoris approuvés, ajouts communautaires approuvés (publier/installer/retirer ; inclut la lecture de Wiki-AI)",
   "quantum:search:write": "Piloter Quantum Search sur l'appareil lié, avec approbation, et ajouts communautaires approuvés (publier/installer/retirer ; inclut la lecture Search)",
   ...YOURCUT_SCOPE_LABELS,
-  "quantum:full": "Accès complet Quantum : lecture et écriture de tous les services (hub, releases, chat, wiki, search, écosystème, YourCut AI)",
+  ...CONTROL_SCOPE_LABELS,
+  "quantum:full": "Accès complet Quantum : lecture et écriture de tous les services (hub, releases, chat, wiki, search, écosystème, YourCut AI, Quantum Control)",
 };
 
 /** True when one granted scope covers one required scope. */
@@ -278,7 +281,7 @@ export const TOOLS = [
   // commandes « quantum <projet> <commande> » dérivées du registre TOOLS.
   // Aucun shell, aucun subprocess, aucune installation (méthode CLI-Anything
   // réimplémentée en propre, code tiers non copié).
-  {name:"cli.catalog",title:"Catalogue CLI Quantum (tous projets)",description:"Structured Quantum CLI catalogue behind the MCP: one command per MCP tool of every Quantum project (chat, wiki, search, hub, releases, ecosystem, yourcut when enabled on the server), filtered by the granted scopes. Format: quantum <project> <command> + JSON arguments via cli.run. No shell, no subprocess, no install. Read-only. Requires quantum:ecosystem:read.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{project:{type:"string",enum:["chat","wiki","search","hub","releases","ecosystem","cli","yourcut"]}},additionalProperties:false}},
+  {name:"cli.catalog",title:"Catalogue CLI Quantum (tous projets)",description:"Structured Quantum CLI catalogue behind the MCP: one command per MCP tool of every Quantum project (chat, wiki, search, hub, releases, ecosystem, yourcut when enabled on the server, control), filtered by the granted scopes. Format: quantum <project> <command> + JSON arguments via cli.run. No shell, no subprocess, no install. Read-only. Requires quantum:ecosystem:read.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{project:{type:"string",enum:["chat","wiki","search","hub","releases","ecosystem","cli","yourcut","control"]}},additionalProperties:false}},
   {name:"cli.run",title:"Exécuter une commande CLI Quantum (allowlist)",description:"Run ONE structured Quantum CLI command (exact format quantum <project> <command> (community addons: quantum <project> community <catalog|read|publish|install|remove|withdraw>), e.g. quantum wiki search, quantum search community catalog) with JSON arguments, dispatched to the matching MCP tool handler. Allowlist only (the MCP tool registry): no free command, no shell, no subprocess, no install, no cli.* recursion. The target tool scope is re-checked against the granted scopes (insufficient_scope otherwise) and its arguments are validated against its inputSchema; write approvals (approved=true, approval_hash, device approval) remain required by the target handler. Prefer calling the target tool directly when known; cli.run is the CLI-shaped entry point. Requires quantum:ecosystem:read plus the target scope.",scope:"quantum:ecosystem:read",annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:true},inputSchema:{type:"object",properties:{command:{type:"string",minLength:10,maxLength:80,pattern:"^quantum [a-z]+ (?:community (?:catalog|read|publish|install|remove|withdraw)|[a-z][a-z0-9-]*)$"},arguments:{type:"object"}},required:["command"],additionalProperties:false}},
 
 ];
@@ -402,6 +405,9 @@ TOOLS.push(...communityToolDefs());
 // défaut) ; cli.catalog/cli.run appliquent le même garde via ctx.
 // inclut SoundCraft DAW + voice_generate/render_create/export_interchange.
 TOOLS.push(...yourcutToolDefs());
+// Quantum Control (2026-12-28) : projets, sites, données, revues,
+// avancement des IA sur le même MCP unique (control.js).
+TOOLS.push(...CONTROL_TOOL_DEFS);
 // Correctifs registre zone A (audit 2026-12-23) sur les définitions
 // YourCut importées : la source data/yourcut-tools.json reste à aligner
 // par la zone YourCut, mais le registre servi ici fait foi.
@@ -831,6 +837,10 @@ const INPUT_DEFAULTS = {
   "search.runs_list": { limit: 20 },
   "search.page_scroll": { direction: "down", amount: 600 },
   "yourcut.job_list": { limit: 50 },
+  "control.overview": { live: true },
+  "control.projects_list": { live: true },
+  "control.project_get": { live: true },
+  "control.reviews_list": { live: true },
 };
 // Exemples de format par propriété d'entrée piégeuse (placeholders :
 // jamais exécuter tels quels, remplacer par les ids réels des outils).
@@ -2234,6 +2244,15 @@ function annotateRenderResult(toolName, result) {
     transitions_warning: "Le rendu local YourCut n'applique pas encore les transitions : le fichier rendu peut différer de la timeline aux jonctions. Ne prétends pas un rendu fidèle des transitions." };
 }
 
+function controlOrUnavailable(ctx, fn) {
+  if (!ctx?.control) {
+    throw new ControlError("control_unavailable",
+      "Quantum Control indisponible sur ce serveur (store absent).",
+      "Réessaie plus tard ou utilise le MCP local ; aucun avancement n'a été enregistré.");
+  }
+  return fn(ctx.control);
+}
+
 export async function runTool(name, args = {}, ctx) {
   // Élicitation fail-closed (audit 2026-12-23) : un outil sensible ne
   // s'exécute que si l'approbation exacte a eu lieu dans l'app IA
@@ -2380,6 +2399,13 @@ export async function runTool(name, args = {}, ctx) {
     case "ecosystem.services": return ecosystemServices();
     case "ecosystem.status": return ecosystemStatus(ctx.fetchImpl, ctx.now);
     case "ecosystem.whoami": return ecosystemWhoami(ctx);
+    case "control.overview": return controlOrUnavailable(ctx, (svc) => svc.overview(ctx.subject, { live: args.live !== false }));
+    case "control.projects_list": return controlOrUnavailable(ctx, (svc) => svc.projectsList(ctx.subject, { live: args.live !== false }));
+    case "control.project_get": return controlOrUnavailable(ctx, (svc) => svc.projectGet(ctx.subject, args.project_id, { live: args.live !== false }));
+    case "control.agents_list": return controlOrUnavailable(ctx, (svc) => svc.agentsList(ctx.subject));
+    case "control.progress_report": return controlOrUnavailable(ctx, (svc) => svc.progressReport(ctx.subject, args));
+    case "control.reviews_list": return controlOrUnavailable(ctx, (svc) => svc.reviewsList(ctx.subject, { project_id: args.project_id ?? null, status: args.status ?? null, live: args.live !== false }));
+    case "control.review_add": return controlOrUnavailable(ctx, (svc) => svc.reviewAdd(ctx.subject, args));
     case "cli.catalog": return buildCliCatalog(
       ctx.yourcutEnabled !== false ? TOOLS : TOOLS.filter((t) => !isYourcutTool(t.name)),
       ctx.scopes ?? [], hasScope, args.project ?? null);

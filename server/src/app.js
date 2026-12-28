@@ -45,6 +45,8 @@ import {
 } from "./yourcut-account.js";
 import { createYourcutDeviceService, YourcutDeviceError } from "./yourcut-device.js";
 import { isYourcutTool } from "./yourcut-tools.js";
+import { createControlService } from "./control.js";
+import { renderControlPage, controlPageHeaders } from "./control-page.js";
 
 const MAX_BODY = 256 * 1024;
 const MAX_REDIRECT_URIS = 10;
@@ -1428,6 +1430,7 @@ export function createApp(options = {}) {
               searchDevice: searchDeviceFor(base), searchCloud: store ? createCloudBrowser({ store, fetchImpl, now }) : null, searchRun: store ? createRunLedger({ store, now }) : null,
               searchCommunity: searchCommunityFor(base),
               yourcutDevice: yourcutDeviceFor(base), yourcutEnabled: yourcutAccount,
+              control: store ? createControlService({ store, fetchImpl, now }) : null,
               subject: claims.sub, scopes: grantedScopes, clientId: claims.client_id,
               catalogueScopes,
               authTime: claims.auth_time ?? claims.iat,
@@ -1538,6 +1541,48 @@ export function createApp(options = {}) {
     try {
       if ((path === "/auth" || path === "/mcp") && method === "GET" && wantsHtml) {
         return landing();
+      }
+      // Quantum Control : page publique catalogue/sites (style glace
+      // Blanc neige par défaut) ; avancement IA et revues privés via
+      // les outils control.* ou l'API Bearer ci-dessous, jamais ici.
+      if (path === "/control") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        const svc = createControlService({ store, fetchImpl, now });
+        const data = await svc.publicOverview();
+        const nonce = newId();
+        return { status: 200, headers: controlPageHeaders(base, nonce),
+          body: renderControlPage(data, { nonce }) };
+      }
+      if (path === "/control/api/overview") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        // Même gardien que /whoami : Bearer valide, famille vivante,
+        // non révoqué, scope quantum:control:read exigé.
+        const auth = lower.authorization ?? "";
+        const bearer = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
+        const claims = bearer
+          ? verify(bearer, secret, { typ: "access", nowSec: nowSec(), requireExp: true, iss: base, aud: `${base}/mcp` })
+          : null;
+        const unauthorized = () => json(base, 401, { authenticated: false }, {
+          "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="quantum:control:read"`,
+        });
+        if (!claims || !claims.fid || !claims.jti) return unauthorized();
+        let revoked, family, tombstones;
+        try {
+          [revoked, family, ...tombstones] = await store.getMany([
+            accessRevokedKey(claims.jti), familyKey(claims.fid),
+            ...revocationKeysFor(secret, { sub: claims.sub, clientId: claims.client_id, fid: claims.fid }),
+          ]);
+        } catch { return storeUnavailable(base); }
+        if (revoked || revocationBlocks(tombstones, claims.auth_time ?? claims.iat)) return unauthorized();
+        if (!family || family.revoked || family.absoluteExp <= nowSec() ||
+            family.subHash !== hashId(secret, claims.sub) ||
+            family.clientHash !== hashId(secret, claims.client_id) ||
+            family.aud !== `${base}/mcp`) return unauthorized();
+        const familyScopes = parseScopes(family.scope) ?? [];
+        const grantedScopes = (parseScopes(claims.scope) ?? []).filter((sc) => familyScopes.includes(sc));
+        if (!hasScope(grantedScopes, "quantum:control:read")) return unauthorized();
+        const svc = createControlService({ store, fetchImpl, now });
+        return json(base, 200, await svc.overview(claims.sub, { live: parsed.searchParams.get("live") !== "0" }));
       }
       if (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp") {
         if (method !== "GET") return methodNotAllowed("GET");

@@ -7,7 +7,7 @@ ou le kill-switch est posé — ne la promets pas. `tools/list` fait foi.
 
 7 outils méta + 127 outils **branchés** dispatchés vers
 l'appareil YourCut lié au compte Quantum (relais sortant poll/result,
-projets et médias sur l'appareil), soit 134 `yourcut.*` sur 241 outils
+projets et médias sur l'appareil), soit 134 `yourcut.*` sur 248 outils
 au registre. Sans appareil lié :
 `status=device_not_linked`, rien lu ni modifié, rien inventé.
 

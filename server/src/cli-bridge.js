@@ -39,6 +39,7 @@ export const CLI_PROJECTS = {
   ecosystem: "Écosystème Quantum",
   cli: "CLI Quantum (méta)",
   yourcut: "YourCut AI by Quantum (montage, appareil lié)",
+  control: "Quantum Control (projets, revues, avancement IA)",
 };
 
 /**

@@ -22,7 +22,7 @@ const ALL_SCOPES = "quantum:hub:read quantum:releases:read quantum:chat:read";
 const CATALOG_SCOPES =
   "quantum:hub:read quantum:releases:read quantum:chat:read quantum:wiki:read quantum:search:read quantum:ecosystem:read " +
   "quantum:hub:write quantum:releases:write quantum:chat:write quantum:wiki:write quantum:search:write " +
-  "quantum:yourcut:read quantum:yourcut:write quantum:full";
+  "quantum:yourcut:read quantum:yourcut:write quantum:control:read quantum:control:write quantum:full";
 
 const b64url = (b) => Buffer.from(b).toString("base64url");
 const decodePayload = (token) => JSON.parse(Buffer.from(token.split(".")[0], "base64url").toString());

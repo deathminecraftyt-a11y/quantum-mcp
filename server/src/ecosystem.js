@@ -48,6 +48,7 @@ export const ECOSYSTEM_SERVICES = [
   // « publication Lovable en échec » n'est pas prouvé : ne pas l'affirmer,
   // et ne pas promettre la dernière version du code sur cette URL tant
   // qu'une publication Lovable n'a pas été prouvée bout-en-bout.
+  { id: "quantum-control", name: "Quantum Control", url: "https://quantum-mcp-nlox.vercel.app/control", kind: "tableau de bord projets", access: "page publique catalogue/sites ; avancement IA et revues privés via outils control.* (scopes quantum:control:read/write, reconnexion cloud requise ; local actif par défaut)", mcp: ["control.overview", "control.projects_list", "control.project_get", "control.agents_list", "control.progress_report", "control.reviews_list", "control.review_add"] },
   { id: "quantum-optimus", name: "Quantum AI (Lovable)", url: "https://quantum-optimus.lovable.app", kind: "web", access: "public, vitrine Quantum joignable (vérifié 2026-12-21) ; ce n'est pas l'app Quantum Chat actuelle (voir quantum-ai) ; publication Lovable de la dernière version du code non vérifiée", mcp: [] },
   // Fiche publique vérifiée en lecture navigateur le 2026-12-21 (Quantum,
   // 0 avis) ; la surveillance serveur reçoit un 403 anti-bot Trustpilot :

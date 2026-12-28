@@ -7,8 +7,8 @@ const ctx = {
   skillsIndex: [], chatBase: "https://quantum-chat-8wlu.onrender.com", now: () => Date.now(), subject: "test", scopes: ["quantum:full"],
 };
 
-test("catalogue écosystème: 14 scopes (dont yourcut phase B), outils search/ecosystem/chat compte présents", () => {
-  assert.equal(SCOPES.length, 14);
+test("catalogue écosystème: 16 scopes (dont yourcut phase B + control), outils search/ecosystem/chat compte présents", () => {
+  assert.equal(SCOPES.length, 16); // + quantum:control:read/write
   assert.ok(SCOPES.includes("quantum:yourcut:read") && SCOPES.includes("quantum:yourcut:write"));
   assert.ok(TOOLS.length >= 35, `outils: ${TOOLS.length}`);
   for (const n of ["chat.features","wiki.spaces_list","wiki.space_read","wiki.draft_propose","search.status","search.capabilities","ecosystem.services","ecosystem.status"])
@@ -68,7 +68,7 @@ test("guide obligatoire IA + parité + brouillon durci", async () => {
   assert.ok(g.demarrage[0].includes("ecosystem.guide"));
   assert.ok(GUIDE_MARKDOWN.includes("OBLIGATOIRE") || GUIDE_MARKDOWN.includes("obligatoire"));
   const par = ecosystemParity();
-  assert.deepEqual(par.projets.map(p=>p.id), ["quantum-ai","wiki-ai","quantum-search","hub-releases","yourcut","ecosysteme"]);
+  assert.deepEqual(par.projets.map(p=>p.id), ["quantum-ai","wiki-ai","quantum-search","hub-releases","yourcut","quantum-control","ecosysteme"]);
   assert.ok(par.projets[1].spaces.includes("edukids"));
   const { wikiDraftPropose } = await import("../src/ecosystem.js");
   assert.throws(() => wikiDraftPropose({title:"Test titre", body:"corps assez long pour test", space:"admin"}), /interdite/);

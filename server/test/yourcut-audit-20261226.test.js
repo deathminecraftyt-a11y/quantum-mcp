@@ -89,7 +89,7 @@ const mcp = async (app, token, method, params) => JSON.parse(
 test("audit : 127 dispatch + 7 méta, exemples valides, descriptions FR", () => {
   assert.equal(YOURCUT_WIRED_TOOLS.length, 127);
   assert.equal(TOOLS.filter((t) => t.name.startsWith("yourcut.")).length, 134);
-  assert.equal(TOOLS.length, 241);
+  assert.equal(TOOLS.length, 248); // 241 + 7 control.* (Quantum Control 2026-12-28)
   for (const tool of YOURCUT_WIRED_TOOLS) {
     const def = toolByName(tool.name);
     assert.ok(def, tool.name);

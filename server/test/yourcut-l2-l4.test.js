@@ -511,7 +511,7 @@ test("L4 RENDER_TOOLS exact : 3 rendus annotés, export_preview non", async () =
 });
 
 test("guide v1.55.0 : enhanced régénéré, honnêteté matrice/cloud/geq", () => {
-  assert.equal(GUIDE_VERSION, "1.55.0");
+  assert.equal(GUIDE_VERSION, "1.56.0"); // Quantum Control 2026-12-28
   const line = GUIDE.workflows.yourcut_montage
     .find((l) => l.startsWith("Renforcé (enhanced"));
   const enhanced = Object.entries(YOURCUT_APPROVAL)

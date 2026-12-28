@@ -12,7 +12,7 @@ import {
   YOURCUT_EXCLUDED_NOT_WIRED,
 } from "./yourcut-tools.js";
 
-export const GUIDE_VERSION = "1.55.0";
+export const GUIDE_VERSION = "1.56.0";
 const YOURCUT_TOOL_DEFS = yourcutToolDefs();
 const YOURCUT_TOOL_NAMES = YOURCUT_TOOL_DEFS.map((t) => t.name);
 const YOURCUT_WRITE_NAMES = YOURCUT_TOOL_DEFS
@@ -73,7 +73,14 @@ export const PARITY = {
       disponible_mcp: YOURCUT_TOOL_NAMES,
       parite_cible: ["ajouts communautaires yourcut.community_* (backend non prouvé)", "collaboration/marketplace/plugins système YourCut : candidats réservés, non branchés", "activation serveur : actif par défaut (kill-switch QUANTUM_YOURCUT_ACCOUNT=0) + scope quantum:yourcut:* + appareil lié requis, tools/list fait foi"],
       jamais: ["shell ou dispatch brut (command_run/ui_*)", "approbation fabriquée par l'IA (plan/hash/approval_request_id viennent de l'appareil et de l'humain)", "chemins de fichiers ou URLs libres pour les médias (asset_id du registre confiné seulement)", "publier une vidéo sans approbation renforcée (publish_* = paquet local ou refus sans connecteur)"],
-      note: "127 outils branchés (manifeste YourCut) dispatchés vers l'appareil lié + 7 méta = 134 yourcut.* (241 outils MCP au total). Lecture scope quantum:yourcut:read, écriture quantum:yourcut:write (inclut read). Approbations sur l'appareil : plan = plan exact approuvé + hash usage unique + révision ; enhanced = approval_request_id après approbation humaine hors MCP ; approval_required = rien exécuté, faire approuver puis réappeler à l'identique. Sans appareil : device_not_linked. Commande pending : suivre yourcut.command_status, jamais redispatched (doublon).",
+      note: "127 outils branchés (manifeste YourCut) dispatchés vers l'appareil lié + 7 méta = 134 yourcut.* (248 outils MCP au total). Lecture scope quantum:yourcut:read, écriture quantum:yourcut:write (inclut read). Approbations sur l'appareil : plan = plan exact approuvé + hash usage unique + révision ; enhanced = approval_request_id après approbation humaine hors MCP ; approval_required = rien exécuté, faire approuver puis réappeler à l'identique. Sans appareil : device_not_linked. Commande pending : suivre yourcut.command_status, jamais redispatched (doublon).",
+    },
+    {
+      id: "quantum-control", name: "Quantum Control", url: "https://quantum-mcp-nlox.vercel.app/control",
+      disponible_mcp: ["control.overview", "control.projects_list", "control.project_get", "control.agents_list", "control.progress_report", "control.reviews_list", "control.review_add"],
+      parite_cible: ["Vercel/Lovable/Render/Upstash/YouTube branchés avec chiffres réels (pas encore disponible : affichés non branchés, aucun chiffre inventé)", "partage du même état entre les trois comptes Royalis"],
+      jamais: ["exposer avancement IA ou revues privées sur la page publique", "inventer un chiffre sans source datée"],
+      note: "Quantum Control regroupe projets, sites, données, revues et avancement des IA sur le MCP unique. Catalogue vérifié 2026-12-28 (GitHub public deathminecraftyt-a11y + HTTP réel), relu en direct avec cache anti-quota. Avancement et revues privés par compte (scopes quantum:control:read/write, reconnexion cloud requise ; local stdio actif par défaut). Page /control publique : catalogue et santé des sites seulement, style glace Blanc neige par défaut, couleur et fond photo/vidéo changeables dans Paramètres, sauvegardés sur l'appareil.",
     },
     {
       id: "ecosysteme", name: "Écosystème (méta)", url: "https://quantum-mcp-nlox.vercel.app/mcp",
@@ -112,7 +119,7 @@ export const GUIDE = {
     "Ressources : quantum://guide-ia (ce guide en markdown), quantum://parite-utilisateur (parité en JSON). Prompt : guide-ia-obligatoire.",
   ],
   scopes: {
-    lecture: "quantum:<service>:read — lire sans modifier (hub, releases, chat, wiki, search, ecosystem, yourcut si activé serveur)",
+    lecture: "quantum:<service>:read — lire sans modifier (hub, releases, chat, wiki, search, ecosystem, yourcut si activé serveur, control)",
     ecriture: "quantum:<service>:write — écrire/poster dans ce service (inclut sa lecture)",
     complet: "quantum:full — lecture et écriture de tous les services",
     regle: "N'utilise que les outils exposés dans tools/list : ils correspondent exactement aux autorisations accordées par l'utilisateur (Tout accepter / Choisir / Tout refuser, révocable à tout moment). Un outil absent = non autorisé, ne contourne jamais. Le scope accordé n'est pas une approbation d'action : voir approbations.",
@@ -124,6 +131,7 @@ export const GUIDE = {
     quantum_search: ["search.status", "search.capabilities", "search.device_status", "search.pairing_start", "search.pairing_status", "search.live_view_token", "search.device_revoke", "search.session_control", "search.live_events", "search.command_status", "search.tabs_list", "search.tab_read", "search.tab_screenshot", "search.page_snapshot", "search.fetch_content", "search.run_start", "search.run_status", "search.runs_list", "search.run_control", "search.runs_batch_status", "search.runs_batch_cancel", "search.page_search", "search.history_search", "search.bookmarks_list", "search.tab_open", "search.tab_navigate", "search.tab_close", "search.web_search", "search.page_click", "search.page_type", "search.page_scroll", "search.bookmark_add", "search.bookmark_remove", "search.community_catalog", "search.community_read", "search.community_publish", "search.community_install", "search.community_remove", "search.community_withdraw"],
     hub_releases: ["hub.skills_search", "hub.skills_list", "hub.skills_read", "hub.skills_install", "releases.latest", "releases.list", "releases.download_link"],
     yourcut: YOURCUT_TOOL_NAMES,
+    quantum_control: ["control.overview", "control.projects_list", "control.project_get", "control.agents_list", "control.progress_report", "control.reviews_list", "control.review_add"],
   },
   etat_reel: PARITY.etat_reel,
   workflows: {
@@ -178,6 +186,12 @@ export const GUIDE = {
       "Honnêteté état (L4) : yourcut.status degraded + relay_available=false = relais absent ou aucun appareil lié, appairage impossible sans relais (ne propose pas pairing_start) ; appareil lié hors ligne = devices_online=0, announced_tools/127 réel ; relay_unavailable = relais serveur injoignable, réessayer une lecture, jamais redispatched une écriture sans command_status. Cloud YourCut waiting_pairing (0 capacité) ; seul le relais machine Muse répond, lecture prouvée, écritures live approuvées non testées. Matrice = harnais local seulement (555/1323 — harnais local, D1 tranchée, réserve 44+8 incluse dans les 555 et non auditée ligne par ligne), motifs geq vague 39 déclarés sur un clip, aucun multi-pistes réel.",
       "Proxies/multicam/Lottie (L15/L16/L18) : asset_proxy_status {project_id, asset_id} (lecture) → asset_proxy_create {project_id, asset_id, preset:\"proxy-540p\", expected_revision, idempotency_key} puis asset_proxy_toggle {project_id, mode:\"proxy\"|\"original\", expected_revision, idempotency_key} (enhanced : 1er appel = demande, réappel à l'identique + approval_request_id après approbation humaine ; export toujours pleine résolution) ; multicam_create {project_id, asset_ids:[2 à 9 ids], method:\"audio\"|\"in\", cuts?:[{angle, at_ms}], audio_mode?:\"switch\"|\"camera1\", expected_revision, idempotency_key} (enhanced) → multicam_get {project_id, timeline_id, at_ms?} (lecture) ; lottie_import {project_id, asset_id, sha256 exact du dépôt, expected_revision, idempotency_key} (enhanced, comp_id opaque rendu) → lottie_export {project_id, format:\"json\"|\"lottie\", comp_id?, expected_revision, idempotency_key} (enhanced, warnings = pertes). CLI équivalentes : quantum yourcut asset-proxy-status|asset-proxy-create|asset-proxy-toggle|multicam-create|multicam-get|lottie-import|lottie-export via cli.run (mêmes arguments/scopes/approbations).",
       "CLI équivalente : cli.run {command: \"quantum yourcut project-list\", arguments:{...}} (allowlist, scope cible re-contrôlé, aucun shell, mêmes approbations appareil). quantum yourcut community … = inconnu (non branché).",
+    ],
+    quantum_control: [
+      "Vue complète : control.overview → projets, sites, revues, avancement des IA, sources branchées ou non branchées, chaque chiffre sourcé et daté.",
+      "Déclarer son avancement après chaque lot réel : control.progress_report {agent_id, project_id, status, percent?, summary, blocker?, proof} — preuve vérifiable (commit, tests), jamais terminé sans test utilisateur si attend_test.",
+      "Revues : control.reviews_list {project_id?, status?} puis control.review_add {project_id, kind: code|bug|decision|avis, title} pour tout code à relire, bug ou décision en attente du feu vert de Mahmoudi.",
+      "Scopes quantum:control:read/write : en cloud, reconnexion du connecteur requise si les outils control.* sont absents de tools/list ; en local stdio ils sont actifs par défaut.",
     ],
     panne_ou_doute: [
       "ecosystem.status d'abord ; si un service est down, dis lequel, depuis quand tu le sais (checked_at), et ce qui reste possible.",
@@ -292,6 +306,13 @@ export const GUIDE = {
     { outil: "releases.latest", arguments: {"limit": 5}, quand: "dernières releases publiques" },
     { outil: "releases.list", arguments: {"limit": 10}, quand: "lister les releases publiques" },
     { outil: "releases.download_link", arguments: {"asset": "quantum-search.apk"}, quand: "lien exact d'un asset (nom exact requis)" },
+    { outil: "control.overview", arguments: {"live": true}, quand: "vue complète Quantum Control : projets, sites, revues, avancement IA" },
+    { outil: "control.projects_list", arguments: {"live": true}, quand: "tous les projets regroupés avec GitHub public et santé des sites" },
+    { outil: "control.project_get", arguments: {"project_id": "yourcut", "live": true}, quand: "détail d'un projet exact (id de control.projects_list)" },
+    { outil: "control.agents_list", arguments: {}, quand: "avancement déclaré Omni, Solarus, Rex et Dividestrus, Claude Code" },
+    { outil: "control.progress_report", arguments: {"agent_id": "omni", "project_id": "quantum-mcp", "status": "en_cours", "percent": 50, "summary": "Exemple : moitié du lot faite, reste les tests.", "proof": "commit exemple, tests à prouver"}, quand: "écriture: déclarer son avancement réel avec preuve, après le lot" },
+    { outil: "control.reviews_list", arguments: {"status": "ouvert", "live": true}, quand: "revues ouvertes privées + issues/PR GitHub publiques" },
+    { outil: "control.review_add", arguments: {"project_id": "quantum-mcp", "kind": "decision", "title": "Exemple : décision en attente de feu vert", "agent_id": "omni"}, quand: "écriture: ajouter une revue code, bug, décision ou avis" },
     ...YOURCUT_TOOL_DEFS.map((tool) => ({
       outil: tool.name,
       // Exemples L15/L16/L18 explicites et valides selon inputSchema
@@ -322,6 +343,7 @@ export const GUIDE = {
     "cli.run n'est pas un raccourci d'approbation : il dispatche vers l'outil cible avec les mêmes approbations (approved=true, approval_hash, permission app IA Search) et le scope cible re-contrôlé ; une commande CLI d'écriture exige la même approbation explicite que l'outil direct.",
     "Ajouts communautaires : <projet>.community_publish en 2 temps (1er appel sans approval_hash = rien publié, draft exact à montrer ; 2e appel approved=true + approval_hash, publication immédiate et publique sans modération préalable, admin peut retirer) ; community_install/remove/withdraw exigent approved=true après approbation de l'ajout exact. Publier/retirer demandent toujours l'élicitation exacte dans l'app IA (jamais Tout accepter session). community_backend_not_deployed = backend app non branché, rien fait, le dire.",
     "YourCut : scope ≠ approbation. Plan = plan_preview + diff exact montré + approbation humaine dans YourCut + plan_id/plan_hash/expected_revision/idempotency_key ; enhanced = approval_request_id après approbation humaine hors MCP, réappel à l'identique. approval_required = rien exécuté. Élicitation exacte dans l'app IA en plus pour plan/enhanced et yourcut.device_revoke (jamais Tout accepter session) ; yourcut.plan_preview est un dry-run sans mutation. Un hash fourni par l'IA ne vaut jamais approbation.",
+    "Quantum Control : control.progress_report et control.review_add sont des écritures privées par compte (scope quantum:control:write) ; déclare seulement un avancement réel avec preuve, jamais terminé à la place du test de Mahmoudi (statut attend_test).",
     "Après une écriture : rapporter le résultat réel de l'outil (statuts, hash, lien), jamais « c'est publié » si l'outil dit published:false.",
   ],
   regles_securite: [

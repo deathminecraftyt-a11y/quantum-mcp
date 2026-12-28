@@ -3,7 +3,7 @@
 > **État honnête (2026-12-22, activation YourCut A+B, feu vert Nlox ;
 > compteurs alignés 2026-12-23, lot non déployé)** :
 > serveur MCP déployé (https://quantum-mcp-nlox.vercel.app/mcp, OAuth
-> compte Quantum), registre **241 outils** dans ce lot dont 134 `yourcut.*`
+> compte Quantum), registre **248 outils** dans ce lot dont 134 `yourcut.*` et 7 `control.*` (Quantum Control)
 > (7 méta + 127 dispatch branchés, audit MCP unique 2026-12-26 dont SoundCraft DAW, proxies
 > `asset_proxy_*`, multicam `multicam_*` et Lottie `lottie_*`), surface
 > YourCut **activée par défaut** dès ce déploiement (kill-switch rollback
@@ -62,8 +62,9 @@ Détail : [`docs/01-architecture-anti-suppression.md`](docs/01-architecture-anti
 | [`docs/08-pont-ecriture-quantum-chat.md`](docs/08-pont-ecriture-quantum-chat.md) | Pont signé MCP → Quantum Chat (conversations, envoi approuvé, image/vidéo) |
 | [`docs/09-appairage-navigation-directe-search.md`](docs/09-appairage-navigation-directe-search.md) | Appairage QR/code + navigation directe Quantum Search, vue live |
 | [`docs/14-yourcut-compte-preparation.md`](docs/14-yourcut-compte-preparation.md) | Compte YourCut phase A : scopes, client officiel, `/whoami`, activée par défaut (kill-switch =0) |
-| [`docs/15-yourcut-outils-phase-b.md`](docs/15-yourcut-outils-phase-b.md) | Outils YourCut : 127 dispatch branchés + 7 méta = 134 `yourcut.*` (241 total), relais appareil, CLI, guide v1.55.0, matrice 555/1323 harnais local D1 tranchée, réserve 44+8, non déployé |
+| [`docs/15-yourcut-outils-phase-b.md`](docs/15-yourcut-outils-phase-b.md) | Outils YourCut : 127 dispatch branchés + 7 méta = 134 `yourcut.*` (248 total avec Quantum Control), relais appareil, CLI, guide v1.56.0, matrice 555/1323 harnais local D1 tranchée, réserve 44+8, non déployé |
 | [`docs/16-mcp-local-et-cloud.md`](docs/16-mcp-local-et-cloud.md) | **Local et/ou cloud au choix** : MCP local stdio sur l'appareil (Claude Desktop, sans Upstash ni quota, `node server/stdio.js`) et cloud public (IA en ligne type Claude web), limites de sync écrites |
+| [`docs/17-quantum-control.md`](docs/17-quantum-control.md) | **Quantum Control** : tous les projets, sites, données, revues et avancement des IA sur le MCP unique (7 outils `control.*`, scopes `quantum:control:read/write`, page `/control` style glace Blanc neige par défaut, couleur et fond photo/vidéo dans Paramètres) |
 | [`docs/guide-ia-obligatoire/`](docs/guide-ia-obligatoire/README.md) | Dossier obligatoire IA (même contenu que `ecosystem.guide`, anti-dérive testée) |
 
 ## Structure du module
