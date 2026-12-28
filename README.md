@@ -63,6 +63,7 @@ Détail : [`docs/01-architecture-anti-suppression.md`](docs/01-architecture-anti
 | [`docs/09-appairage-navigation-directe-search.md`](docs/09-appairage-navigation-directe-search.md) | Appairage QR/code + navigation directe Quantum Search, vue live |
 | [`docs/14-yourcut-compte-preparation.md`](docs/14-yourcut-compte-preparation.md) | Compte YourCut phase A : scopes, client officiel, `/whoami`, activée par défaut (kill-switch =0) |
 | [`docs/15-yourcut-outils-phase-b.md`](docs/15-yourcut-outils-phase-b.md) | Outils YourCut : 127 dispatch branchés + 7 méta = 134 `yourcut.*` (241 total), relais appareil, CLI, guide v1.55.0, matrice 555/1323 harnais local D1 tranchée, réserve 44+8, non déployé |
+| [`docs/16-mcp-local-et-cloud.md`](docs/16-mcp-local-et-cloud.md) | **Local et/ou cloud au choix** : MCP local stdio sur l'appareil (Claude Desktop, sans Upstash ni quota, `node server/stdio.js`) et cloud public (IA en ligne type Claude web), limites de sync écrites |
 | [`docs/guide-ia-obligatoire/`](docs/guide-ia-obligatoire/README.md) | Dossier obligatoire IA (même contenu que `ecosystem.guide`, anti-dérive testée) |
 
 ## Structure du module

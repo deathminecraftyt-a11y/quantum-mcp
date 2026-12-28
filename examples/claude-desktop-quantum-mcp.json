@@ -1,0 +1,1 @@
+{"_comment":"Claude Desktop : coller dans claude_desktop_config.json, remplacer le chemin par celui du clone quantum-mcp. Aucune clé, aucun compte : mode local stdio, données dans ~/.quantum-mcp.","mcpServers":{"quantum":{"args":["/chemin/vers/quantum-mcp/server/stdio.js"],"command":"node"}}}
