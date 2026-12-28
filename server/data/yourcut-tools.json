@@ -12738,7 +12738,7 @@
   },
   {
    "name": "yourcut.stock_search",
-   "description_fr": "Cherche des médias libres de droits sans clé (Openverse, Wikimedia Commons) : vidéo, audio ou image, licence classée. Pixabay reste en pause.",
+   "description_fr": "Cherche des médias libres de droits (Openverse, Wikimedia) ou la bibliothèque YourCut unifiée musique/SFX/sound FX/FX/clips avec source=library : section publique par défaut (CC0/CC BY), section privée seulement si private=true explicite et manifeste privé présent sur l'appareil appairé, exclue par défaut, jamais app publique.",
    "scope": "quantum:yourcut:read",
    "approval": "none",
    "annotations": {
@@ -12752,18 +12752,25 @@
     "properties": {
      "query": {
       "type": "string",
-      "minLength": 1,
       "maxLength": 200,
-      "description": "Mots recherchés, ex. « ocean sunset »."
+      "description": "Mots recherchés (vide = parcourir la bibliothèque)."
      },
      "kind": {
       "type": "string",
       "enum": [
        "video",
        "audio",
-       "image"
+       "image",
+       "sfx",
+       "ambiance",
+       "music",
+       "musique",
+       "sound_fx",
+       "fx",
+       "clip",
+       "voix"
       ],
-      "description": "Type de média cherché."
+      "description": "Type cherché ; musique/sfx/sound_fx/fx/clip/voix = bibliothèque YourCut avec source=library."
      },
      "limit": {
       "type": "integer",
@@ -12779,6 +12786,46 @@
      "allow_sa": {
       "type": "boolean",
       "description": "Accepter les licences CC BY-SA (partage à l'identique). Défaut false."
+     },
+     "source": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "local_library",
+       "library"
+      ],
+      "description": "library = bibliothèque YourCut unifiée publique par défaut."
+     },
+     "private": {
+      "type": "boolean",
+      "description": "true = section privée nous seulement (licence inconnue, redistribution interdite), seulement si manifeste privé sur l'appareil. Défaut false : exclue."
+     },
+     "category": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "Filtre catégorie bibliothèque."
+     },
+     "licence": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "Filtre licence, ex. CC0."
+     },
+     "usage_amv": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "Filtre usage AMV."
+     },
+     "orientation": {
+      "type": "string",
+      "enum": [
+       "vertical",
+       "horizontal"
+      ],
+      "description": "Orientation clips."
+     },
+     "project_id": {
+      "type": "string",
+      "description": "Projet pour source=local_library (optionnel)."
      }
     },
     "required": [
